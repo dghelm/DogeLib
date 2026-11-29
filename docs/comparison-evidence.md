@@ -1315,6 +1315,12 @@ A request of 100 candidates has 99 rejected candidates and then the seed block:
 
 The baseline is the seed block alone.
 Each response gave the expected reasons, and the three programs ended with the same digest of the coins.
+
+A second run at DogeLib `e83bf09` also required each request of a seed to end at the digest of the seed block alone.
+So a rejected candidate cannot change the coins unseen.
+All 45 requests passed (`time-2.json`, SHA-256 `50c6db6c119636884dd4f879f6e01a199b85d14c763bd510e4f30216fe4a4ac4`).
+Its times differ from the table by at most 11 percent for each request over 10 seconds.
+
 The times in seconds include the read of the request:
 
 | Group | Inputs | Chain entries | Request | Oracle | `core-oracle-trap` | `core-oracle` |
@@ -1370,8 +1376,18 @@ Both programs accept each mined header with `block.check_pow`, and reject it wit
 The mean time is 1,048,592 attempts at the measured rate.
 The time of one block varies widely, as the samples show, because the number of attempts has a geometric distribution.
 
-Core's generic scrypt, `scrypt_1024_1_1_256` as the harness builds it, computes about 7,790 digests per second on one core of this machine.
-With it a block takes about 135 seconds.
+`harness/core/scrypt_rate.cpp` measures Core's generic scrypt, `scrypt_1024_1_1_256` as the harness builds it.
+It links Core's `src/crypto/scrypt.cpp` from the harness build:
+
+```bash
+S=build/core-harness/core/src
+g++ -std=c++11 -O2 -DHAVE_CONFIG_H -I$S -I$S/config harness/core/scrypt_rate.cpp $S/crypto/scrypt.cpp $S/crypto/libdogecoin_crypto.a -o build/stage0/scrypt-rate
+taskset -c 25 nice -n 19 build/stage0/scrypt-rate
+```
+
+Three runs of 200,000 digests each computed 7,944, 7,962 and 7,941 digests per second on one core of this machine.
+With it a block takes about 132 seconds.
+The executable had the SHA-256 `1c59c22a215d9dcc00d8191e934235ff87c10fb8e64b316319faf124ffb5495c`.
 
 ### Executed lines of Core
 
@@ -1400,5 +1416,7 @@ They executed no site of section 3.3.
 
 The other 23 sites are the targets of other operations of the full comparison or of the search.
 `report.md` lists each line that no request executed.
-The recorded `report.json` has the SHA-256 `fc796c2e09c19bbd846069de2c7e5b314d136dad51902db2e3849c59e9c521bb`.
+The script first checked that the build is of the pin and that its `src/validation.cpp` has the SHA-256 of that file at the pin.
+The recorded `report.json`, of DogeLib `e83bf09`, has the SHA-256 `b7e875cc17fc1edb62405918c029d925090bb03dcee6ea56d08106e4d729e070`.
+The counts equal those of the first run, before these checks existed.
 Section 9.2 sets the coverage target of a run of the search, which stage 6 measures.

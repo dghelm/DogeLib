@@ -533,6 +533,12 @@ scripts/build_core_harness.sh --coverage <dogecoin-git-clone> build/core-harness
 python3 -I scripts/core_coverage.py --output build/core-coverage/validate .lake/build/bin/dogelib-oracle build/core-harness
 ```
 
+The line numbers of the reject sites hold only for `src/validation.cpp` at the pin.
+So the script first requires a build of the pin, not of `--revision`, and the SHA-256 of that file at the pin.
+After gcov runs, the first line of each function in gcov's record must declare that function.
+Otherwise the script fails with `FAIL REVISION`.
+A run that writes no counts to `<build-dir>/coverage` fails with `FAIL GCOV`.
+
 The script removes the old counts first.
 Then `core-oracle` and `core-oracle-coverage` answer the same requests, which the comparison would send to the harness.
 Their responses must be equal as JSON values, and each must agree with the oracle under the agreement function of `scripts/compare_core.py`.

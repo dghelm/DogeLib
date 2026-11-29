@@ -19,6 +19,13 @@ The script takes the requests of the full comparison of scripts/compare_core.py 
    A difference fails with `FAIL <code>` of that function.
 5. gcov reads the counts and writes its text and JSON output to DIR.
 
+The line numbers of the reject sites hold only for src/validation.cpp at the pin. So before step 1 the
+script requires the first line of `<build-dir>/core.stamp` to name the pin, as a build without
+`--revision` writes it, and the SHA-256 of `<build-dir>/core/src/validation.cpp` to be its value at the
+pin. It also requires the notes file to be newer than that source. After step 5 it requires the first
+line of each function in gcov's record to declare that function. A failure of these checks is
+`FAIL REVISION`. A run that writes no counts file to `<build-dir>/coverage` fails with `FAIL GCOV`.
+
 DIR then holds `validation.cpp.gcov`, gcov's line and branch counts of the whole file, and
 `report.json` and `report.md`. The report gives, for each function of design record 0013, section 3.2,
 its executed lines and taken branches, and each line of the function that no request executed. It also
@@ -28,6 +35,7 @@ expected value comes from them. The exit status is 0 only when steps 1 to 5 succ
 
 import argparse
 import gzip
+import hashlib
 import json
 import pathlib
 import subprocess
@@ -39,6 +47,8 @@ from compare_core import RunError, compare, compare_refused, harness_refused, re
 from oracle_block_validate import harness_request
 
 PIN = "e0a1c157791544e818c901bd9341896965afbf9d"
+# SHA-256 of src/validation.cpp at the pin: `git show PIN:src/validation.cpp | sha256sum`.
+VALIDATION_SHA256 = "e9f13df6a83e057fba52f3525fec894ba13a1dcec52be3cf71b13fd181c79e00"
 
 # The functions of design record 0013, section 3.2, by the name that gcov prints before the parameters.
 FUNCTIONS = ["CheckTransaction", "CheckBlockHeader", "CheckBlock", "ContextualCheckBlockHeader",
@@ -81,6 +91,8 @@ def gcov(build: pathlib.Path, output: pathlib.Path) -> dict:
     """Run gcov on the counts of the coverage unit, and return its JSON record of validation.cpp."""
     covdir = build / "coverage"
     obj = covdir / "core_validation.o"
+    if not (covdir / "core_validation.gcda").is_file():
+        raise RunError("GCOV", f"core-oracle-coverage wrote no counts to {covdir}: it belongs to another build")
     for flags in (["-b", "-c"], ["-j", "-b"]):
         subprocess.run(["gcov", *flags, "-o", str(covdir), str(obj)], cwd=output, check=True,
                        stdout=subprocess.DEVNULL)
@@ -99,6 +111,10 @@ def report(record: dict, source: list[str]) -> dict:
         if len(found) != 1:
             raise RunError("GCOV", f"{len(found)} functions named {name} in the gcov record")
         f = found[0]
+        declared = name.split("::")[-1] + "("
+        if declared not in source[f["start_line"] - 1]:
+            raise RunError("REVISION", f"line {f['start_line']} of the source does not declare {name}: "
+                           "the counts belong to another source")
         span = [lines[n] for n in range(f["start_line"], f["end_line"] + 1) if n in lines]
         branches = [b for line in span for b in line.get("branches", [])]
         functions.append({
@@ -141,6 +157,15 @@ def main() -> int:
     ordinary, coverage = build / "core-oracle", build / "core-oracle-coverage"
     if not coverage.is_file() or not (build / "coverage" / "core_validation.gcno").is_file():
         return fail("BUILD", f"{build} has no coverage build. Run scripts/build_core_harness.sh --coverage first.")
+    source_path = build / "core" / "src" / "validation.cpp"
+    stamp = build / "core.stamp"
+    first = stamp.read_text().splitlines()[0] if stamp.is_file() else ""
+    if first != f"pin {PIN}":
+        return fail("REVISION", f"{stamp} names {first or 'nothing'}, not pin {PIN}")
+    if not source_path.is_file() or hashlib.sha256(source_path.read_bytes()).hexdigest() != VALIDATION_SHA256:
+        return fail("REVISION", f"{source_path} is not src/validation.cpp at {PIN}")
+    if (build / "coverage" / "core_validation.gcno").stat().st_mtime < source_path.stat().st_mtime:
+        return fail("REVISION", f"the notes file is older than {source_path}. Rebuild with --coverage.")
     output.mkdir(parents=True, exist_ok=True)
 
     sets, _ = request_sets()
@@ -174,16 +199,19 @@ def main() -> int:
 
     try:
         record = gcov(build, output)
-        source = (build / "core" / "src" / "validation.cpp").read_text().splitlines()
+        source = source_path.read_text().splitlines()
         rep = report(record, source)
-    except (RunError, subprocess.CalledProcessError, OSError, KeyError) as e:
+    except RunError as e:
+        return fail(e.code, str(e))
+    except (subprocess.CalledProcessError, OSError, KeyError) as e:
         return fail("GCOV", str(e))
     revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     header = [f"# Coverage of src/validation.cpp: {len(requests)} requests of {args.op}", "",
               f"DogeLib revision {revision}, Core {PIN}, coverage build {coverage}.",
               "The oracle, core-oracle and core-oracle-coverage agreed on every request."]
     (output / "report.json").write_text(json.dumps({"op": args.op, "requests": len(requests), "revision": revision,
-                                                    "core": PIN, **rep}, indent=1) + "\n")
+                                                    "core": PIN, "validation_sha256": VALIDATION_SHA256,
+                                                    **rep}, indent=1) + "\n")
     write_markdown(output / "report.md", header, rep)
     for f in rep["functions"]:
         print(f"{f['function']}: {f['lines_executed']} of {f['lines']} lines, "

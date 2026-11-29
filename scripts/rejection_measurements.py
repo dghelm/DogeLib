@@ -37,8 +37,9 @@ results of its range, `tests/conformance/ranges/<range>/expected.jsonl`.
   koinu, the Merkle root follows, and `check_pow` is false. Every check runs, and `ConnectBlock` rejects
   it last, with `bad-cb-amount`.
 
-Each request must give the expected reasons and the seed block's digest. The time is the wall time of
-the process, which includes the read of the request.
+Each request must give the expected reasons. Its `set_digest_hex` must equal the digest of the baseline
+request in the first program, so a rejected candidate that changes the coins fails. `time` needs at least
+two programs. The time is the wall time of the process, which includes the read of the request.
 
 `mine` mines made blocks at height 1 of mainnet at the `nBits` of the genesis block, `0x1e0ffff0`: version 1,
 the genesis hash as the previous hash, a made coinbase with the sample index in its script, and the time of
@@ -322,6 +323,7 @@ def cmd_time(args) -> int:
         group = json.loads((Path(args.groups) / f"{name}.json").read_bytes())
         data = bytes.fromhex(group["cases"][0]["blocks_hex"][0])
         block = Block(data)
+        baseline = None  # the set digest after the seed block alone, in the first program
         for kind in ("baseline", "shallow", "deep"):
             request = {**group["request"], "id": kind}
             expected = {"accepted": 1}
@@ -333,7 +335,6 @@ def cmd_time(args) -> int:
                 expected["bad-cb-amount" if kind == "deep" else "bad-txnmrklroot"] = 99
                 if kind == "deep":
                     request["check_pow"] = False
-            digest = None
             for program in args.programs:
                 response, seconds = run_one(program, request, args.cpu)
                 ok = response.get("ok")
@@ -344,10 +345,11 @@ def cmd_time(args) -> int:
                 for record in ok["blocks"]:
                     reason = record["reject_reason"] or "accepted"
                     got[reason] = got.get(reason, 0) + 1
-                if got != expected or (digest is not None and ok["set_digest_hex"] != digest):
-                    print(f"FAIL {name} {kind} {program}: {got}, {ok['set_digest_hex']}")
+                if baseline is None:
+                    baseline = ok["set_digest_hex"]
+                if got != expected or ok["set_digest_hex"] != baseline:
+                    print(f"FAIL {name} {kind} {program}: {got}, {ok['set_digest_hex']}, baseline {baseline}")
                     return 1
-                digest = ok["set_digest_hex"]
                 rows.append({"group": name, "kind": kind, "program": program, "seconds": round(seconds, 3),
                              "blocks": len(request["blocks_hex"]), "block_bytes": len(data),
                              "transactions": len(block.txs), "inputs": sum(len(t.inputs) for t in block.txs[1:]),
@@ -457,6 +459,8 @@ def main() -> int:
     p.add_argument("--output", required=True)
     p.add_argument("--check", nargs=2, metavar=("ORACLE", "HARNESS"))
     args = parser.parse_args()
+    if args.command == "time" and len(args.programs) < 2:
+        parser.error("time needs at least two programs, so that their digests can be compared")
     return {"groups": cmd_groups, "controls": cmd_controls, "time": cmd_time,
             "mine": cmd_mine}[args.command](args)
 

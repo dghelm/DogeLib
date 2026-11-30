@@ -1052,10 +1052,17 @@ def legacy_sigops(tx: dict) -> int:
 def checks_before_connect(header: bytes, raws: list[bytes], txs: list[dict], height: int) -> bool:
     """The checks of CheckBlock and ContextualCheckBlock that read the transactions, in Python.
 
-    The header fields are not checked here: the caller requires a plan with no mutation of them."""
+    `header` is the full header, with the AuxPoW payload of an AuxPoW block. The size is that of line
+    2972: the serialization without witness data, which holds the header and its payload
+    (src/primitives/block.h, lines 37 to 48 and 88 to 91), the count of the transactions, and each
+    transaction in its base form. The header fields are not checked here: the caller requires a plan
+    with no mutation of them."""
     from oracle_block_check import is_mutated
-    if not txs or 80 + sum(len(r) for r in raws) > 1000000 or header[36:68] != root_of(raws) or is_mutated(raws):
-        return False                                                          # lines 2952 to 2973
+    size = len(header) + len(compact_size(len(raws))) + sum(len(r) for r in raws)
+    if not txs or len(raws) > 1000000 or size > 1000000:
+        return False                                                          # lines 2971 to 2973
+    if header[36:68] != root_of(raws) or is_mutated(raws):
+        return False                                                          # lines 2952 to 2962
     for k, tx in enumerate(txs):
         coinbase = len(tx['ins']) == 1 and tx['ins'][0][0] == NULL_PREVOUT
         if coinbase != (k == 0):
@@ -1081,17 +1088,20 @@ def checks_before_connect(header: bytes, raws: list[bytes], txs: list[dict], hei
     return True
 
 
-def reaches_overflow(req: dict, index: int, plan: dict | None = None) -> bool | None:
+def reaches_overflow(req: dict, index: int, plan: dict | None = None, prefix_accepted: bool = False) -> bool | None:
     """Whether Core's ConnectBlock reaches a sum outside the int64_t range on the block at `index`.
 
-    The blocks before `index` were accepted by both programs, so the walk applies their changes to the
-    supplied coins. On the candidate it follows ConnectBlock (src/validation.cpp, lines 1881 to 2001):
+    The walk applies the changes of the blocks before `index` only when `prefix_accepted` says that
+    both programs accepted each of them. A rejected block changes nothing and keeps the tip, so a
+    walk that cannot establish the state before `index` gives None. On the candidate it follows ConnectBlock (src/validation.cpp, lines 1881 to 2001):
     BIP30, HaveInputs, the signature operations, the sum of GetValueIn (src/coins.cpp), the fees of
     line 1974, CheckTxInputs, and the reward `nFees` plus the subsidy of line 1996. The scripts of an
     input are established only for a coin `OP_1` with an empty scriptSig, which passes under every flag.
     The result is None when a step depends on what the walk does not model."""
     plan = plan or {}
     if req.get('op') != 'block.validate' or req.get('mode') != 'base' or 'blocks_hex' not in req:
+        return None
+    if index and not prefix_accepted:
         return None
     if any(OPS.get(m.get('op'), ('',))[0] == 'Header fields' for m in plan.get('mutations', [])):
         return None     # the walk does not model ContextualCheckBlockHeader
@@ -1128,7 +1138,7 @@ def reaches_overflow(req: dict, index: int, plan: dict | None = None) -> bool | 
     except (IndexError, KeyError, ValueError, AssertionError):
         return None
     height = first + index
-    if not checks_before_connect(header[:80], raws, txs, height):
+    if not checks_before_connect(header, raws, txs, height):
         return None
     ids = {tx['txid'] for tx in txs}
     if any(point[:32] in ids for point in coins):
@@ -1260,7 +1270,10 @@ def classify(case: dict, ours: list[dict], core: list[dict]):
         return 'verdict', side, (failure or ('', 'one program returned an error'))[1], 'R1', 'R1'
     end = a.get('ok', {}).get('out_of_domain_at') if op == 'block.validate' else None
     if end is not None:
-        if failure is None and end == target and reaches_overflow(req, end, p) is True:
+        # The walk applies the blocks before the end only when both programs accepted each of them.
+        prefix = all(len(records(op, x)) == end and all(r.get('valid') is True for r in records(op, x))
+                     for x in (a, b))
+        if failure is None and end == target and reaches_overflow(req, end, p, prefix) is True:
             return 'out-of-domain', 'lean', f'out_of_domain_at {end}', None, 'R1'
         return 'verdict', 'lean', f'out_of_domain_at {end} without a sum outside int64', 'R1', 'R1'
     if failure is not None:
@@ -1336,6 +1349,15 @@ def shared_remaining() -> float | None:
     return None if value is None else float(value) - time.time()
 
 
+def stop_children_on_signal():
+    """On SIGTERM or SIGHUP, as from the backstop `timeout` of CI, kill the active child's process group
+    and exit. A child runs in its own session, so the signal to this process group does not reach it."""
+    import campaign
+    import signal
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, campaign.kill_active)
+
+
 def run(args, cases=None) -> dict:
     import campaign
     import platform
@@ -1344,6 +1366,7 @@ def run(args, cases=None) -> dict:
     shared = shared_remaining()
     if shared is not None:
         deadline = min(deadline, started + shared)
+    stop_children_on_signal()
     stats = {'payload_changed': 0, 'skipped': 0}
     if cases is None:
         cases, stats = make_cases(args)
@@ -1550,14 +1573,30 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
 # Replay
 
 
-def replay(record: dict, oracle: str, harness: str) -> tuple[bool, list]:
-    """Resend the stored requests unchanged to the oracle, and their harness form to the harness, and classify again."""
+class DeadlineExpired(Exception):
+    """The shared deadline of section 9.3 passed before a child could start."""
+
+
+def replay(record: dict, oracle: str, harness: str, deadline: float | None = None) -> tuple[bool, list]:
+    """Resend the stored requests unchanged to the oracle, and their harness form to the harness, and classify again.
+
+    With `deadline`, a time of `time.monotonic`, each child gets at most the time left when it starts,
+    and no child starts after it. `campaign.run_captured` kills a child's process group at its timeout."""
     import campaign
+
+    def limit() -> float:
+        if deadline is None:
+            return record['timeout']
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DeadlineExpired('the deadline passed before a replay child started')
+        return min(record['timeout'], remaining)
+
     requests = record['requests']
-    lean = campaign.execute(oracle, requests, record['timeout'])
+    lean = campaign.execute(oracle, requests, limit())
     harness_requests = (requests if 'error' in lean else
                         [harness_request(r, x) for r, x in zip(requests, lean['responses'])])
-    core = campaign.execute(harness, harness_requests, record['timeout'])
+    core = campaign.execute(harness, harness_requests, limit())
     results = []
     errors = [(side, run['error']) for side, run in (('lean', lean), ('core', core)) if 'error' in run]
     if errors:

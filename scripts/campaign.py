@@ -48,10 +48,27 @@ def selected_cases(names, seed):
             for j, (name, i, request) in enumerate(cases)]
 
 
+# The children that run_captured is waiting for. Each runs in its own session, so a signal to the
+# caller's process group does not reach it; `kill_active` ends their process groups.
+ACTIVE = set()
+
+
+def kill_active(*_):
+    """Kill the process group of each active child. As a signal handler, then exit with status 143."""
+    for proc in list(ACTIVE):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if _:
+        raise SystemExit(143)
+
+
 def run_captured(program, args, data, timeout, capture):
     """Capture bytes losslessly, including invalid UTF-8 and output before a timeout."""
     proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, start_new_session=True)
+    ACTIVE.add(proc)
     timed_out = False
     try:
         out, err = proc.communicate(data.encode(), timeout=timeout)
@@ -59,6 +76,8 @@ def run_captured(program, args, data, timeout, capture):
         timed_out = True
         os.killpg(proc.pid, signal.SIGKILL)
         out, err = proc.communicate()
+    finally:
+        ACTIVE.discard(proc)
     capture.update(stdout=out.decode('utf-8', errors='surrogateescape'),
                    stderr=err.decode('utf-8', errors='surrogateescape'), returncode=proc.returncode)
     try:

@@ -1052,11 +1052,10 @@ def legacy_sigops(tx: dict) -> int:
 def checks_before_connect(header: bytes, raws: list[bytes], txs: list[dict], height: int) -> bool:
     """The checks of CheckBlock and ContextualCheckBlock that read the transactions, in Python.
 
-    `header` is the full header, with the AuxPoW payload of an AuxPoW block. The size is that of line
-    2972: the serialization without witness data, which holds the header and its payload
-    (src/primitives/block.h, lines 37 to 48 and 88 to 91), the count of the transactions, and each
-    transaction in its base form. The header fields are not checked here: the caller requires a plan
-    with no mutation of them."""
+    `header` is the full header, with the AuxPoW payload of an AuxPoW block. The size is the size of
+    line 2972: the serialization of the header with its AuxPoW payload, the count of the transactions,
+    and each transaction in its base form (src/primitives/block.h, lines 37 to 48 and 88 to 91). The
+    header fields are not checked here: the caller requires a plan with no mutation of them."""
     from oracle_block_check import is_mutated
     size = len(header) + len(compact_size(len(raws))) + sum(len(r) for r in raws)
     if not txs or len(raws) > 1000000 or size > 1000000:

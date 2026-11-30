@@ -305,10 +305,31 @@ def exclusion_cases() -> dict[str, dict]:
     outputs = [sha256d(tx) + cb.le(0, 4) for tx in payers]
     out['rejected-prefix'] = b.request([b.block([b.coinbase()] + payers),
                                         b.block([b.coinbase(tag=b'\x01'), spend(outputs, [txout(0)])])], coins)
+    # Not out-of-domain: the genesis block, then a block at height 1 that spends the genesis coinbase
+    # output and ten coins of MAX_MONEY. Core connects nothing of the genesis block (line 1821), so it
+    # stops at HaveInputs (line 1944) before GetValueIn. `genesis-control` spends only the ten coins.
+    out['genesis-output'], out['genesis-control'] = genesis_spends()
     # A control that every program accepts.
     b = Base(145000)
     out['control'] = b.request([b.block([b.coinbase()])])
     return out
+
+
+def genesis_spends() -> tuple[dict, dict]:
+    """The construction of the third review of PR 212, and its control without the genesis output."""
+    from oracle_block_check import NULL_PREVOUT, compact_size, genesis_block, root_of, transaction, txin, txout
+    from oracle_block_validate import Coins, MAX_MONEY, coin_id, request, sha256d, spend
+    genesis = genesis_block()
+    output = cb.read_tx(cb.split_block(genesis)[1][0], 0)[0]['txid'] + cb.le(0, 4)
+    made = []
+    for inputs in ([output], []):
+        coins = Coins()
+        points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
+        txs = [transaction([txin(NULL_PREVOUT, b'\x51\x51' + cb.le(1, 2))], [txout(0)]), spend(inputs + points, [txout(0)])]
+        block = (cb.le(1, 4) + sha256d(genesis[:80]) + root_of(txs) + cb.le(cb.GENESIS_TIME + 60, 4)
+                 + cb.le(cb.GENESIS_BITS, 4) + cb.le(0, 4) + compact_size(len(txs)) + b''.join(txs))
+        made.append(request([genesis, block], [], coins))
+    return made[0], made[1]
 
 
 def sized_value_in(height: int, size: int) -> dict:
@@ -364,6 +385,14 @@ def walk_checks():
     check(cb.reaches_overflow(requests['rejected-prefix'], 1) is None, 'a prefix without acceptance gave a known path')
     check(cb.reaches_overflow(requests['rejected-prefix'], 1, prefix_accepted=True) is True,
           'the rejected-prefix construction does not test the prefix rule')
+    # The genesis block adds no coin (line 1821): its output stays absent, and a spend of it stops at
+    # HaveInputs. Without that input the same ten coins reach the sum, and the genesis block itself is
+    # accepted without one.
+    check(cb.reaches_overflow(requests['genesis-output'], 1, prefix_accepted=True) is False,
+          'the walk added the genesis coinbase output')
+    check(cb.reaches_overflow(requests['genesis-control'], 1, prefix_accepted=True) is True,
+          'the genesis construction does not test the genesis rule')
+    check(cb.reaches_overflow(requests['genesis-output'], 0) is False, 'the genesis block gave a sum')
     # A plan with a mutation of the header leaves the path unknown.
     check(cb.reaches_overflow(requests['reward'], 0, {'mutations': [{'op': 'time', 'value': None}]}) is None,
           'a header mutation gave a known path')
@@ -486,7 +515,7 @@ def main():
     payload_checks()
     print('ok payload: each emitted block keeps its seed\'s AuxPoW payload, and a changed one is dropped and counted')
     walk_checks()
-    print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin stops the walk, and an '
+    print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin and the genesis output stop the walk, and an '
           'unknown script or header leaves the path unknown')
     unsupported_checks(oracle, harness)
     print('ok unsupported: a malformed result of Core and an undocumented oracle error are verdict candidates')
@@ -509,9 +538,9 @@ def main():
         print('ok exclusions: unsupported, refusal and out-of-domain pass their domain checks and keep a sample')
         # An out_of_domain_at where Core reaches no sum outside the int64_t range fails its domain check:
         # on the control, where Core stops at HaveInputs before the sum of ten coins, and after a
-        # rejected block whose outputs never exist.
+        # rejected block whose outputs never exist, and on a spend of the genesis output, which Core never adds.
         planted = wrapper(tmp / 'ood-lean', 'out-of-domain', oracle)
-        names = ('control', 'spent-first', 'rejected-prefix')
+        names = ('control', 'spent-first', 'rejected-prefix', 'genesis-output')
         summary = cb.run(options(tmp / 'ood', planted, harness, len(names)),
                          cases_of([copy.deepcopy(requests[n]) for n in names]))
         check(summary['counts']['verdict'] == len(names) and summary['counts']['out-of-domain'] == 0, summary['counts'])

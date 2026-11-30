@@ -229,6 +229,8 @@ def base(height: int) -> Base:
 
 
 GENESIS_TIME, GENESIS_BITS = 1386325540, 0x1e0ffff0
+# The mainnet genesis hash in internal byte order (src/chainparams.cpp, line 160).
+GENESIS_HASH = bytes.fromhex('1a91e3dace36e2be3bf030a65679fe821aa1d6ef92e7c9902eb318182c355691')[::-1]
 
 
 def median_time(chain: list[dict]) -> int:
@@ -1096,9 +1098,18 @@ def reaches_overflow(req: dict, index: int, plan: dict | None = None, prefix_acc
     BIP30, HaveInputs, the signature operations, the sum of GetValueIn (src/coins.cpp), the fees of
     line 1974, CheckTxInputs, and the reward `nFees` plus the subsidy of line 1996. The scripts of an
     input are established only for a coin `OP_1` with an empty scriptSig, which passes under every flag.
-    The result is None when a step depends on what the walk does not model."""
+    The result is None when a step depends on what the walk does not model.
+
+    The coin set follows ConnectBlock and UpdateCoins exactly. The genesis block connects nothing
+    (line 1821), so its coinbase output never enters the set, and ConnectBlock accepts the block
+    itself without a sum. Each other transaction spends its inputs and adds its outputs, except the
+    unspendable ones that FromTx clears (lines 1366 to 1390, src/coins.h, lines 90 to 96 and 121 to 128).
+    The supplied coins are those of `coins`. A request with a file of coins or with the CSV state
+    forced gives None."""
     plan = plan or {}
     if req.get('op') != 'block.validate' or req.get('mode') != 'base' or 'blocks_hex' not in req:
+        return None
+    if 'coins_file' in req or req.get('force_csv_active'):
         return None
     if index and not prefix_accepted:
         return None
@@ -1125,6 +1136,8 @@ def reaches_overflow(req: dict, index: int, plan: dict | None = None, prefix_acc
 
     try:
         for k, raw in enumerate(bytes.fromhex(b) for b in req['blocks_hex'][:index]):
+            if sha256d(raw[:80]) == GENESIS_HASH:
+                continue                                                      # line 1821
             for j, t in enumerate(split_block(raw)[1]):
                 update(read_tx(t, 0)[0], first + k, j == 0)
         header, raws = split_block(bytes.fromhex(req['blocks_hex'][index]))
@@ -1137,6 +1150,8 @@ def reaches_overflow(req: dict, index: int, plan: dict | None = None, prefix_acc
     except (IndexError, KeyError, ValueError, AssertionError):
         return None
     height = first + index
+    if sha256d(header[:80]) == GENESIS_HASH:
+        return False                                                          # line 1821
     if not checks_before_connect(header, raws, txs, height):
         return None
     ids = {tx['txid'] for tx in txs}

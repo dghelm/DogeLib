@@ -67,7 +67,7 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 | Proof of work and retarget | [docs/soundness/work.md](docs/soundness/work.md) | Compact targets, difficulty retargets, supplied-hash PoW, 256-bit word models, next-work selection, median time past, and chain work |
 | Block headers and AuxPoW | [docs/soundness/headers.md](docs/soundness/headers.md) | Pure and full headers, Merkle roots, AuxPoW check, header PoW, version gating, contextual headers, and header sequences |
 | Block validation and coin sets | [docs/soundness/blocks.md](docs/soundness/blocks.md) | Block subsidy, `CheckTransaction`, `CheckBlock`, version bits, contextual body, `ConnectBlock`, issuance bounds, and coin-set restriction |
-| Script execution | [docs/soundness/script.md](docs/soundness/script.md) | Instruction reading, execution state, signature code, script numbers, `EvalScript`, encodings, opcodes, `VerifyScript`, and worked properties |
+| Script execution | [docs/soundness/script.md](docs/soundness/script.md) | Instruction reading, execution state, signature code, script numbers, `EvalScript`, encodings, opcodes, `VerifyScript`, and worked properties, including malleability of a `scriptSig` |
 | Proposed revisions | [docs/soundness/proposals.md](docs/soundness/proposals.md) | Script and block frameworks, `RelativeLockTime`, and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime` |
 | Oracle and Core harness (B4) | [docs/soundness/oracle-and-harness.md](docs/soundness/oracle-and-harness.md) | Per-operation trust boundaries for `dogelib-oracle`, `dogelib-proposal-oracle`, `core-oracle`, `core-signer`, and snapshots |
 
@@ -180,6 +180,13 @@ The comparison of digests with Core's compiled scrypt covers only the requests t
 `verifyLegacySpend_eq_fixedDigest` and `verifyLegacySpend_fixedDigest_congr` require at most `index` outputs and a decided call with `fixedDigestChecker`.
 The three template theorems replace the second hypothesis by the template, `HasSingleHashType` for each signature and a verifier that decides every request on `legacyOne`.
 [The fixed digest of `SIGHASH_SINGLE`](docs/soundness/script.md#script-worked-property-the-fixed-digest-of-sighash_single) states each hypothesis.
+
+The malleability theorems take an input that `verifyLegacySpend` accepts, and a `scriptSig` that is `pushScript` of its items.
+`verifyLegacySpend_p2pkh_negateS` assumes a flag set without `LOW_S`, the verifier `coreVerifier`, and that neither signature is the 20 bytes of the key hash.
+`verifyLegacySpend_multisig_dummy` assumes a flag set without `NULLDUMMY`, and the changed items stay within Core's limits.
+`connectScriptFlags_facts` discharges the two flag hypotheses at every height.
+[Malleability of a `scriptSig`](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig) gives the reason for each hypothesis.
+
 DogeLib does not specify full header validity: [Header proof of work](docs/soundness/headers.md#header-proof-of-work) lists the checks that it omits.
 
 The median-time-past theorems require a view that passes `validateWorkView`, and most of them require at least `medianTimeSpan` entries.
@@ -225,6 +232,11 @@ DogeLib proves neither statement false in general and assumes neither false.
 It proves `MerkleCollision` false for two copies of one list of one transaction, `[c]` and `[c]`.
 It proves `CoinbaseAtInnerNode` false when the other list, whose nodes it names, holds one transaction.
 [Transaction lists with one Merkle root](docs/soundness/headers.md#transaction-lists-with-one-merkle-root) explains why the theorem keeps the second statement.
+
+`Transaction.txid_ne_or_collision` follows the same policy.
+Two different transactions have different IDs, or their two base serializations have the same double SHA-256 digest.
+The alternative names those two byte strings, and DogeLib does not assume that it is false.
+[Malleability of a `scriptSig`](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig) uses it for two transactions that both pass the script checks.
 
 ### A5. Protocol context
 

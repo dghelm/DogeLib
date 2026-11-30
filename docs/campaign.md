@@ -155,6 +155,66 @@ Other differences between two verdicts are not violations of this property.
 `--script` runs one script instead of the enumeration, with `--lock-time` (default 2) and `--sequence` (default `0xfffffffe`).
 It accepts hex bytes, and it splits them into instructions at push boundaries.
 
+### The rejection search
+
+`--campaign rejection` runs the block mutations of [design record 0013](design/0013-rejection-paths.md), stage 1.
+Its harness is the trap build `core-oracle-trap`, which ends on a signed overflow in `ConnectBlock`.
+
+```bash
+python3 -I scripts/campaign.py run --campaign rejection --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+```
+
+`scripts/campaign_blocks.py` holds the plans, the classification and the report.
+
+A case is a block plan: a seed, a list of mutations, and in the directed mode the expected reject site (section 5.1).
+The seeds are the 17 committed rule-change blocks and the made chain from the genesis block, so a run needs no download.
+A made block keeps the header and the chain of a real block, gets new transactions, and runs with `check_pow` false.
+A real block keeps its header and its proof of work, and runs with `check_pow` true.
+The generator keeps each seed's AuxPoW payload unchanged, so each emitted block satisfies `Block.payloadNoWitness` as its seed does (section 4).
+It drops a block that does not keep its seed's payload and AuxPoW bit, and the report counts it as "payload changed".
+
+The run has two parts:
+
+- **Directed cases.** Each one aims at one reject site of section 3.2, or at one condition of a site.
+  Its rule gives the reason, the score and the code, and cites the lines of `src/validation.cpp` at the pin.
+  A person derived each rule from that text, and no program supplies it.
+  The cases also include accepted controls at each boundary, such as exactly 20,000 signature operations.
+- **Free cases.** `random.Random(seed)` draws one to four mutations on a seed, and agreement is the only property.
+
+The oracle gets each request first.
+The harness gets the same request without a block that the oracle found outside the `int64_t` range, as in the full comparison.
+A disagreement, a response that differs from the rule of a directed case, a nonzero exit or a timeout is a candidate.
+Three results are exclusions: a request error of both programs, an `outside_model` error of the oracle, and a range end outside `int64_t`.
+Each one is an exclusion only when the driver confirms its condition from the request, and otherwise it is a candidate.
+
+`summary.json` holds the report of section 9.1.
+It counts the cases that ended at each site in each mode, and the cases and the sites of each mutation class.
+It also counts the constructor path of each Lean rejection.
+It lists the sites and the paths that no case reached.
+The key `exit` holds the exit conditions of stage 1.
+The run exits with status 1 when one of them fails:
+
+- A site of `CheckTransaction`, `CheckBlockHeader`, `CheckBlock`, `ContextualCheckBlockHeader` or `ContextualCheckBlock` has no directed case that agrees.
+- A condition of section 3.2 has no directed case that agrees.
+- A case ends at a site of section 3.3.
+- The exclusions are 2 percent of the cases or more.
+- A candidate exists.
+- A rejection names a path outside the inventory of section 9.2, or a path of its table of unreachable paths.
+
+A saved failure has the format `dogelib-campaign-failure/1`, with `plan_kind` `block` and the plan in `plan`.
+It also holds `harness_requests`, the requests that the harness got.
+`campaign.py replay` sends the stored requests to the oracle again, and their harness form to the harness.
+
+`scripts/test_campaign_blocks.py` compares the inventory with the error types of the Lean source, constructor by constructor.
+It checks the exclusions on requests that pass their domain checks, and an out-of-domain end that fails its check.
+
+It also plants the mutants K8 and K9 of section 10 on the directed cases of the CI seed.
+K8 makes the harness exit on a block of exactly 1,000,001 base bytes.
+K9 makes the oracle return `outside_model` or an adapter error for a made block that spends a P2SH coin.
+The search must find each mutant, and no K9 case may be an exclusion.
+Each saved failure must replay with the planted program and not with the real one.
+
 ### Reduction
 
 `campaign.py reduce <failure> <oracle> <harness> [<signer>]` reduces a saved failure of one generated or proposal case.

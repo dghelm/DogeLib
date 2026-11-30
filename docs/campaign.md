@@ -161,8 +161,8 @@ It accepts hex bytes, and it splits them into instructions at push boundaries.
 Its harness is the trap build `core-oracle-trap`, which ends on a signed overflow in `ConnectBlock`.
 
 ```bash
-python3 -I scripts/campaign.py run --campaign rejection --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
-python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.
@@ -170,6 +170,13 @@ python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/
 A case is a block plan: a seed, a list of mutations, and in the directed mode the expected reject site (section 5.1).
 The seeds are the 17 committed rule-change blocks and the made chain from the genesis block, so a run needs no download.
 A made block keeps the header and the chain of a real block, gets new transactions, and runs with `check_pow` false.
+
+Its transactions spend made coins that the request supplies, such as coinbase coins at a chosen depth and P2SH coins.
+After the mutations, the fix-ups set the coinbase claim, the Merkle root and the signatures (section 5.4).
+`core-signer --sign` signs each made spend of a P2PK coin with key 1, after every mutation of the plan.
+A mutation of a signature, such as an R that is not strict DER, changes the signer's result.
+A real spend keeps its real signature.
+
 A real block keeps its header and its proof of work, and runs with `check_pow` true.
 The generator keeps each seed's AuxPoW payload unchanged, so each emitted block satisfies `Block.payloadNoWitness` as its seed does (section 4).
 It drops a block that does not keep its seed's payload and AuxPoW bit, and the report counts it as "payload changed".
@@ -200,7 +207,8 @@ The key `exit` holds the exit conditions of stage 1.
 The run exits with status 1 when one of them fails:
 
 - A site of `CheckTransaction`, `CheckBlockHeader`, `CheckBlock`, `ContextualCheckBlockHeader` or `ContextualCheckBlock` has no directed case that agrees.
-- A condition of section 3.2 has no directed case that agrees.
+- A site of `ConnectBlock`, `CheckTxInputs` or `CheckInputs` has no directed case on a made block that agrees.
+- A condition of section 3.2 that a request reaches alone has no directed case that agrees. The report lists the three other conditions with their arguments.
 - A case ends at a site of section 3.3.
 - The exclusions are 2 percent of the cases or more.
 - A candidate exists.
@@ -223,11 +231,18 @@ Without the variable, each command has its own 600 seconds.
 Each child runs in its own session, which a signal to the command does not reach.
 So on SIGTERM or SIGHUP, as from the backstop `timeout` of CI, both commands kill the active child's process group and exit.
 
-It also plants the mutants K8 and K9 of section 10 on the directed cases of the CI seed.
-K8 makes the harness exit on a block of exactly 1,000,001 base bytes.
-K9 makes the oracle return `outside_model` or an adapter error for a made block that spends a P2SH coin.
+It also plants the mutants of section 10 on the directed cases of the CI seed:
+
+- K1 makes the harness accept a coinbase that claims exactly one koinu above the subsidy and a fee that is not zero.
+- K2 makes the oracle accept a spend of a coinbase coin at depth 239, from a coin height of 145,000.
+- K3 makes the harness accept a block whose 20,001st signature operation comes from a P2SH input.
+- K4 makes the oracle report a failed strict-DER signature from height 1,034,383 with the mandatory reason.
+- K8 makes the harness exit on a block of exactly 1,000,001 base bytes.
+- K9 makes the oracle return `outside_model` or an adapter error for a made block that spends a P2SH coin.
+
+Each trigger reads the request, except that of K4, which reads the oracle's reason.
 The search must find each mutant, and no K9 case may be an exclusion.
-Each saved failure must replay with the planted program and not with the real one.
+Each saved failure must keep its trigger, and replay with the planted program and not with the real one.
 
 ### Reduction
 

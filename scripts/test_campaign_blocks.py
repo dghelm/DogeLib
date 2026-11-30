@@ -1,6 +1,6 @@
 """Self-test of the rejection search of design record 0013, stage 1 (section 10).
 
-Usage: python3 -I scripts/test_campaign_blocks.py <dogelib-oracle> <core-oracle-trap>
+Usage: python3 -I scripts/test_campaign_blocks.py <dogelib-oracle> <core-oracle-trap> <core-signer>
 
 The test checks, without a network:
 
@@ -14,9 +14,9 @@ The test checks, without a network:
   a sum outside the int64_t range, and a case whose path the walk cannot establish stays a candidate.
 - The self-test stops at the shared deadline of section 9.3 in DOGELIB_REJECTION_DEADLINE, or after
   600 seconds without it, and each child process stops at that deadline.
-- The planted mutants K8 and K9 of section 10: each is detected on the cases of the CI seed, its
-  saved failure replays with the planted program and not with the real one, and no K9 case is an
-  exclusion (exit condition 4).
+- The planted mutants K1 to K4, K8 and K9 of section 10: each is detected on the cases of the CI
+  seed, its saved failure keeps its trigger and replays with the planted program and not with the
+  real one, and no K9 case is an exclusion (exit condition 4).
 """
 
 import argparse
@@ -154,7 +154,7 @@ def payload_checks():
         except cb.PayloadChanged:
             pass
     stats = dict(cases=0)
-    args = argparse.Namespace(seed=CI_SEED, cases=300)
+    args = argparse.Namespace(seed=CI_SEED, cases=len(cb.directed_plans()) + 300, signer=SIGNER)
     _, stats = cb.make_cases(args)
     check(stats['payload_changed'] > 0, 'the free mode never met the payload rule, so the count is not tested')
 
@@ -185,6 +185,109 @@ def p2sh_spent(request: dict) -> bool:
                for _, inputs, _ in txs[1:] for point in inputs)
 
 
+def candidate(request: dict):
+    """The candidate of a block.validate request: its height, its transactions, and the coins before it, as
+    outpoint -> (value, script, height, coinbase). None for another request or a block that does not read."""
+    if request.get('op') != 'block.validate' or not request.get('blocks_hex') or len(request['blocks_hex']) != 1:
+        return None
+    chain = request.get('chain') or []
+    if not chain:
+        return None
+    coins = {}
+    for entry in request.get('coins', []):
+        for output in entry['outputs']:
+            coins[bytes.fromhex(entry['txid_hex']) + cb.le(output['n'], 4)] = (
+                int(output['value']), bytes.fromhex(output['script_hex']), entry['height'], entry['coinbase'])
+    try:
+        _, raws = cb.split_block(bytes.fromhex(request['blocks_hex'][0]))
+        txs = [cb.read_tx(raw, 0)[0] for raw in raws]
+    except Exception:   # a block that does not read triggers nothing
+        return None
+    return chain[0]['height'] + 1, txs, coins
+
+
+def trigger_k1(request: dict) -> bool:
+    """K1: a coinbase that claims exactly one koinu above the subsidy and a fee that is not zero.
+
+    The subsidy is that of src/dogecoin.cpp, lines 142 to 148, from height 145,000. The fees are those of
+    the made transactions, from the supplied coins and the earlier outputs of the block."""
+    found = candidate(request)
+    if found is None or found[0] < 145000:
+        return False
+    height, txs, coins = found
+    fees = 0
+    for k, tx in enumerate(txs):
+        if k:
+            if any(prev not in coins for prev, _, _ in tx['ins']):
+                return False
+            fees += sum(coins[prev][0] for prev, _, _ in tx['ins']) - sum(v for v, _ in tx['outs'])
+        for n, (value, script) in enumerate(tx['outs']):
+            coins[tx['txid'] + cb.le(n, 4)] = (value, script, height, k == 0)
+    return fees > 0 and sum(v for v, _ in txs[0]['outs']) == cb.subsidy(height) + fees + 1
+
+
+def trigger_k2(request: dict) -> bool:
+    """K2: a spend of a coinbase coin at depth 239, whose height is from 145,000, so its maturity is 240."""
+    found = candidate(request)
+    if found is None:
+        return False
+    height, txs, coins = found
+    return any(prev in coins and coins[prev][3] and coins[prev][2] >= 145000 and height - coins[prev][2] == 239
+               for tx in txs[1:] for prev, _, _ in tx['ins'])
+
+
+def trigger_k3(request: dict) -> bool:
+    """K3: the 20,001st signature operation of the block comes from a P2SH input.
+
+    Core adds the legacy count of each transaction, then its P2SH count (GetTransactionSigOpCost,
+    src/validation.cpp lines 504 to 521). The trigger is a total above 20,000 that the P2SH count reaches."""
+    found = candidate(request)
+    if found is None:
+        return False
+    height, txs, coins = found
+    total = 0
+    for k, tx in enumerate(txs):
+        total += cb.legacy_sigops(tx)
+        if total > 20000:
+            return False
+        if k:
+            total += sum(cb.p2sh_sigops(script) for prev, script, _ in tx['ins']
+                         if prev in coins and cb.is_p2sh(coins[prev][1]))
+            if total > 20000:
+                return True
+        for n, (value, script) in enumerate(tx['outs']):
+            coins[tx['txid'] + cb.le(n, 4)] = (value, script, height, k == 0)
+    return False
+
+
+def accepted(record: dict, lean: bool) -> dict:
+    """A planted acceptance in the place of a rejected block record, in the form of an accepted one."""
+    every = record['height'] % 1000 == 0
+    out = dict(record, valid=True, reject_reason=None, dos=None, reject_code=None, changes_digest_hex='00' * 32,
+               spent=0, created=0, set_digest_hex='00' * 32 if every else None, set_value='0' if every else None)
+    if lean:
+        out['diagnostic'] = None
+    return out
+
+
+DER_TEXT = 'non-mandatory-script-verify-flag (Non-canonical DER signature)'
+
+
+def plant(mode: str, request: dict, response: dict) -> dict:
+    """The response of a planted program of K1 to K4 (section 10)."""
+    blocks = response.get('ok', {}).get('blocks') if isinstance(response.get('ok'), dict) else None
+    if not blocks:
+        return response
+    last = blocks[-1]
+    if mode in ('K1', 'K2', 'K3') and last['valid'] is False:
+        if {'K1': trigger_k1, 'K2': trigger_k2, 'K3': trigger_k3}[mode](request):
+            blocks[-1] = accepted(last, lean=mode == 'K2')
+    if mode == 'K4' and last['reject_reason'] == DER_TEXT and last['height'] >= cb.BIP34_HEIGHT:
+        blocks[-1] = dict(last, reject_reason='mandatory-script-verify-flag-failed (Non-canonical DER signature)',
+                          dos=100, reject_code=16)
+    return response
+
+
 def wrap(mode: str, program: str, args: list[str]) -> int:
     if args:
         return subprocess.call([program, *args])
@@ -203,6 +306,8 @@ def wrap(mode: str, program: str, args: list[str]) -> int:
                      if mode == 'K9' else dict(kind='block_validate', reason='not_linked',
                                                index=len(request['blocks_hex']) - 1))
             response = dict(id=response['id'], error=error)
+        if mode in ('K1', 'K2', 'K3', 'K4'):
+            response = plant(mode, request, response)
         if mode == 'out-of-domain' and request.get('op') == 'block.validate' and 'ok' in response:
             # The planted oracle ends the range at the last block, and keeps the records before it.
             last = len(request['blocks_hex']) - 1
@@ -234,10 +339,13 @@ def left() -> float:
     return remaining
 
 
+SIGNER = None     # core-signer, set by main
+
+
 def options(output, oracle, harness, cases=None):
     return argparse.Namespace(campaign='rejection', seed=CI_SEED, cases=cases or len(cb.directed_plans()),
                               seconds=left(), timeout=120, batch_size=64, output=str(output),
-                              oracle=oracle, harness=harness)
+                              oracle=oracle, harness=harness, signer=SIGNER)
 
 
 def replay(record_path, oracle, harness) -> dict:
@@ -504,7 +612,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('oracle')
     parser.add_argument('harness')
+    parser.add_argument('signer')
     args = parser.parse_args()
+    global SIGNER
+    SIGNER = str(pathlib.Path(args.signer).resolve())
     oracle = str(pathlib.Path(args.oracle).resolve())
     harness = str(pathlib.Path(args.harness).resolve())
     cb.stop_children_on_signal()
@@ -547,7 +658,11 @@ def main():
         print('ok out-of-domain: a range end where Core reaches no sum outside int64_t is a verdict candidate')
         # The mutants on the directed cases of the CI seed.
         directed = len(cb.directed_plans())
-        for mode, side, expected in (('K8', 'core', 'crash'), ('K9', 'lean', 'verdict'), ('K9-adapter', 'lean', 'verdict')):
+        mutants = (('K1', 'core', 'verdict'), ('K2', 'lean', 'verdict'), ('K3', 'core', 'verdict'),
+                   ('K4', 'lean', 'verdict'), ('K8', 'core', 'crash'), ('K9', 'lean', 'verdict'),
+                   ('K9-adapter', 'lean', 'verdict'))
+        triggers = {'K1': trigger_k1, 'K2': trigger_k2, 'K3': trigger_k3}
+        for mode, side, expected in mutants:
             lean, core = oracle, harness
             if side == 'core':
                 core = wrapper(tmp / f'{mode}-core', mode, harness)
@@ -564,6 +679,9 @@ def main():
             records = [r for _, r in saved]
             check(all(r['failing_side'] == side and r['plan_kind'] == 'block' for r in records), 'wrong failing side')
             first = min(r['case_index'] for r in records)
+            if mode in triggers:
+                check(all(any(triggers[mode](q) for q in r['requests']) for r in records),
+                      f'{mode}: a saved failure lost its trigger')
             for path, _ in saved:
                 again = replay(path, lean, core)
                 check(again['reproduced'] is True, f'{mode} saved failure did not replay: {path}')

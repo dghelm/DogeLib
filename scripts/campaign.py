@@ -576,7 +576,7 @@ def main():
     run.add_argument('--script', help='with --campaign proposal: run this one script instead of the enumeration')
     run.add_argument('--lock-time', type=int, default=2, help='lock time of --script')
     run.add_argument('--sequence', type=lambda s: int(s, 0), default=0xfffffffe, help='sequence of --script')
-    run.add_argument('--signer', help='core-signer executable, required for --campaign generated')
+    run.add_argument('--signer', help='core-signer executable, required for --campaign generated and rejection')
     run.add_argument('--seed', type=int, required=True)
     run.add_argument('--cases', type=positive_int, default=10000)
     run.add_argument('--seconds', type=positive, default=600)
@@ -610,8 +610,8 @@ def main():
     try:
         if args.command == 'run' and args.script and args.campaign != 'proposal':
             parser.error('--script requires --campaign proposal')
-        if args.command == 'run' and args.campaign == 'generated' and not args.signer:
-            parser.error('--campaign generated requires --signer')
+        if args.command == 'run' and args.campaign in ('generated', 'rejection') and not args.signer:
+            parser.error(f'--campaign {args.campaign} requires --signer')
         if args.command == 'replay' and not args.level and (args.revision or args.node or args.candidate_harness or
                                                           args.target != 'pin'):
             parser.error('--target, --revision, --node and --candidate-harness require --level')

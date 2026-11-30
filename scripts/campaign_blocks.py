@@ -35,8 +35,10 @@ from compare_core import compare as compare_core  # noqa: E402
 from oracle_block_check import (COIN, MAX_MONEY, NULL_PREVOUT, compact_size, fixture_blocks, genesis_block,  # noqa: E402
                                 le, merkle_duplication, one_push, padded, root_of, scrypt_of, sha256d,
                                 split_block, target_of, transaction, txin, txout)
-from oracle_block_validate import (ADJUSTED_TIME, BIP34_HASH, BIP34_HEIGHT, OP_0, OP_CHECKSIG, OP_ENDIF, OP_IF, TRUE,  # noqa: E402
-                                   Base, coin_id, harness_request, p2sh, push)
+from oracle_block_validate import (ADJUSTED_TIME, BAD_OPCODE, BIP34_HASH, BIP34_HEIGHT, EVAL_FALSE, FALSE,  # noqa: E402
+                                   OP_0, OP_1, OP_16, OP_CHECKMULTISIG, OP_CHECKSIG, OP_CLTV, OP_DROP, OP_ENDIF,
+                                   OP_IF, OP_NOP, P2PK, SIG_DER, SIG_PUSHONLY, TRUE, UNSATISFIED_LOCKTIME, Base,
+                                   coin_id, harness_request, p2sh, push, script_reason, subsidy, unexecuted)
 from oracle_contextual_body import RULE_DIR, script_num  # noqa: E402
 
 PLAN_KIND = 'block'
@@ -118,12 +120,24 @@ CONDITIONS = {
     'bad-blk-length@2973': ('no transaction', 'base size above 1,000,000 bytes'),
     'bad-version@3115': ('base version below 3 from BIP66Height', 'base version below 4 from BIP65Height'),
     'bad-cb-height@3151': ('scriptSig shorter than the height push', 'scriptSig without the height push as its prefix'),
+    'bad-txns-inputvalues-outofrange@1443': ('sum of the inputs outside MoneyRange',),
+}
+# The conditions of section 3.2 that no request reaches alone, each with its argument.
+UNREACHABLE_CONDITIONS = {
+    'bad-blk-length@2973: more than 1,000,000 transactions':
+        'such a block also fails the size condition of line 2972',
+    'bad-cb-missing@2977: no transaction': 'a block with no transaction fails line 2972 first',
+    'bad-txns-inputvalues-outofrange@1443: a coin amount outside MoneyRange':
+        'both programs refuse a supplied coin above MAX_MONEY with coin_value_out_of_range '
+        '(harness/core/core_block_validate.inc, line 485, and DogeLib/Block/Exports/Validate.lean, line 101), and '
+        'a coin that an earlier transaction of the request creates passed CheckTransaction (lines 542 to 545)',
 }
 
-# The sites that stage 1 must reach with a directed case that agrees (exit condition 1): the sites of
-# CheckTransaction, CheckBlockHeader, CheckBlock, ContextualCheckBlockHeader and ContextualCheckBlock.
+# The sites that stage 1 must reach with a directed case that agrees: the sites of CheckTransaction,
+# CheckBlockHeader, CheckBlock, ContextualCheckBlockHeader and ContextualCheckBlock (exit condition 1),
+# and those of ConnectBlock, CheckTxInputs and CheckInputs through made blocks (exit condition 2).
 STAGE1_FUNCTIONS = ('CheckTransaction', 'CheckBlockHeader', 'CheckBlock', 'ContextualCheckBlockHeader',
-                    'ContextualCheckBlock')
+                    'ContextualCheckBlock', 'ConnectBlock', 'CheckTxInputs', 'CheckInputs')
 REQUIRED_SITES = tuple(key for key, site in SITES.items() if site[0] in STAGE1_FUNCTIONS)
 
 # ---------------------------------------------------------------------------
@@ -329,6 +343,9 @@ class Draft:
         self.coins = []
         self.real = self.ctx.real_txs is not None
         self.fixed = set()          # fields that a mutation aims at, which the fix-ups leave
+        self.bip30 = []             # positions of transactions whose ID gets an unspent supplied coin
+        self.claim = None           # the coinbase amount of the class *Subsidy and coinbase amount*
+        self.coin_tags = 100        # the next tag of a made coin of a mutation
         if self.real:
             self.txs = list(self.ctx.real_txs)
         else:
@@ -585,6 +602,187 @@ def op_header_chain(d: Draft, value):
     d.header_chain = value
 
 
+
+# The operators of ConnectBlock, CheckTxInputs and CheckInputs, on the made coins of a made block.
+
+
+def add_coin(d: Draft, value: int, script: bytes, height: int | None = None, coinbase: bool = False) -> bytes:
+    """A supplied coin of a new transaction ID, inside the bounds of the `coins` argument (section 5.5)."""
+    if d.ctx.seed['kind'] != 'made':
+        raise Skip('only a made block gets made coins')
+    d.coin_tags += 1
+    txid = coin_id(d.coin_tags)
+    height = d.ctx.height - 1000 if height is None else height
+    d.coins.append({'txid_hex': txid.hex(), 'coinbase': coinbase, 'height': height,
+                    'outputs': [{'n': 0, 'value': str(value), 'script_hex': script.hex()}]})
+    return txid + le(0, 4)
+
+
+def spend_of(points: list[bytes], scripts: list[bytes] | None = None, values=(1,), seq: int = 0xffffffff,
+             lock: int = 0) -> dict:
+    scripts = scripts or [b''] * len(points)
+    return {'ins': [{'prev': p.hex(), 'script': s.hex(), 'seq': seq} for p, s in zip(points, scripts)],
+            'outs': [{'value': v, 'script': '51'} for v in values], 'version': 1, 'lock': lock, 'witness': None}
+
+
+def spec_txid(spec: dict, height: int) -> bytes:
+    return sha256d(tx_bytes(spec, height, wire=False))
+
+
+@operator('missing', 'Coins and inputs')
+def op_missing(d: Draft, value):
+    """An outpoint without a coin: `HaveInputs` fails (lines 1944 to 1946)."""
+    d.txs.append(spend_of([MISSING + le(0, 4)]))
+
+
+@operator('double_spend', 'Coins and inputs')
+def op_double_spend(d: Draft, value):
+    """A coin that an earlier transaction of the block spent (lines 1944 to 1946). The two spends pay
+    other amounts, so their IDs differ."""
+    point = add_coin(d, 1000, TRUE)
+    d.txs.append(spend_of([point], values=(1,)))
+    d.txs.append(spend_of([point], values=(2,)))
+
+
+@operator('fund_order', 'Block structure and order')
+def op_fund_order(d: Draft, value):
+    """A transaction and the one that funds it, in the order `value`: `reversed` puts the spend first."""
+    parent = spend_of([add_coin(d, 1000, TRUE)], values=(900,))
+    child = spend_of([spec_txid(parent, d.ctx.height) + le(0, 4)], values=(800,))
+    d.txs += [child, parent] if value == 'reversed' else [parent, child]
+
+
+@operator('coinbase_coin', 'Coins and inputs')
+def op_coinbase_coin(d: Draft, value):
+    """A spend of a coinbase coin at depth `value` below the block (lines 1430 to 1437)."""
+    d.txs.append(spend_of([add_coin(d, 1000, TRUE, height=d.ctx.height - value, coinbase=True)]))
+
+
+@operator('value_sum', 'Coins and inputs')
+def op_value_sum(d: Draft, value):
+    """`over`: two coins of 0.6 MAX_MONEY in one transaction, whose sum leaves MoneyRange (lines 1440 to 1443).
+    `max`: one coin of MAX_MONEY spent whole."""
+    if value == 'over':
+        points = [add_coin(d, 6 * MAX_MONEY // 10, TRUE) for _ in range(2)]
+        d.txs.append(spend_of(points))
+    else:
+        d.txs.append(spend_of([add_coin(d, MAX_MONEY, TRUE)], values=(MAX_MONEY,)))
+
+
+@operator('below_out', 'Coins and inputs')
+def op_below_out(d: Draft, value):
+    """A coin of 1,000 koinu and an output of 1,000 plus `value` (lines 1446 to 1448)."""
+    d.txs.append(spend_of([add_coin(d, 1000, TRUE)], values=(1000 + value,)))
+
+
+@operator('bip30', 'BIP30 and BIP34')
+def op_bip30(d: Draft, value):
+    """An unspent supplied coin under the ID of the transaction at position `value` (lines 1881 to 1887)."""
+    d.bip30.append(value % len(d.txs))
+
+
+@operator('cb_amount', 'Subsidy and coinbase amount')
+def op_cb_amount(d: Draft, value):
+    """The coinbase claims the subsidy and the fees plus `delta` koinu (lines 1994 to 2001).
+
+    With `fee`, a spend pays a fee of 12,345 koinu. Below height 145,000 the subsidy is random, and
+    `bound` replaces `delta`. The subsidy is `(1 + rand) * COIN` with `rand` from 1 to
+    `(1000000 >> halvings) - 1` (src/dogecoin.cpp, lines 16 to 21 and 136 to 141). So `high` claims one
+    koinu above the largest subsidy of the height, and `low` claims one coin, below the smallest."""
+    if value.get('fee'):
+        d.txs.append(spend_of([add_coin(d, 50000, TRUE)], values=(37655,)))
+    d.claim = value
+    d.fixed.add('cb_amount')
+
+
+# The P2SH redeem scripts of the sigop cases of scripts/oracle_block_validate.py (lines 1959 to 1969).
+HEAVY = unexecuted(bytes([OP_CHECKMULTISIG]) * 100)                     # 100 times 20
+SIXTEEN = unexecuted(bytes([OP_16, OP_CHECKMULTISIG]))                  # 16 in the accurate count
+ONE = unexecuted(bytes([OP_1, OP_CHECKMULTISIG]))                       # 1 in the accurate count
+ACCURATE = unexecuted(bytes([OP_16, OP_CHECKMULTISIG]) * 100)           # 1,600, and 2,000 in the inaccurate count
+QUARTER = unexecuted(bytes([OP_CHECKMULTISIG]) * 20)                    # 400
+SIGOP_CASES = ('exact', 'over_p2sh', 'over_next_tx', 'over_output', 'over_coinbase', 'accurate', 'accurate_over',
+               'empty_last', 'malformed', 'not_push_only', 'plain')
+
+
+@operator('sigops_p2sh', 'Signature operations')
+def op_sigops_p2sh(d: Draft, value):
+    """Signature operations of P2SH inputs, which `ConnectBlock` adds to the legacy ones (lines 1961 to 1969).
+
+    `GetP2SHSigOpCount` counts the last push of a push-only scriptSig of a P2SH coin with the
+    accurate count, which reads OP_1 to OP_16 before OP_CHECKMULTISIG (src/script/script.cpp)."""
+    heavies = [add_coin(d, 1000, p2sh(HEAVY)) for _ in range(11)]
+    full = [push(HEAVY)] * 10
+
+    def extra(script):
+        return add_coin(d, 1000, p2sh(script))
+
+    if value == 'exact':
+        d.txs.append(spend_of(heavies[:10], full))
+    elif value == 'over_p2sh':
+        d.txs.append(spend_of(heavies[:10] + [extra(ONE)], full + [push(ONE)]))
+    elif value == 'over_next_tx':
+        d.txs += [spend_of(heavies[:10], full), spend_of([extra(ONE)], [push(ONE)])]
+    elif value == 'over_output':
+        tx = spend_of(heavies[:10], full)
+        tx['outs'].append({'value': 1, 'script': bytes([OP_CHECKSIG]).hex()})
+        d.txs.append(tx)
+    elif value == 'over_coinbase':
+        d.txs[0]['outs'] = [{'value': o['value'], 'script': bytes([OP_CHECKSIG]).hex()} for o in d.txs[0]['outs']][:1]
+        d.txs.append(spend_of(heavies[:10], full))
+    elif value == 'accurate':
+        d.txs.append(spend_of(heavies[:9] + [extra(ACCURATE), extra(QUARTER)], full[:9] + [push(ACCURATE), push(QUARTER)]))
+    elif value == 'accurate_over':
+        d.txs.append(spend_of(heavies[:9] + [extra(ACCURATE), extra(QUARTER), extra(SIXTEEN)],
+                              full[:9] + [push(ACCURATE), push(QUARTER), push(SIXTEEN)]))
+    elif value == 'empty_last':
+        d.txs.append(spend_of(heavies, full + [push(HEAVY) + bytes([OP_1])]))
+    elif value == 'malformed':
+        d.txs.append(spend_of(heavies, full + [push(HEAVY)[:-1]]))
+    elif value == 'not_push_only':
+        d.txs.append(spend_of(heavies, full + [bytes([OP_NOP]) + push(HEAVY)]))
+    elif value == 'plain':
+        d.txs.append(spend_of(heavies[:10] + [add_coin(d, 1000, TRUE)], full + [push(HEAVY)]))
+    else:
+        raise ValueError(value)
+
+
+SIGNED_VARIANTS = ('good', 'nonstrict', 'sig_byte', 'nonstrict_wrong', 'hash_type', 'pubkey')
+
+
+@operator('signed', 'Scripts')
+def op_signed(d: Draft, value):
+    """A spend of a made P2PK coin of key 1, signed by `core-signer` after the other mutations (section 5.4,
+    rule 3), then changed by the variant:
+
+    - `nonstrict`: R gets one more leading zero byte, which Core's lax parser reads and strict DER refuses;
+    - `sig_byte`: the last byte of S changes, so the signature is for no digest;
+    - `nonstrict_wrong`: both;
+    - `hash_type`: the hash type byte is SIGHASH_NONE, so the digest is another one;
+    - `pubkey`: the coin's public key has another last byte."""
+    script = P2PK
+    if value == 'pubkey':
+        script = P2PK[:33] + bytes([P2PK[33] ^ 1]) + P2PK[34:]
+    tx = spend_of([add_coin(d, 1000, script)], values=(900,))
+    tx['ins'][0]['sign'] = {'code': script.hex(), 'variant': value}
+    d.txs.append(tx)
+
+
+LOCKED = push(script_num(100)) + bytes([OP_CLTV, OP_DROP, OP_1])
+
+
+@operator('cltv', 'Scripts')
+def op_cltv(d: Draft, value):
+    """A spend of a coin `100 OP_CHECKLOCKTIMEVERIFY OP_DROP OP_1` with lock time `value` and sequence 0."""
+    d.txs.append(spend_of([add_coin(d, 1000, LOCKED)], seq=0, lock=value))
+
+
+@operator('p2sh_fail', 'Scripts')
+def op_p2sh_fail(d: Draft, value):
+    """A P2SH coin whose redeem script OP_0 leaves false on the stack."""
+    d.txs.append(spend_of([add_coin(d, 1000, p2sh(FALSE))], [push(FALSE)]))
+
+
 class Skip(Exception):
     """A plan that its seed cannot hold, such as a tail repeat on a list without one."""
 
@@ -628,9 +826,104 @@ class PayloadChanged(Exception):
     pass
 
 
-def build(plan: dict) -> list[dict]:
-    """The requests of a plan. Raise `PayloadChanged` for a block that the generator must drop."""
+class NeedSignatures(Exception):
+    """A plan whose made spends need signatures of `core-signer --sign` that the caller has not given."""
+
+    def __init__(self, requests: list[dict]):
+        super().__init__(f'{len(requests)} signatures needed')
+        self.requests = requests
+
+
+def signing_request(tx: bytes, index: int, code: str) -> dict:
+    """A request of `core-signer --sign`: key 1, SIGHASH_ALL (docs/campaign.md)."""
+    return {'tx_hex': tx.hex(), 'input_index': index, 'script_code_hex': code, 'hash_type': 1, 'key_ids': [1]}
+
+
+def signing_key(request: dict) -> str:
+    return json.dumps({k: v for k, v in request.items() if k != 'id'}, sort_keys=True)
+
+
+def vary(sig: bytes, variant: str) -> bytes:
+    """Change a DER signature with its hash type byte, as the variant of `op_signed` says."""
+    der, hash_type = sig[:-1], sig[-1]
+    assert der[0] == 0x30 and der[2] == 0x02
+    r_len = der[3]
+    r = der[4:4 + r_len]
+    assert der[4 + r_len] == 0x02
+    s_ = der[6 + r_len:6 + r_len + der[5 + r_len]]
+    if variant in ('sig_byte', 'nonstrict_wrong'):
+        s_ = s_[:-1] + bytes([s_[-1] ^ 1])
+    if variant in ('nonstrict', 'nonstrict_wrong'):
+        r = b'\x00' + r
+    if variant == 'hash_type':
+        hash_type = 2
+    body = b'\x02' + bytes([len(r)]) + r + b'\x02' + bytes([len(s_)]) + s_
+    return b'\x30' + bytes([len(body)]) + body + bytes([hash_type])
+
+
+def fees_of(d: Draft) -> int:
+    """The fees of the made transactions: the supplied coins and earlier outputs they spend, less their outputs."""
+    values = {bytes.fromhex(e['txid_hex']) + le(o['n'], 4): int(o['value']) for e in d.coins for o in e['outputs']}
+    fees = 0
+    for k, t in enumerate(d.txs):
+        if isinstance(t, bytes):
+            raise Skip('a real block gets no claim')
+        if k:
+            fees += (sum(values.get(bytes.fromhex(i['prev']), 0) for i in t['ins'] if i['prev'] != 'null')
+                     - sum(o['value'] for o in t['outs']))
+        txid = spec_txid(t, d.ctx.height)
+        for n, o in enumerate(t['outs']):
+            values[txid + le(n, 4)] = o['value']
+    return fees
+
+
+def fix_up(d: Draft, signatures: dict | None):
+    """The fix-ups of section 5.4 that follow the transactions: the coinbase claim, the signatures of
+    made spends (rule 3), and the coins of the BIP30 mutations. The Merkle root follows in `block_of`."""
+    height = d.ctx.height
+    if d.claim is not None:
+        if not d.txs or isinstance(d.txs[0], bytes) or [i['prev'] for i in d.txs[0]['ins']] != ['null']:
+            raise Skip('a claim needs the coinbase first')
+        fees = fees_of(d)
+        if 'bound' in d.claim:
+            top = (1000000 >> (height // 100000)) * COIN
+            amount = top + fees + 1 if d.claim['bound'] == 'high' else COIN + fees
+        else:
+            amount = subsidy(height) + fees + d.claim['delta']
+        d.txs[0]['outs'] = [{'value': amount, 'script': '51'}]
+    needed = []
+    for t in d.txs:
+        if isinstance(t, bytes):
+            continue
+        signed = [i for i, item in enumerate(t['ins']) if 'sign' in item]
+        if not signed:
+            continue
+        unsigned = dict(t, ins=[dict(item, script='') if 'sign' in item else item for item in t['ins']])
+        raw = tx_bytes(unsigned, height, wire=False)
+        for i in signed:
+            item = t['ins'][i]
+            request = signing_request(raw, i, item['sign']['code'])
+            sig = None if signatures is None else signatures.get(signing_key(request))
+            if sig is None:
+                needed.append(request)
+                continue
+            item['script'] = push(vary(bytes.fromhex(sig), item['sign']['variant'])).hex()
+    if needed:
+        raise NeedSignatures(needed)
+    # One entry for each transaction ID: the `coins` argument refuses a repeated one (section 5.5).
+    for index in sorted(set(d.bip30)):
+        if d.ctx.seed['kind'] != 'made' or index >= len(d.txs) or isinstance(d.txs[index], bytes):
+            raise Skip('BIP30 needs a made transaction')
+        txid = spec_txid(d.txs[index], height)
+        d.coins.append({'txid_hex': txid.hex(), 'coinbase': False, 'height': height - 1000,
+                        'outputs': [{'n': 3, 'value': '1000', 'script_hex': '51'}]})
+
+
+def build(plan: dict, signatures: dict | None = None) -> list[dict]:
+    """The requests of a plan. Raise `PayloadChanged` for a block that the generator must drop, and
+    `NeedSignatures` for a plan whose made spends need signatures that `signatures` lacks."""
     d = apply(plan)
+    fix_up(d, signatures)
     if d.op == 'tx.check':
         return [{'op': 'tx.check', 'tx_hex': tx_bytes(d.txs[-1], d.ctx.height, wire=False).hex(), 'mode': 'base',
                  'check_duplicate_inputs': True}]
@@ -709,8 +1002,9 @@ def directed_plans() -> list[dict]:
     add(plan(made(145000), [('bad_tx', 'total_max')], ACCEPTED, op='tx.check',
              rule='an output total of exactly MAX_MONEY is in MoneyRange (line 547)'))
     for n, cond in ((1, 'script below 2 bytes'), (101, 'script above 100 bytes')):
-        add(plan(made(145000), [('cb_script_len', n)], rejected('bad-cb-length@564', cond),
-                 rule=f'a coinbase scriptSig of {n} bytes (line 563)'))
+        for op in ('block.validate', 'block.check', 'tx.check'):
+            add(plan(made(145000), [('cb_script_len', n)], rejected('bad-cb-length@564', cond), op=op,
+                     rule=f'a coinbase scriptSig of {n} bytes (line 563)'))
     for n in (2, 100):
         add(plan(made(145000), [('cb_script_len', n)], ACCEPTED, rule=f'a coinbase scriptSig of {n} bytes passes line 563'))
     # bad-txns-oversize: CheckBlock's size test of line 2972 comes first, so tx.check alone reaches line 536.
@@ -822,6 +1116,7 @@ def directed_plans() -> list[dict]:
              rule='a base size of 1,000,001 bytes without witness has weight 4,000,004 (lines 3197 to 3199)'))
     add(plan(made(145000), [('size', 1000000)], ACCEPTED, op='block.contextual_check_body',
              rule='weight exactly 4,000,000 is not above MAX_BLOCK_WEIGHT'))
+    out += connect_plans()
     # The operations that run one check alone get the same directed cases (section 3.1).
     mirror = {'CheckBlockHeader': 'block.check', 'CheckBlock': 'block.check', 'CheckTransaction': 'block.check',
               'ContextualCheckBlockHeader': 'block.contextual_check', 'ContextualCheckBlock': 'block.contextual_check_body'}
@@ -829,13 +1124,132 @@ def directed_plans() -> list[dict]:
         e = p['expected']
         if p['op'] != 'block.validate' or not e or p['seed']['kind'] == 'genesis':
             continue
-        op = mirror[SITES[e['site']][0]]
+        op = mirror.get(SITES[e['site']][0])
+        if op is None:
+            continue    # ConnectBlock, CheckTxInputs and CheckInputs run only in block.validate
         if op == 'block.check' and SITES[e['site']][0] == 'CheckTransaction':
             continue    # already sent to block.check above
         out.append(dict(p, op=op, rule=p['rule'] + f'; the same rule through {op}'))
     # Accepted controls of each seed with its transactions.
     for height in MADE_HEIGHTS:
         add(plan(made(height), [], ACCEPTED, txs='spends', rule='the made block of the seed'))
+    return out
+
+
+def script_rejected(mandatory: bool, text: str) -> dict:
+    site = 'mandatory-script-verify-flag-failed@1512' if mandatory else 'non-mandatory-script-verify-flag@1503'
+    return rejected(site, reason=script_reason(mandatory, text))
+
+
+def connect_plans() -> list[dict]:
+    """The directed cases of ConnectBlock (lines 1881 to 2001), CheckTxInputs (lines 1415 to 1459) and
+    CheckInputs (lines 1462 to 1512), on made blocks with made coins (exit condition 2)."""
+    out = []
+    add = out.append
+    # --- BIP30. Core skips the test when the ancestor at BIP34Height has the hash BIP34Hash (lines 1877
+    # to 1879). The ancestor of a made block is the real block at that height, whose hash is another.
+    for height in (145000, 600001, 1034384, 3464751):
+        for index, which in ((0, 'the coinbase'), (1, 'a spend')):
+            add(plan(made(height), [('bip30', index)], rejected('bad-txns-BIP30@1886'), txs='spends',
+                     rule=f'an unspent supplied coin under the ID of {which} of the block (lines 1881 to 1887)'))
+    # --- Coins and inputs
+    for height in (145000, 1034384):
+        add(plan(made(height), [('missing', None)], rejected('bad-txns-inputs-missingorspent@1946'),
+                 rule='an outpoint without a coin: HaveInputs fails (lines 1944 to 1946)'))
+        add(plan(made(height), [('double_spend', None)], rejected('bad-txns-inputs-missingorspent@1946'),
+                 rule='a coin that an earlier transaction of the block spent: UpdateCoins removed it (lines 1944 '
+                      'to 1946 and 1989)'))
+    for height in (145000, 600001):
+        add(plan(made(height), [('fund_order', 'reversed')], rejected('bad-txns-inputs-missingorspent@1946'),
+                 rule='a transaction before the one that funds it (lines 1944 to 1946)'))
+        add(plan(made(height), [('fund_order', 'ordered')], ACCEPTED,
+                 rule='the same two transactions in funding order'))
+    # Maturity is that of the coin's height: 30 below 145,000 and 240 from it (line 1433,
+    # src/chainparams.cpp lines 92 and 131). A depth below it is premature (lines 1434 to 1437).
+    for height, depth, verdict in ((145000, 29, False), (145000, 30, True), (145001, 30, True), (145001, 1, False),
+                                   (371337, 239, False), (371337, 240, True), (600001, 239, False),
+                                   (600001, 240, True)):
+        coin = height - depth
+        maturity = 30 if coin < 145000 else 240
+        assert (depth >= maturity) == verdict
+        add(plan(made(height), [('coinbase_coin', depth)],
+                 ACCEPTED if verdict else rejected('bad-txns-premature-spend-of-coinbase@1436'),
+                 rule=f'a coinbase coin of height {coin} at depth {depth}, maturity {maturity} (lines 1430 to 1437)'))
+    for height in (145000, 1034384):
+        add(plan(made(height), [('value_sum', 'over')],
+                 rejected('bad-txns-inputvalues-outofrange@1443', 'sum of the inputs outside MoneyRange'),
+                 rule='two coins of 0.6 MAX_MONEY: nValueIn leaves MoneyRange (lines 1440 to 1443)'))
+    add(plan(made(145000), [('value_sum', 'max')], ACCEPTED, rule='one coin of exactly MAX_MONEY is in MoneyRange'))
+    for height in (145000, 3464751):
+        add(plan(made(height), [('below_out', 1)], rejected('bad-txns-in-belowout@1448'),
+                 rule='outputs one koinu above the inputs (lines 1446 to 1448)'))
+        add(plan(made(height), [('below_out', 0)], ACCEPTED, rule='outputs equal to the inputs'))
+    # --- Subsidy and coinbase amount (lines 1994 to 2001): on each side of 145,000 and of 600,000.
+    for height in (145000, 145001, 599999, 600000, 600001):
+        for fee in (True, False):
+            add(plan(made(height), [('cb_amount', {'delta': 1, 'fee': fee})], rejected('bad-cb-amount@2001'),
+                     rule=f'a claim one koinu above the subsidy {subsidy(height)} and the fees, '
+                          f'{"with" if fee else "without"} a fee (src/dogecoin.cpp, lines 142 to 148)'))
+            add(plan(made(height), [('cb_amount', {'delta': 0, 'fee': fee})], ACCEPTED,
+                     rule='a claim of exactly the subsidy and the fees'))
+    for height in (144998, 144999):
+        for fee in (True, False):
+            add(plan(made(height), [('cb_amount', {'bound': 'high', 'fee': fee})], rejected('bad-cb-amount@2001'),
+                     rule='the random subsidy: one koinu above its largest value and the fees (src/dogecoin.cpp, '
+                          'lines 16 to 21 and 136 to 141)'))
+            add(plan(made(height), [('cb_amount', {'bound': 'low', 'fee': fee})], ACCEPTED,
+                     rule='the random subsidy: one coin, below its smallest value of two coins'))
+    # --- Signature operations: P2SH inputs (lines 1961 to 1969, GetP2SHSigOpCount of src/script/script.cpp).
+    sigops = {'exact': ACCEPTED,
+              'over_p2sh': rejected('bad-blk-sigops@1969'),
+              'over_next_tx': rejected('bad-blk-sigops@1969'),
+              'over_output': rejected('bad-blk-sigops@1969'),
+              'over_coinbase': rejected('bad-blk-sigops@1969'),
+              'accurate': ACCEPTED,
+              'accurate_over': rejected('bad-blk-sigops@1969'),
+              'empty_last': script_rejected(True, EVAL_FALSE),
+              'malformed': script_rejected(True, BAD_OPCODE),
+              'not_push_only': script_rejected(True, SIG_PUSHONLY),
+              'plain': ACCEPTED}
+    rules = {'exact': '10 P2SH inputs of 2,000 operations each: exactly 20,000',
+             'over_p2sh': 'the 20,001st operation is the accurate count 1 of a P2SH input',
+             'over_next_tx': 'the count adds over the transactions of the block',
+             'over_output': 'one legacy OP_CHECKSIG in an output of the same transaction',
+             'over_coinbase': 'one legacy OP_CHECKSIG in the coinbase output',
+             'accurate': '18,000, 1,600 and 400 in the accurate count; the inaccurate count would give 20,400',
+             'accurate_over': 'the accurate count of OP_16 OP_CHECKMULTISIG adds 16',
+             'empty_last': 'a last push OP_1 is the redeem script, which counts 0 and leaves false',
+             'malformed': 'a malformed scriptSig counts 0, and the script fails to read',
+             'not_push_only': 'a scriptSig that is not push-only counts 0, and P2SH refuses it',
+             'plain': 'a scriptSig of a coin that is not P2SH counts nothing'}
+    for case in SIGOP_CASES:
+        for height in ((145000, 1034384) if case in ('exact', 'over_p2sh') else (145000,)):
+            add(plan(made(height), [('sigops_p2sh', case)], sigops[case], rule=rules[case] + ' (lines 1961 to 1969)'))
+    # --- Scripts. The flags are P2SH, DERSIG from BIP66Height and CHECKLOCKTIMEVERIFY from BIP65Height
+    # (lines 1891 to 1905). A failure that passes without the flags of STANDARD_NOT_MANDATORY_VERIFY_FLAGS
+    # is non-mandatory (lines 1495 to 1503, src/policy/policy.h lines 88 to 105); others are mandatory (line 1512).
+    for height in (1034382, 1034383, 3464751):
+        dersig = height >= BIP34_HEIGHT     # BIP66Height equals BIP34Height on mainnet (src/chainparams.cpp, lines 84 and 87)
+        add(plan(made(height), [('signed', 'good')], ACCEPTED, rule='a spend signed by core-signer'))
+        add(plan(made(height), [('signed', 'nonstrict')],
+                 script_rejected(False, SIG_DER) if dersig else ACCEPTED,
+                 rule='an R with one more leading zero: strict DER fails from BIP66Height, and passes without DERSIG'))
+        add(plan(made(height), [('signed', 'nonstrict_wrong')],
+                 script_rejected(True, SIG_DER if dersig else EVAL_FALSE),
+                 rule='a wrong signature that is not strict DER fails both runs; the reason has the first error'))
+        for variant, what in (('sig_byte', 'a changed byte of S'), ('hash_type', 'the hash type SIGHASH_NONE'),
+                              ('pubkey', 'a changed byte of the public key')):
+            add(plan(made(height), [('signed', variant)], script_rejected(True, EVAL_FALSE),
+                     rule=f'{what}: OP_CHECKSIG gives false under every flag'))
+    for height, lock, verdict in ((3464750, 0, ACCEPTED),
+                                  (3464751, 0, script_rejected(False, UNSATISFIED_LOCKTIME)),
+                                  (3464752, 0, script_rejected(False, UNSATISFIED_LOCKTIME)),
+                                  (3464751, 100, ACCEPTED)):
+        add(plan(made(height), [('cltv', lock)], verdict,
+                 rule=f'OP_CHECKLOCKTIMEVERIFY of 100 with lock time {lock}: a NOP below BIP65Height (lines 1901 to 1905)'))
+    for height in (145000, 1034384):
+        add(plan(made(height), [('p2sh_fail', None)], script_rejected(True, EVAL_FALSE),
+                 rule='a P2SH redeem script that leaves false: SCRIPT_VERIFY_P2SH is mandatory (line 1512)'))
     return out
 
 
@@ -878,6 +1292,24 @@ def free_mutation(rng: random.Random, seed: dict):
     ]
     if height >= BIP34_HEIGHT:
         choices.append(('cb_height', lambda: rng.choice(('none', 'truncated', 'other', 'padded', 'kept'))))
+    if seed['kind'] == 'made':
+        # The classes of ConnectBlock, CheckTxInputs and CheckInputs, on made coins.
+        claim = ((lambda: {'bound': rng.choice(('high', 'low')), 'fee': rng.random() < 0.5}) if height < 145000 else
+                 (lambda: {'delta': rng.choice((-1, 0, 1)), 'fee': rng.random() < 0.5}))
+        choices += [
+            ('missing', lambda: None),
+            ('double_spend', lambda: None),
+            ('fund_order', lambda: rng.choice(('reversed', 'ordered'))),
+            ('coinbase_coin', lambda: rng.choice((1, 29, 30, 239, 240, 1000))),
+            ('value_sum', lambda: rng.choice(('over', 'max'))),
+            ('below_out', lambda: rng.choice((-1, 0, 1))),
+            ('bip30', lambda: rng.randrange(4)),
+            ('cb_amount', claim),
+            ('sigops_p2sh', lambda: rng.choice(SIGOP_CASES)),
+            ('signed', lambda: rng.choice(SIGNED_VARIANTS)),
+            ('cltv', lambda: rng.choice((0, 99, 100, 101))),
+            ('p2sh_fail', lambda: None),
+        ]
     name, value = rng.choice(choices)
     return {'op': name, 'value': value()}
 
@@ -962,7 +1394,7 @@ def new_coins_exist(req: dict, index: int) -> bool:
 
 INT64_MIN = -2**63
 OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4 = 0x4c, 0x4d, 0x4e
-OP_1, OP_16, OP_CHECKSIGVERIFY, OP_CHECKMULTISIG, OP_CHECKMULTISIGVERIFY = 0x51, 0x60, 0xad, 0xae, 0xaf
+OP_CHECKSIGVERIFY, OP_CHECKMULTISIGVERIFY = 0xad, 0xaf
 MAX_BLOCK_SIGOPS_COST = 80000   # src/consensus/consensus.h
 WITNESS_SCALE_FACTOR = 4
 
@@ -1291,7 +1723,13 @@ def classify(case: dict, ours: list[dict], core: list[dict]):
             return 'out-of-domain', 'lean', f'out_of_domain_at {end}', None, 'R1'
         return 'verdict', 'lean', f'out_of_domain_at {end} without a sum outside int64', 'R1', 'R1'
     if failure is not None:
-        kind = 'digest' if any(word in failure[1] for word in ('digest', 'set_coins', 'set_value', 'spent', 'created')) else 'verdict'
+        # Section 6.3: a difference of verdict, reason, score or code is `verdict`, whatever field the
+        # comparison names first. Another difference of digests or counts is `digest`.
+        fields = ('valid', 'reject_reason', 'dos', 'reject_code')
+        ra, rb = records(op, a), records(op, b)
+        verdicts = len(ra) != len(rb) or any(x.get(f) != y.get(f) for x, y in zip(ra, rb) for f in fields)
+        kind = 'verdict' if verdicts or not any(word in failure[1] for word in ('digest', 'set_coins', 'set_value',
+                                                                                  'spent', 'created')) else 'digest'
         return kind, side_of(p, op, a, b, target), failure[1], failure[0], 'R1'
     if p['mode'] == 'directed':
         ra, rb = records(op, a), records(op, b)
@@ -1321,14 +1759,50 @@ def side_of(p: dict, op: str, a: dict, b: dict, target: int) -> str:
 # The run
 
 
+# A placeholder DER signature with its hash type byte, for the first pass of `make_cases`.
+PLACEHOLDER_SIG = '300602010102010101'
+
+
+class Collect(dict):
+    """The signatures of a first pass: each lookup records its signing request and gives the placeholder."""
+
+    def __init__(self):
+        super().__init__()
+        self.requests = {}
+        self.hit = False
+
+    def get(self, key, default=None):
+        self.requests.setdefault(key, json.loads(key))
+        self.hit = True
+        return PLACEHOLDER_SIG
+
+
+def sign_all(signer: str, requests: list[dict], timeout: float = 120) -> dict:
+    """Sign each request with `core-signer --sign`, in one process. Return signing key -> signature hex."""
+    import campaign
+    batch = [dict(r, id=f'sign-{i}') for i, r in enumerate(requests)]
+    signed = campaign.execute_signer(signer, batch, timeout)
+    if 'error' in signed:
+        raise RuntimeError(f"core-signer failed: {signed['error']}")
+    out = {}
+    for request, response in zip(batch, signed['responses']):
+        if 'error' in response:
+            raise RuntimeError(f"core-signer refused a made spend: {response['error']}")
+        out[signing_key(request)] = response['ok']['signatures_hex'][0]
+    return out
+
+
 def make_cases(args) -> tuple[list[dict], dict]:
-    """The directed cases, then the free cases of the seed, until `args.cases`. Drop a block whose payload changed."""
-    stats = {'payload_changed': 0, 'skipped': 0}
+    """The directed cases, then the free cases of the seed, until `args.cases`. Drop a block whose payload
+    changed. Then sign the made spends with `core-signer --sign`, and build their cases again."""
+    stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     cases = []
+    collect = Collect()
 
     def take(p):
+        collect.hit = False
         try:
-            requests = build(p)
+            requests = build(p, collect)
             check_plan(p, requests)
         except PayloadChanged:
             stats['payload_changed'] += 1
@@ -1336,7 +1810,7 @@ def make_cases(args) -> tuple[list[dict], dict]:
         except Skip:
             stats['skipped'] += 1
             return
-        cases.append({'plan': p, 'requests': requests})
+        cases.append({'plan': p, 'requests': requests, 'signed': collect.hit})
 
     for p in directed_plans():
         if len(cases) >= args.cases:
@@ -1345,6 +1819,17 @@ def make_cases(args) -> tuple[list[dict], dict]:
     free = free_plans(args.seed, 10 * args.cases)
     while len(cases) < args.cases:
         take(next(free))
+    if collect.requests:
+        signer = getattr(args, 'signer', None)
+        if not signer:
+            raise ValueError('the rejection search signs made spends and requires --signer')
+        signatures = sign_all(signer, list(collect.requests.values()))
+        for case in cases:
+            if case['signed']:
+                case['requests'] = build(case['plan'], signatures)
+                stats['signed'] += 1
+    for case in cases:
+        case.pop('signed')
     for i, case in enumerate(cases):
         case['case_index'] = i
         for j, r in enumerate(case['requests']):
@@ -1381,7 +1866,7 @@ def run(args, cases=None) -> dict:
     if shared is not None:
         deadline = min(deadline, started + shared)
     stop_children_on_signal()
-    stats = {'payload_changed': 0, 'skipped': 0}
+    stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     if cases is None:
         cases, stats = make_cases(args)
     revisions = campaign.metadata(args.oracle, args.harness, 0.25)
@@ -1564,6 +2049,8 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['outcomes']['counts'] = {k: counts[k] for k in CLASSES}
     report['unreached_sites'] = [k for k, v in report['sites'].items() if not (v['directed'] + v['free'])]
     report['unreached_paths'] = [f'{op} {p}' for op, paths in report['paths'].items() for p, n in paths.items() if not n]
+    report['unreachable_conditions'] = UNREACHABLE_CONDITIONS
+    report['signed_cases'] = stats.get('signed', 0)
     exclusions = sum(counts[k] for k in EXCLUSIONS)
     report['exit'] = {
         'condition_1_sites': [k for k in REQUIRED_SITES if not report['sites'][k]['directed_agreed']],

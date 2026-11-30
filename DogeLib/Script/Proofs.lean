@@ -5,6 +5,7 @@ public import DogeLib.Script.Proofs.CoreVerifier
 public import DogeLib.Script.Proofs.Eval
 public import DogeLib.Script.Proofs.FixedDigest
 public import DogeLib.Script.Proofs.Instruction
+public import DogeLib.Script.Proofs.Malleability
 public import DogeLib.Script.Proofs.MultisigRecovery
 public import DogeLib.Script.Proofs.Number
 public import DogeLib.Script.Proofs.Signature

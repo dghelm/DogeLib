@@ -5,6 +5,7 @@ public import DogeLib.Transaction.Proofs.LegacySighash
 public import DogeLib.Transaction.Proofs.LegacySighashCommitment
 public import DogeLib.Transaction.Proofs.LegacySighashReader
 public import DogeLib.Transaction.Proofs.LegacySighashReference
+public import DogeLib.Transaction.Proofs.Malleability
 public import DogeLib.Transaction.Proofs.ScanOps
 public import DogeLib.Transaction.Proofs.Serialization
 public import DogeLib.Transaction.Proofs.SigOps

@@ -650,3 +650,114 @@ By `#print axioms` with Lean `v4.35.0`:
 | `pushHeader_opcode_le` | `Quot.sound` |
 | `checkSigStep_checker_extends`, `multisigCheck_checker_extends`, `multisigLoop_extends`, `checkMultisigStep_checker_extends`, `checkLockTimeStep_checker_extends`, `checkSequenceStep_checker_extends`, `execOpcode_checker_extends`, `evalInstruction_checker_extends`, `evalScript_checker_extends`, `verifyScript_checker_extends`, `verifyScript_checker_congr`, `verifyScript_decided`, `transactionChecker_extends_fixedDigestChecker`, `fixedDigestChecker_checkSig_ne_none`, `verifyLegacySpend_eq_fixedDigest`, `verifyLegacySpend_fixedDigest_congr`, `multisigCheck_ne_unsupported`, `checkSigStep_ne_unsupported`, `isPayToScriptHash_multisigScript` | `propext`, `Quot.sound` |
 | `evalLoop_pushScript`, `evalScript_pushScript`, `evalScript_p2pkh_decided`, `evalScript_multisigScript_decided`, `verifyLegacySpend_p2pkh_fixedDigest`, `verifyLegacySpend_multisig_fixedDigest`, `verifyLegacySpend_p2shMultisig_fixedDigest`, `coreVerifier_legacyOne_ne_none` | `propext`, `Classical.choice`, `Quot.sound` |
+
+## Script worked property: malleability of a `scriptSig`
+
+A transaction is *malleable* when someone can change its bytes so that it stays acceptable and gets another transaction ID.
+The question here is which changes a third party can make, without a private key, to a transaction that passes the script checks of `ConnectBlock`.
+`DogeLib.Transaction.Proofs.Malleability`, `DogeLib.Script.Proofs.Malleability` and `DogeLib.Block.Proofs.Malleability` state the answer for two output templates.
+The statements add no definition to the specification.
+
+### The two hashes
+
+Two transactions *differ at most in their scriptSigs* when `legacyAllFields` gives the same value for both.
+They then have the same version, lock time and outputs, and each input has the same outpoint and sequence (`legacyAllFields_eq_iff`).
+
+- `legacySignatureHash_eq_of_scriptSigs`: such transactions have the same legacy signature hash, for every script code, input index and hash type.
+  The two preimages are the same bytes, so the theorem needs no assumption about double SHA-256.
+- `Transaction.txid_ne_or_collision`: two different transactions have different IDs, or their base serializations are different byte strings with the same double SHA-256 digest.
+
+The second alternative is a statement about two named byte strings: the serializations of the two transactions of the theorem.
+Those are the exact bytes that `Transaction.txid` hashes.
+It is not the statement that a collision exists somewhere, which holds for every hash with a fixed output length.
+DogeLib does not assume that the alternative is false, and does not prove it false ([A4](../../SOUNDNESS.md#a4-idealisations)).
+
+- `verifyLegacySpend_eq_of_allFields`: take two input contexts with the same index, whose transactions differ at most in their scriptSigs.
+  If the selected input has the same `scriptSig` in both, `verifyLegacySpend` gives the same result.
+  So a changed `scriptSig` at one input changes the result of no other input, for every script, flag set and verifier.
+
+### Three changes that keep an input accepted
+
+Each theorem takes two such input contexts, a supported flag set, and a `scriptSig` that is `pushScript` of its items.
+Each concludes that the second input is accepted when the first is.
+
+- `verifyLegacySpend_p2pkh_negateS`: the previous `scriptPubKey` is `p2pkhScriptPubKey h` for 20 bytes `h`.
+  The first `scriptSig` pushes `sig` and `key`, and the second pushes `negateS sig` and `key`.
+  `negateS sig` has the R of `sig`, the S value `n - S`, strict DER and the same hash-type byte.
+  The hypotheses: the flag set has no `LOW_S`, the verifier is `coreVerifier`, and neither signature is the 20 bytes `h`.
+- `verifyLegacySpend_p2pkh_extraPushes`: the second `scriptSig` pushes the items of `extra` before `sig` and `key`.
+  The hypotheses are Core's limits.
+  Each extra item has at most 520 bytes, `extra` has at most 996 items, and the second `scriptSig` has at most 10,000 bytes.
+- `verifyLegacySpend_multisig_dummy` and `verifyLegacySpend_p2shMultisig_dummy`: the output is `multisigScript m keys` or its P2SH commitment, with `1 ≤ m ≤ n ≤ 16`.
+  The second `scriptSig` has another dummy item, of at most 520 bytes, and has at most 10,000 bytes.
+  The hypotheses: the flag set has no `NULLDUMMY`, and the P2SH form also needs `P2SH`.
+
+The reason for each hypothesis follows.
+
+- No `LOW_S`, no `NULLDUMMY`: each flag rejects the changed form, as the next subsection states.
+- `coreVerifier`: the first theorem uses the normalization of S in `CPubKey::Verify` (D50, line 184, `coreVerifier_normalize`).
+  It uses no property of the curve. A verifier parameter that does not normalize S need not accept the twin.
+  The other theorems hold for every verifier.
+- Neither signature is `h`: `FindAndDelete` removes the push of the signature from the script code (D3, lines 891 to 896).
+  A signature of 20 bytes equal to `h` would remove the push of `h`, and the twin would get another script code and another digest.
+  `effectiveScriptCode_p2pkh` shows that the script code is the whole script in every other case.
+- Core's limits: `EvalScript` rejects a larger push, stack or script (D3, lines 266, 282 and 1033).
+  The limits of the unchanged items follow from the acceptance of the first input.
+
+The first theorem has no hypothesis about R and S.
+The acceptance gives a signature that the lax parser reads, with S not zero (`Ecdsa.verify_s_zero`).
+The original signature need not be strict DER. The twin is strict DER, so it also passes `DERSIG`.
+
+### The flags of `ConnectBlock`
+
+`connectScriptFlags height` is `P2SH`, with `DERSIG` from height 1,034,383 and `CHECKLOCKTIMEVERIFY` from height 3,464,751 (D101, lines 1890 to 1904).
+`connectScriptFlags_facts` shows that every such flag set is supported and has neither `LOW_S` nor `NULLDUMMY`.
+Core sets `NULLDUMMY` in `ConnectBlock` only with the SegWit deployment (D101, lines 1913 to 1917), which `connectScriptFlags` does not model and which is not active on mainnet.
+
+`checkInputScripts` is the script loop of `CheckInputs` (D114, lines 1482 to 1516).
+Four theorems take a transaction that passes it at `connectScriptFlags height`, for any height:
+`checkInputScripts_p2pkh_negateS`, `checkInputScripts_p2pkh_extraPushes`, `checkInputScripts_multisig_dummy` and `checkInputScripts_p2shMultisig_dummy`.
+Each replaces the `scriptSig` of one input by `Transaction.withScriptSig`, under the hypotheses of the matching theorem above.
+Each concludes that the loop passes on the changed transaction with the same coins.
+Each also concludes that the two IDs differ, or that the two base serializations have the same double SHA-256 digest.
+For that conclusion the extra items are at least one, and the other dummy item differs from the first.
+
+### The policy flags
+
+- `verifyScript_p2pkh_lowS`: take an accepted P2PKH spend whose signature is strict DER and fails `CheckLowS`.
+  With `LOW_S` added to the flag set, `verifyScript` gives `SIG_HIGH_S`.
+  `checkLowS_negateS` shows that `negateS` of a signature with a low S, not zero, fails `CheckLowS`.
+- `verifyScript_multisig_nullDummy`: take an accepted bare multisig spend whose dummy item is not empty.
+  With `NULLDUMMY` added, `verifyScript` gives `SIG_NULLDUMMY`.
+
+`LOW_S` and `NULLDUMMY` are in `STANDARD_SCRIPT_VERIFY_FLAGS` (D116, `src/policy/policy.h`, lines 88 to 102).
+`MANDATORY_SCRIPT_VERIFY_FLAGS` is `P2SH` alone (`src/script/standard.h`, line 43).
+The mempool verifies with the standard flags ([`src/validation.cpp`](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/validation.cpp), line 979).
+So these two rejections are relay policy at the pin, not consensus.
+
+No theorem states the rejection of extra pushes.
+Core rejects them through `CLEANSTACK` (D3, lines 1505 to 1513), which is in the standard flags and outside `supportedFlags`.
+`verifyScript` is `unsupported` for a flag set with `CLEANSTACK`, `SIGPUSHONLY` or `MINIMALDATA`.
+At the pin, the standard flags do not contain `SIGPUSHONLY`. The push-only rule for a `scriptSig` is `IsStandardTx` (D118, lines 89 to 92).
+The three changes keep a `scriptSig` push-only, so that rule does not reject them.
+
+### What the theorems do not say
+
+They do not list every change that keeps an input accepted.
+They cover P2PKH and `m`-of-`n` multisig, bare or P2SH, with a `scriptSig` of direct pushes, and no other script.
+They do not cover `n` from 17 to 20, which needs a data push for the key count.
+
+They do not say that a block with the changed transaction is valid.
+`checkInputScripts` is the script loop only. The Merkle root, the size and the signature-operation count belong to another block.
+`checkTxInputs` reads the amounts and the coins, which are the same for both transactions.
+
+They hold for the Lean definitions.
+The first theorem holds for `coreVerifier`, whose agreement with Core's `CPubKey::Verify` is an A1 claim ([Script signature opcodes and the checker](#script-signature-opcodes-and-the-checker)).
+The other theorems hold for every verifier parameter, so that hypothesis does not limit them.
+DogeLib does not model Core's signature cache (D111).
+
+`lake test` runs the case `P2PKH` of Core's `script_tests.json` and its S twin ([`tests/KnownAnswers/Malleability.lean`](../../tests/KnownAnswers/Malleability.lean)).
+A Python computation gives the twin signature, the twin transaction and both IDs.
+The Core harness at the pin accepted both transactions with the flags 1, 5 and 517.
+It rejected the twin with `SIG_HIGH_S` with the flags 13 and 525.
+That run of 2026-11-30 is recorded in the test file. No committed comparison repeats it.

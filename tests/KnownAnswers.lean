@@ -9,6 +9,7 @@ import KnownAnswers.Genesis
 import KnownAnswers.Hash
 import KnownAnswers.HeaderPow
 import KnownAnswers.HeaderSequence
+import KnownAnswers.Malleability
 import KnownAnswers.MedianTimePast
 import KnownAnswers.Proposals
 import KnownAnswers.Script
@@ -37,6 +38,7 @@ def KnownAnswers.checks : List (String × IO Nat) :=
     KnownAnswers.Hash.checks,
     KnownAnswers.HeaderPow.checks,
     KnownAnswers.HeaderSequence.checks,
+    KnownAnswers.Malleability.checks,
     KnownAnswers.MedianTimePast.checks,
     KnownAnswers.Proposals.checks,
     KnownAnswers.Script.checks,

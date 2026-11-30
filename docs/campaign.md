@@ -186,7 +186,11 @@ The oracle gets each request first.
 The harness gets the same request without a block that the oracle found outside the `int64_t` range, as in the full comparison.
 A disagreement, a response that differs from the rule of a directed case, a nonzero exit or a timeout is a candidate.
 Three results are exclusions: a request error of both programs, an `outside_model` error of the oracle, and a range end outside `int64_t`.
-Each one is an exclusion only when the driver confirms its condition from the request, and otherwise it is a candidate.
+Each one is an exclusion only when the driver confirms its condition from the request, and otherwise it is a candidate:
+
+- **Refusal.** Both programs refuse a request that breaks a stated rule of the argument domain, here a supplied amount above `MAX_MONEY`.
+- **Unsupported.** The oracle's response is exactly the documented error `outside_model` at the candidate, with the detail `newCoinsExist`. Core's response is a well-formed result with a record for each block. A transaction of the block other than the coinbase has the ID of a supplied coin.
+- **Out of domain.** The driver walks `ConnectBlock` on the request in Python, in Core's order. The steps are BIP30, the inputs, the signature operations, the sums, `CheckTxInputs` and the reward of line 1996. The walk follows the spent coins. It must establish that Core's execution reaches a sum outside the `int64_t` range. A step that the walk does not model, such as a script other than `OP_1`, keeps the case a candidate.
 
 `summary.json` holds the report of section 9.1.
 It counts the cases that ended at each site in each mode, and the cases and the sites of each mutation class.
@@ -207,7 +211,13 @@ It also holds `harness_requests`, the requests that the harness got.
 `campaign.py replay` sends the stored requests to the oracle again, and their harness form to the harness.
 
 `scripts/test_campaign_blocks.py` compares the inventory with the error types of the Lean source, constructor by constructor.
-It checks the exclusions on requests that pass their domain checks, and an out-of-domain end that fails its check.
+It checks the exclusions on requests that pass their domain checks.
+It also checks that a malformed result of Core, an undocumented oracle error and an out-of-domain end where Core reaches no such sum are candidates.
+
+Section 9.3 gives the search and its self-test ten minutes together.
+In CI both commands read one deadline, in seconds since the epoch, from `DOGELIB_REJECTION_DEADLINE`.
+Each run, each replay and each child process stops at it, and the command fails.
+Without the variable, each command has its own 600 seconds.
 
 It also plants the mutants K8 and K9 of section 10 on the directed cases of the CI seed.
 K8 makes the harness exit on a block of exactly 1,000,001 base bytes.

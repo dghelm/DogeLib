@@ -9,7 +9,11 @@ The test checks, without a network:
 - The constructor path of sample diagnostics, and the site of each reason.
 - The generator keeps each seed's AuxPoW payload unchanged, and drops and counts a block that does not.
 - Each exclusion of section 6.3 on a request that passes its domain check, and a candidate on a
-  request that fails it.
+  request that fails it. The exclusion `unsupported` needs the documented oracle error and a
+  well-formed result of Core. The exclusion `out-of-domain` needs a walk of ConnectBlock that reaches
+  a sum outside the int64_t range, and a case whose path the walk cannot establish stays a candidate.
+- The self-test stops at the shared deadline of section 9.3 in DOGELIB_REJECTION_DEADLINE, or after
+  600 seconds without it, and each child process stops at that deadline.
 - The planted mutants K8 and K9 of section 10: each is detected on the cases of the CI seed, its
   saved failure replays with the planted program and not with the real one, and no K9 case is an
   exclusion (exit condition 4).
@@ -24,6 +28,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -212,17 +217,36 @@ def wrapper(path: pathlib.Path, mode: str, program: str) -> str:
     return str(path)
 
 
+# The self-test stops at the shared deadline of section 9.3, or after 600 seconds without one.
+_deadline = None
+
+
+def left() -> float:
+    """The seconds left of the budget. The self-test fails when none are left."""
+    global _deadline
+    if _deadline is None:
+        shared = cb.shared_remaining()
+        _deadline = time.monotonic() + (600 if shared is None else shared)
+    remaining = _deadline - time.monotonic()
+    check(remaining > 0, 'the budget of section 9.3 expired')
+    return remaining
+
+
 def options(output, oracle, harness, cases=None):
     return argparse.Namespace(campaign='rejection', seed=CI_SEED, cases=cases or len(cb.directed_plans()),
-                              seconds=600, timeout=120, batch_size=64, output=str(output),
+                              seconds=left(), timeout=120, batch_size=64, output=str(output),
                               oracle=oracle, harness=harness)
 
 
 def replay(record_path, oracle, harness) -> dict:
-    out = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/campaign.py'), 'replay', record_path, oracle, harness],
-                         capture_output=True, text=True)
-    check(out.returncode in (0, 1), out.stderr)
-    return json.loads(out.stdout)
+    """Replay a saved failure in this process, as `campaign.py replay` does for a block plan. Each child
+    process stops at the budget, and its whole process group is killed (`campaign.run_captured`)."""
+    record = json.loads(pathlib.Path(record_path).read_text())
+    check(record['plan_kind'] == 'block', record_path)
+    record['timeout'] = min(record['timeout'], left())
+    reproduced, result = cb.replay(record, oracle, harness)
+    left()
+    return {'reproduced': reproduced, 'result': result}
 
 
 def made_case(request: dict, index: int) -> dict:
@@ -231,11 +255,12 @@ def made_case(request: dict, index: int) -> dict:
                      'expected': None}, 'requests': [request], 'case_index': index}
 
 
-def exclusion_cases() -> list[dict]:
-    """One request for each exclusion, each passing its domain check, and controls."""
+def exclusion_cases() -> dict[str, dict]:
+    """Requests for each exclusion that pass its domain check, the two constructions of the review of
+    PR 212 for the arithmetic domain, and a control."""
     from oracle_block_check import txout
     from oracle_block_validate import BIP34_HASH, Base, Coins, MAX_MONEY, coin_id, sha256d, spend
-    out = []
+    out = {}
     # unsupported: Core skips BIP30 under the ancestor hash BIP34Hash (lines 1877 to 1879), and the oracle
     # returns outside_model for a repeated transaction ID outside a coinbase.
     b = Base(3464751)
@@ -243,19 +268,85 @@ def exclusion_cases() -> list[dict]:
     point = coins.add(coin_id(1), 0, 1000)
     tx = spend([point], [txout(900)])
     coins.add(sha256d(tx), 3, 50)
-    out.append(made_case(b.request([b.block([b.coinbase(), tx])], coins, ancestor=BIP34_HASH), 0))
+    out['unsupported'] = b.request([b.block([b.coinbase(), tx])], coins, ancestor=BIP34_HASH)
     # refusal: a supplied amount above MAX_MONEY.
     b = Base(145000)
     coins = Coins()
     coins.add(coin_id(1), 0, MAX_MONEY + 1)
-    out.append(made_case(b.request([b.block([b.coinbase()])], coins), 1))
+    out['refusal'] = b.request([b.block([b.coinbase()])], coins)
     # out-of-domain: ten coins of MAX_MONEY in one transaction leave the int64_t range in GetValueIn.
     coins = Coins()
     points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
-    out.append(made_case(b.request([b.block([b.coinbase(), spend(points, [txout(0)])])], coins), 2))
+    out['value-in'] = b.request([b.block([b.coinbase(), spend(points, [txout(0)])])], coins)
+    b = Base(600001)
+    # out-of-domain: ten fees that sum to INT64_MAX - 1, each at most MAX_MONEY. The fees stay in the
+    # range, and the reward nFees plus the subsidy of 10,000 coins leaves it (line 1996).
+    coins = Coins()
+    values = [MAX_MONEY] * 9 + [cb.INT64_MAX - 1 - 9 * MAX_MONEY]
+    points = [coins.add(coin_id(n), 0, v) for n, v in enumerate(values)]
+    out['reward'] = b.request([b.block([b.coinbase()] + [spend([p], [txout(0)]) for p in points])], coins)
+    # Not out-of-domain: the first spend takes the first of ten coins of MAX_MONEY, and the next names all
+    # ten. Core stops at HaveInputs (line 1944) before GetValueIn.
+    coins = Coins()
+    points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
+    out['spent-first'] = b.request([b.block([b.coinbase(), spend(points[:1], [txout(0)]), spend(points, [txout(0)])])],
+                                   coins)
     # A control that every program accepts.
-    out.append(made_case(b.request([b.block([b.coinbase()])]), 3))
+    b = Base(145000)
+    out['control'] = b.request([b.block([b.coinbase()])])
     return out
+
+
+def cases_of(requests: list[dict]) -> list[dict]:
+    return [made_case(r, i) for i, r in enumerate(requests)]
+
+
+def walk_checks():
+    """The walk of ConnectBlock on the constructions, without either program."""
+    from oracle_block_check import txout
+    from oracle_block_validate import P2PK, Base, Coins, coin_id, spend
+    requests = exclusion_cases()
+    expected = {'value-in': True, 'reward': True, 'spent-first': False, 'control': False}
+    for name, value in expected.items():
+        got = cb.reaches_overflow(requests[name], 0)
+        check(got is value, f'reaches_overflow({name}) is {got}, not {value}')
+    # The walk does not evaluate a script other than OP_1, so a spend of a P2PK coin before a reward
+    # overflow leaves the path unknown, and the case stays a candidate.
+    b = Base(600001)
+    coins = Coins()
+    signed = coins.add(coin_id(50), 0, 1000, P2PK)
+    req = copy.deepcopy(requests['reward'])
+    _, txs = cb.split_block(bytes.fromhex(req['blocks_hex'][0]))
+    req['coins'] += coins.json()
+    req['blocks_hex'] = [b.block(txs[:1] + [spend([signed], [txout(0)])] + txs[1:]).hex()]
+    check(cb.reaches_overflow(req, 0) is None, 'an unknown script gave a known path')
+    # A plan with a mutation of the header leaves the path unknown.
+    check(cb.reaches_overflow(requests['reward'], 0, {'mutations': [{'op': 'time', 'value': None}]}) is None,
+          'a header mutation gave a known path')
+
+
+def unsupported_checks(oracle: str, harness: str):
+    """The exclusion `unsupported` needs the documented error and a well-formed result of Core (section 6.3)."""
+    import campaign
+    case = cases_of([exclusion_cases()['unsupported']])[0]
+    req = case['requests'][0]
+    ours = campaign.execute(oracle, [req], min(120, left()))['responses'][0]
+    core = campaign.execute(harness, [req], min(120, left()))['responses'][0]
+    check(cb.classify(case, [ours], [core]) is not None and cb.classify(case, [ours], [core])[0] == 'unsupported',
+          'the documented case is not unsupported')
+    faults = {
+        'an empty result of Core': (ours, {'id': core['id'], 'ok': {}}),
+        'a result of Core without its records': (ours, {'id': core['id'], 'ok': dict(core['ok'], blocks=[])}),
+        'a result of Core with another field': (ours, dict(core, extra=1)),
+        'an oracle error of another kind': ({'id': ours['id'], 'error': dict(ours['error'], kind='read')}, core),
+        'an oracle error with another field': ({'id': ours['id'], 'error': dict(ours['error'], extra=1)}, core),
+        'an oracle error at another index': ({'id': ours['id'], 'error': dict(ours['error'], index=1)}, core),
+        'an oracle error with another detail': ({'id': ours['id'], 'error': dict(ours['error'], detail='csv_active')}, core),
+        'an oracle response with another id': (dict(ours, id='other'), core),
+    }
+    for name, (a, b) in faults.items():
+        result = cb.classify(case, [a], [b])
+        check(result is not None and result[0] == 'verdict', f'{name} gave {result}')
 
 
 def main():
@@ -273,22 +364,32 @@ def main():
     print('ok paths: diagnostics give their constructor paths and sites')
     payload_checks()
     print('ok payload: each emitted block keeps its seed\'s AuxPoW payload, and a changed one is dropped and counted')
+    walk_checks()
+    print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin stops the walk, and an '
+          'unknown script or header leaves the path unknown')
+    unsupported_checks(oracle, harness)
+    print('ok unsupported: a malformed result of Core and an undocumented oracle error are verdict candidates')
     base = ROOT / 'build/campaign'
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='rejection-selftest-', dir=base) as tmp:
         tmp = pathlib.Path(tmp)
         # The exclusions, each with a request that passes its domain check.
-        summary = cb.run(options(tmp / 'exclusions', oracle, harness, 4), copy.deepcopy(exclusion_cases()))
+        requests = exclusion_cases()
+        names = ('unsupported', 'refusal', 'value-in', 'reward', 'control')
+        summary = cb.run(options(tmp / 'exclusions', oracle, harness, len(names)),
+                         cases_of([copy.deepcopy(requests[n]) for n in names]))
         counts = summary['counts']
-        check(counts['unsupported'] == 1 and counts['refusal'] == 1 and counts['out-of-domain'] == 1
+        check(counts['unsupported'] == 1 and counts['refusal'] == 1 and counts['out-of-domain'] == 2
               and counts['pass_count'] == 1 and summary['failures'] == 0, summary['counts'])
-        check(all(len(v) == 1 for v in summary['report']['outcomes']['samples'].values()), 'an exclusion has no sample')
+        check(all(len(v) >= 1 for v in summary['report']['outcomes']['samples'].values()), 'an exclusion has no sample')
         print('ok exclusions: unsupported, refusal and out-of-domain pass their domain checks and keep a sample')
-        # An out_of_domain_at whose sums stay in the int64_t range fails its domain check.
+        # An out_of_domain_at where Core reaches no sum outside the int64_t range fails its domain check:
+        # on the control, and where Core stops at HaveInputs before the sum of ten coins.
         planted = wrapper(tmp / 'ood-lean', 'out-of-domain', oracle)
-        summary = cb.run(options(tmp / 'ood', planted, harness, 1), copy.deepcopy(exclusion_cases()[3:]))
-        check(summary['counts']['verdict'] == 1 and summary['counts']['out-of-domain'] == 0, summary['counts'])
-        print('ok out-of-domain: a range end without a sum outside int64_t is a verdict candidate')
+        summary = cb.run(options(tmp / 'ood', planted, harness, 2),
+                         cases_of([copy.deepcopy(requests[n]) for n in ('control', 'spent-first')]))
+        check(summary['counts']['verdict'] == 2 and summary['counts']['out-of-domain'] == 0, summary['counts'])
+        print('ok out-of-domain: a range end where Core reaches no sum outside int64_t is a verdict candidate')
         # The mutants on the directed cases of the CI seed.
         directed = len(cb.directed_plans())
         for mode, side, expected in (('K8', 'core', 'crash'), ('K9', 'lean', 'verdict'), ('K9-adapter', 'lean', 'verdict')):

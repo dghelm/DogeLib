@@ -20,6 +20,7 @@ outside the `int64_t` range (section 6.3). The search runs the trap build `core-
 
 import hashlib
 import json
+import os
 import pathlib
 import random
 import re
@@ -31,10 +32,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 from compare_core import compare as compare_core  # noqa: E402
-from oracle_block_check import (MAX_MONEY, NULL_PREVOUT, compact_size, fixture_blocks, genesis_block,  # noqa: E402
+from oracle_block_check import (COIN, MAX_MONEY, NULL_PREVOUT, compact_size, fixture_blocks, genesis_block,  # noqa: E402
                                 le, merkle_duplication, one_push, padded, root_of, scrypt_of, sha256d,
                                 split_block, target_of, transaction, txin, txout)
-from oracle_block_validate import (ADJUSTED_TIME, BIP34_HEIGHT, OP_0, OP_CHECKSIG, OP_ENDIF, OP_IF, TRUE,  # noqa: E402
+from oracle_block_validate import (ADJUSTED_TIME, BIP34_HASH, BIP34_HEIGHT, OP_0, OP_CHECKSIG, OP_ENDIF, OP_IF, TRUE,  # noqa: E402
                                    Base, coin_id, harness_request, p2sh, push)
 from oracle_contextual_body import RULE_DIR, script_num  # noqa: E402
 
@@ -953,25 +954,228 @@ def new_coins_exist(req: dict, index: int) -> bool:
     return any(txid in ids for txid, _, _ in txs[1:])
 
 
-def leaves_int64(req: dict, index: int) -> bool:
-    """A sum of `ConnectBlock` for the block at `index` leaves the `int64_t` range, in unbounded integers.
+# The execution path of ConnectBlock, for the domain check of `out-of-domain`. The walk follows Core's
+# text on the request alone, and says True only when Core's execution reaches a sum outside the int64_t
+# range. It says False when Core stops before any such sum, and None when it cannot establish the path.
 
-    The sums are the input amounts of each transaction (`GetValueIn`, src/coins.cpp) and the fees
-    of the block (line 1974). The coins are the supplied ones and the outputs of earlier transactions."""
-    coins = supplied(req)
-    fees = 0
-    for k, (txid, inputs, outputs) in enumerate(block_txs(bytes.fromhex(req['blocks_hex'][index]))):
+INT64_MIN = -2**63
+OP_PUSHDATA1, OP_PUSHDATA2, OP_PUSHDATA4 = 0x4c, 0x4d, 0x4e
+OP_1, OP_16, OP_CHECKSIGVERIFY, OP_CHECKMULTISIG, OP_CHECKMULTISIGVERIFY = 0x51, 0x60, 0xad, 0xae, 0xaf
+MAX_BLOCK_SIGOPS_COST = 80000   # src/consensus/consensus.h
+WITNESS_SCALE_FACTOR = 4
+
+
+def script_ops(script: bytes) -> tuple[list[tuple[int, bytes]], bool]:
+    """The operations of a script by GetScriptOp (src/script/script.h), and False if one does not read."""
+    ops, pc = [], 0
+    while pc < len(script):
+        op = script[pc]
+        pc += 1
+        data = b''
+        if op <= OP_PUSHDATA4:
+            if op < OP_PUSHDATA1:
+                n = op
+            else:
+                width = {OP_PUSHDATA1: 1, OP_PUSHDATA2: 2, OP_PUSHDATA4: 4}[op]
+                if pc + width > len(script):
+                    return ops, False
+                n = int.from_bytes(script[pc:pc + width], 'little')
+                pc += width
+            if pc + n > len(script):
+                return ops, False
+            data = script[pc:pc + n]
+            pc += n
+        ops.append((op, data))
+    return ops, True
+
+
+def sigop_count(script: bytes, accurate: bool) -> int:
+    """CScript::GetSigOpCount(bool) (src/script/script.cpp, lines 156 to 178)."""
+    n, last = 0, 0xff
+    for op, _ in script_ops(script)[0]:
+        if op in (OP_CHECKSIG, OP_CHECKSIGVERIFY):
+            n += 1
+        elif op in (OP_CHECKMULTISIG, OP_CHECKMULTISIGVERIFY):
+            n += last - OP_1 + 1 if accurate and OP_1 <= last <= OP_16 else 20
+        last = op
+    return n
+
+
+def is_p2sh(script: bytes) -> bool:
+    """CScript::IsPayToScriptHash (src/script/script.cpp, lines 204 to 211)."""
+    return len(script) == 23 and script[0] == 0xa9 and script[1] == 0x14 and script[22] == 0x87
+
+
+def p2sh_sigops(script_sig: bytes) -> int:
+    """CScript::GetSigOpCount(scriptSig) of a P2SH coin (lines 180 to 202): the accurate count of the last push."""
+    ops, ok = script_ops(script_sig)
+    if not ok or any(op > OP_16 for op, _ in ops):
+        return 0
+    return sigop_count(ops[-1][1] if ops else b'', True)
+
+
+def read_tx(data: bytes, pos: int) -> tuple[dict, int]:
+    """A transaction in the base form: its ID, its inputs, its outputs and its lock time."""
+    from oracle_block_validate import read_size
+    start = pos
+    pos += 4
+    n, pos = read_size(data, pos)
+    ins = []
+    for _ in range(n):
+        prev = data[pos:pos + 36]
+        pos += 36
+        size, pos = read_size(data, pos)
+        script = data[pos:pos + size]
+        pos += size
+        ins.append((prev, script, int.from_bytes(data[pos:pos + 4], 'little')))
+        pos += 4
+    n, pos = read_size(data, pos)
+    outs = []
+    for _ in range(n):
+        value = int.from_bytes(data[pos:pos + 8], 'little', signed=True)
+        size, pos = read_size(data, pos + 8)
+        outs.append((value, data[pos:pos + size]))
+        pos += size
+    lock = int.from_bytes(data[pos:pos + 4], 'little')
+    pos += 4
+    if pos > len(data):
+        raise ValueError('truncated transaction')
+    return {'txid': sha256d(data[start:pos]), 'ins': ins, 'outs': outs, 'lock': lock, 'raw': data[start:pos]}, pos
+
+
+def legacy_sigops(tx: dict) -> int:
+    """GetLegacySigOpCount (src/validation.cpp, lines 475 to 487)."""
+    return (sum(sigop_count(script, False) for _, script, _ in tx['ins'])
+            + sum(sigop_count(script, False) for _, script in tx['outs']))
+
+
+def checks_before_connect(header: bytes, raws: list[bytes], txs: list[dict], height: int) -> bool:
+    """The checks of CheckBlock and ContextualCheckBlock that read the transactions, in Python.
+
+    The header fields are not checked here: the caller requires a plan with no mutation of them."""
+    from oracle_block_check import is_mutated
+    if not txs or 80 + sum(len(r) for r in raws) > 1000000 or header[36:68] != root_of(raws) or is_mutated(raws):
+        return False                                                          # lines 2952 to 2973
+    for k, tx in enumerate(txs):
+        coinbase = len(tx['ins']) == 1 and tx['ins'][0][0] == NULL_PREVOUT
+        if coinbase != (k == 0):
+            return False                                                      # lines 2976 to 2980
+        values = [v for v, _ in tx['outs']]
+        points = [prev for prev, _, _ in tx['ins']]
+        if (not tx['ins'] or not tx['outs'] or any(not 0 <= v <= MAX_MONEY for v in values)
+                or sum(values) > MAX_MONEY or len(set(points)) != len(points)):
+            return False                                                      # lines 530 to 557
+        if coinbase and not 2 <= len(tx['ins'][0][1]) <= 100:
+            return False                                                      # lines 561 to 564
+        if not coinbase and NULL_PREVOUT in points:
+            return False                                                      # lines 567 to 570
+        final = (tx['lock'] == 0 or tx['lock'] < (height if tx['lock'] < 500000000 else
+                                                   int.from_bytes(header[68:72], 'little'))
+                 or all(seq == 0xffffffff for _, _, seq in tx['ins']))
+        if not final:
+            return False                                                      # lines 3137 to 3141
+    if sum(legacy_sigops(tx) for tx in txs) * WITNESS_SCALE_FACTOR > MAX_BLOCK_SIGOPS_COST:
+        return False                                                          # lines 2989 to 2994
+    if height >= BIP34_HEIGHT and not txs[0]['ins'][0][1].startswith(push(script_num(height))):
+        return False                                                          # lines 3146 to 3151
+    return True
+
+
+def reaches_overflow(req: dict, index: int, plan: dict | None = None) -> bool | None:
+    """Whether Core's ConnectBlock reaches a sum outside the int64_t range on the block at `index`.
+
+    The blocks before `index` were accepted by both programs, so the walk applies their changes to the
+    supplied coins. On the candidate it follows ConnectBlock (src/validation.cpp, lines 1881 to 2001):
+    BIP30, HaveInputs, the signature operations, the sum of GetValueIn (src/coins.cpp), the fees of
+    line 1974, CheckTxInputs, and the reward `nFees` plus the subsidy of line 1996. The scripts of an
+    input are established only for a coin `OP_1` with an empty scriptSig, which passes under every flag.
+    The result is None when a step depends on what the walk does not model."""
+    plan = plan or {}
+    if req.get('op') != 'block.validate' or req.get('mode') != 'base' or 'blocks_hex' not in req:
+        return None
+    if any(OPS.get(m.get('op'), ('',))[0] == 'Header fields' for m in plan.get('mutations', [])):
+        return None     # the walk does not model ContextualCheckBlockHeader
+    if req.get('bip34_ancestor_hex') == BIP34_HASH.hex():
+        return None     # Core skips BIP30 (lines 1877 to 1879), and a repeated ID is outside the model
+    chain = req.get('chain') or []
+    first = chain[0]['height'] + 1 if chain else 0
+    coins = {}
+    for entry in req.get('coins', []):
+        for output in entry['outputs']:
+            coins[bytes.fromhex(entry['txid_hex']) + le(output['n'], 4)] = (
+                int(output['value']), bytes.fromhex(output['script_hex']), entry['height'], entry['coinbase'])
+
+    def update(tx: dict, height: int, coinbase: bool):
+        """UpdateCoins: spend the inputs, and add the outputs that are not unspendable (src/coins.cpp)."""
+        if not coinbase:
+            for prev, _, _ in tx['ins']:
+                del coins[prev]
+        for n, (value, script) in enumerate(tx['outs']):
+            if not (script[:1] == b'\x6a' or len(script) > 10000):
+                coins[tx['txid'] + le(n, 4)] = (value, script, height, coinbase)
+
+    try:
+        for k, raw in enumerate(bytes.fromhex(b) for b in req['blocks_hex'][:index]):
+            for j, t in enumerate(split_block(raw)[1]):
+                update(read_tx(t, 0)[0], first + k, j == 0)
+        header, raws = split_block(bytes.fromhex(req['blocks_hex'][index]))
+        txs = []
+        for t in raws:
+            tx, end = read_tx(t, 0)
+            if end != len(t):
+                return None
+            txs.append(tx)
+    except (IndexError, KeyError, ValueError, AssertionError):
+        return None
+    height = first + index
+    if not checks_before_connect(header[:80], raws, txs, height):
+        return None
+    ids = {tx['txid'] for tx in txs}
+    if any(point[:32] in ids for point in coins):
+        return False                                                          # BIP30, lines 1881 to 1887
+    fees = sigops = 0
+    for k, tx in enumerate(txs):
+        if k and any(prev not in coins for prev, _, _ in tx['ins']):
+            return False                                                      # lines 1944 to 1946
+        # The sequence locks of line 1956 need CSV, which is never active on the mainnet chains of the seeds.
+        cost = legacy_sigops(tx)
         if k:
+            cost += sum(p2sh_sigops(script) for prev, script, _ in tx['ins'] if is_p2sh(coins[prev][1]))
+        sigops += cost * WITNESS_SCALE_FACTOR
+        if sigops > MAX_BLOCK_SIGOPS_COST:
+            return False                                                      # lines 1966 to 1969
+        if k:
+            value_in = 0
+            for prev, _, _ in tx['ins']:
+                value_in += coins[prev][0]
+                if value_in > INT64_MAX:
+                    return True                                               # GetValueIn, at line 1974
+            fees += value_in - sum(v for v, _ in tx['outs'])
+            if not INT64_MIN <= fees <= INT64_MAX:
+                return True                                                   # line 1974
             total = 0
-            for point in inputs:
-                total += coins.get(point, 0)
-                if total > INT64_MAX:
-                    return True
-            fees += total - sum(outputs)
-            if fees > INT64_MAX:
-                return True
-        for n, value in enumerate(outputs):
-            coins[txid + le(n, 4)] = value
+            for prev, _, _ in tx['ins']:
+                value, _, coin_height, coinbase = coins[prev]
+                if coinbase and height - coin_height < (30 if coin_height < 145000 else 240):
+                    return False                                              # lines 1430 to 1437
+                total += value
+                if not (0 <= value <= MAX_MONEY and 0 <= total <= MAX_MONEY):
+                    return False                                              # lines 1440 to 1443
+            if total < sum(v for v, _ in tx['outs']):
+                return False                                                  # lines 1446 to 1448
+            if any(coins[prev][1] != TRUE or script != b'' for prev, script, _ in tx['ins']):
+                return None     # the walk does not evaluate other scripts
+        update(tx, height, k == 0)
+    # Line 1996: nFees plus GetDogecoinBlockSubsidy. Below 145,000 the subsidy is from 2 to
+    # 1,000,000 >> halvings coins (src/dogecoin.cpp, lines 16 to 21 and 136 to 141).
+    if height >= 145000:
+        low = high = 10000 * COIN if height >= 600000 else (500000 * COIN) >> (height // 100000)
+    else:
+        low, high = 2 * COIN, (1000000 >> (height // 100000)) * COIN
+    if fees + low > INT64_MAX:
+        return True
+    if fees + high > INT64_MAX:
+        return None
     return False
 
 
@@ -1000,6 +1204,31 @@ def meets(op: str, record: dict | None, expected) -> bool:
     return record.get('dos') == expected['dos'] and record.get('reject_code') == expected['code']
 
 
+def unsupported_fault(req: dict, ours: dict, core: dict, target: int) -> str | None:
+    """A fault in the form of the two responses of an `unsupported` case, or None (section 6.3).
+
+    The oracle's response is exactly the documented error `outside_model` at the candidate, with the
+    detail `newCoinsExist`. Core's response is a well-formed result with a record for each block, as
+    the comparison requires of any result of the harness (`scripts/oracle_block_validate.py`, `malformed`)."""
+    from oracle_block_validate import malformed
+    error = ours.get('error')
+    if set(ours) != {'id', 'error'} or ours['id'] != req.get('id'):
+        return 'the oracle response is not exactly an id and an error'
+    if (not isinstance(error, dict) or set(error) != {'kind', 'reason', 'index', 'detail'}
+            or error['kind'] != 'block_validate' or error['reason'] != 'outside_model'
+            or type(error['index']) is not int or error['index'] != target
+            or not isinstance(error['detail'], str) or 'newCoinsExist' not in error['detail']):
+        return f'the oracle error is not the documented outside_model newCoinsExist at the candidate: {json.dumps(error)[:300]}'
+    if set(core) != {'id', 'ok'} or core['id'] != req.get('id'):
+        return 'Core response is not exactly an id and a result'
+    fault = malformed(req, core['ok'], oracle=False)
+    if fault is not None:
+        return f'Core result {fault}'
+    if len(core['ok']['blocks']) != len(req['blocks_hex']):
+        return 'Core result does not have one record for each block'
+    return None
+
+
 def classify(case: dict, ours: list[dict], core: list[dict]):
     """The outcome of one case: None for a pass, or (class, side, message, code, property).
 
@@ -1016,9 +1245,11 @@ def classify(case: dict, ours: list[dict], core: list[dict]):
     core_error = b.get('error') if isinstance(b.get('error'), dict) else None
     # Step 3: the exclusions with their domain checks.
     if oracle_error and oracle_error.get('reason') == 'outside_model' and 'ok' in b:
-        if 'newCoinsExist' in str(oracle_error.get('detail')) and new_coins_exist(req, oracle_error.get('index', target)):
+        fault = unsupported_fault(req, a, b, target)
+        if fault is None and new_coins_exist(req, target):
             return 'unsupported', 'lean', 'outside_model: a repeated transaction ID outside a coinbase', None, 'R1'
-        return 'verdict', 'lean', f'oracle error without a confirmed domain: {json.dumps(oracle_error)[:300]}', 'R1', 'R1'
+        return ('verdict', 'core' if fault and fault.startswith('Core') else 'lean',
+                fault or f'oracle error without a confirmed domain: {json.dumps(oracle_error)[:300]}', 'R1', 'R1')
     if oracle_error and core_error:
         rule = refusal_rule(req)
         if failure is None and rule is not None and oracle_error.get('reason') == rule:
@@ -1029,7 +1260,7 @@ def classify(case: dict, ours: list[dict], core: list[dict]):
         return 'verdict', side, (failure or ('', 'one program returned an error'))[1], 'R1', 'R1'
     end = a.get('ok', {}).get('out_of_domain_at') if op == 'block.validate' else None
     if end is not None:
-        if failure is None and end == target and leaves_int64(req, end):
+        if failure is None and end == target and reaches_overflow(req, end, p) is True:
             return 'out-of-domain', 'lean', f'out_of_domain_at {end}', None, 'R1'
         return 'verdict', 'lean', f'out_of_domain_at {end} without a sum outside int64', 'R1', 'R1'
     if failure is not None:
@@ -1094,11 +1325,25 @@ def make_cases(args) -> tuple[list[dict], dict]:
     return cases, stats
 
 
+# Section 9.3 gives the search and its self-test one budget. CI sets this variable to one deadline, in
+# seconds since the epoch, for both commands. Every run and every child process stops at it.
+DEADLINE_ENV = 'DOGELIB_REJECTION_DEADLINE'
+
+
+def shared_remaining() -> float | None:
+    """The seconds left before the shared deadline, or None without one."""
+    value = os.environ.get(DEADLINE_ENV)
+    return None if value is None else float(value) - time.time()
+
+
 def run(args, cases=None) -> dict:
     import campaign
     import platform
     started = time.monotonic()
     deadline = started + args.seconds
+    shared = shared_remaining()
+    if shared is not None:
+        deadline = min(deadline, started + shared)
     stats = {'payload_changed': 0, 'skipped': 0}
     if cases is None:
         cases, stats = make_cases(args)
@@ -1218,7 +1463,7 @@ def run(args, cases=None) -> dict:
     finish_report(report, counts, completed, stats)
     summary = dict(output=str(output), campaign='rejection', seed=args.seed,
                    budget=dict(cases=args.cases, seconds=args.seconds), selected=len(cases), completed=completed,
-                   exhausted=completed < len(cases), counts=counts, batch_counts=batch_counts, failures=failures,
+                   exhausted=completed < len(cases), shared_deadline=shared is not None, counts=counts, batch_counts=batch_counts, failures=failures,
                    saved=saved, revisions=revisions, batch_size=args.batch_size, timeout=args.timeout,
                    elapsed_seconds=time.monotonic() - started, report=report)
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')

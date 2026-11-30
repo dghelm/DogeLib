@@ -694,7 +694,8 @@ Each concludes that the second input is accepted when the first is.
 
 The reason for each hypothesis follows.
 
-- No `LOW_S`, no `NULLDUMMY`: each flag rejects the changed form, as the next subsection states.
+- No `LOW_S`, no `NULLDUMMY`: `LOW_S` rejects the form with the high S, and `NULLDUMMY` rejects a dummy item that is not empty.
+  The next subsection states both rejections with their hypotheses.
 - `coreVerifier`: the first theorem uses the normalization of S in `CPubKey::Verify` (D50, line 184, `coreVerifier_normalize`).
   It uses no property of the curve. A verifier parameter that does not normalize S need not accept the twin.
   The other theorems hold for every verifier.
@@ -730,6 +731,14 @@ For that conclusion the extra items are at least one, and the other dummy item d
 - `verifyScript_multisig_nullDummy`: take an accepted bare multisig spend whose dummy item is not empty.
   With `NULLDUMMY` added, `verifyScript` gives `SIG_NULLDUMMY`.
 
+Neither flag rejects every change of the theorems above.
+The S twin theorem also applies to a signature with a high S.
+Its twin then has the S value `n - S`, which is low (`negateS_spec`), and that form passes the `LOW_S` test.
+The dummy theorems also apply to a change from an item that is not empty to the empty item, which passes the `NULLDUMMY` test.
+So each flag leaves one form of each pair acceptable: the low S, and the empty dummy item.
+
+`verifyScript_multisig_nullDummy` is for the bare script. No theorem states the rejection for the P2SH form.
+
 `LOW_S` and `NULLDUMMY` are in `STANDARD_SCRIPT_VERIFY_FLAGS` (D116, `src/policy/policy.h`, lines 88 to 102).
 `MANDATORY_SCRIPT_VERIFY_FLAGS` is `P2SH` alone (`src/script/standard.h`, line 43).
 The mempool verifies with the standard flags ([`src/validation.cpp`](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/validation.cpp), line 979).
@@ -761,3 +770,16 @@ A Python computation gives the twin signature, the twin transaction and both IDs
 The Core harness at the pin accepted both transactions with the flags 1, 5 and 517.
 It rejected the twin with `SIG_HIGH_S` with the flags 13 and 525.
 That run of 2026-11-30 is recorded in the test file. No committed comparison repeats it.
+
+### Axioms
+
+The definitions of the three modules add no hypothesis, axiom or execution boundary.
+By `#print axioms` with Lean `v4.35.0`:
+
+| Theorem | Axioms |
+| --- | --- |
+| `Transaction.txid_ne_or_collision`, `connectScriptFlags_facts` | `propext`, `Quot.sound` |
+| `legacySignatureHashPlan_eq_of_scriptSigs`, `legacySignatureHash_eq_of_scriptSigs`, `Transaction.withScriptSig_txid_ne_or_collision`, `transactionChecker_eq_of_allFields`, `verifyLegacySpend_eq_of_allFields`, `evalScript_pushScript_exact`, `verifyScript_p2pkh`, `effectiveScriptCode_p2pkh`, `verifyScript_multisig`, `verifyScript_p2shMultisig`, `negateS_spec`, `checkLowS_negateS`, `verifyLegacySpend_p2pkh_negateS`, `verifyLegacySpend_p2pkh_extraPushes`, `verifyLegacySpend_multisig_dummy`, `verifyLegacySpend_p2shMultisig_dummy`, `verifyScript_p2pkh_lowS`, `verifyScript_multisig_nullDummy`, `checkInputScripts_withScriptSig`, `checkInputScripts_p2pkh_negateS`, `checkInputScripts_p2pkh_extraPushes`, `checkInputScripts_multisig_dummy`, `checkInputScripts_p2shMultisig_dummy` | `propext`, `Classical.choice`, `Quot.sound` |
+
+The table has every theorem with a `theorem_tag` in the three modules, and the template results that they use.
+The declaration check covers the other lemmas of the modules, which use the same three axioms or fewer.

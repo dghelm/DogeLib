@@ -34,7 +34,7 @@ The theorems do not say that a block with the changed transaction is valid.
 Its Merkle root, its size and its signature-operation count are those of another block.
 The amounts and the outpoints are the same in both transactions, so `checkTxInputs` reads the same values.
 
-The theorems do not cover relay policy. `DogeLib.Script.Proofs.Malleability` states which changes `LOW_S` and `NULLDUMMY` reject.
+The theorems do not cover relay policy. `DogeLib.Script.Proofs.Malleability` states which forms `LOW_S` and `NULLDUMMY` reject.
 They are statements about the definitions. They do not say that the definitions match Core.
 -/
 

@@ -11,7 +11,7 @@ meta import DogeLib.Proofs.TheoremTag
 
 A transaction is *malleable* when a change of its bytes keeps it acceptable and changes its transaction ID.
 `DogeLib.Transaction.Proofs.Malleability` shows that a `scriptSig` is in the ID and in no legacy digest.
-This module names three changes of a `scriptSig` that keep `verifyLegacySpend` at `accepted`, under flag sets without the policy flag that rejects the change.
+This module names three changes of a `scriptSig` that keep `verifyLegacySpend` at `accepted`, under flag sets without `LOW_S` or `NULLDUMMY`.
 `DogeLib.Block.Proofs.Malleability` states them at the flags of `ConnectBlock`, with the transaction IDs.
 
 The subject is Core's `VerifyScript` as the specification models it, for a third party that holds no private key.
@@ -54,6 +54,7 @@ The second and the third hold for every verifier.
 At the pin, `LOW_S` and `NULLDUMMY` are in `STANDARD_SCRIPT_VERIFY_FLAGS` (D116, `src/policy/policy.h`, lines 88 to 102), which the mempool uses.
 `ConnectBlock` sets neither on mainnet (D101, lines 1890 to 1917): `NULLDUMMY` comes only with the SegWit deployment.
 So both theorems are about relay policy, and the three changes above are about consensus.
+Neither flag rejects every change above: `negateS` of a high-S signature has a low S, and an empty dummy item passes `NULLDUMMY`.
 
 Core rejects extra pushes through `CLEANSTACK` (D3, lines 1505 to 1513), which is also in the standard flags only.
 `CLEANSTACK` is outside `supportedFlags`, so `verifyScript` is `unsupported` with it, and no theorem here states that rejection.

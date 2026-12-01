@@ -162,16 +162,15 @@ Its harness is the trap build `core-oracle-trap`, which ends on a signed overflo
 
 ```bash
 python3 -I scripts/conformance.py fetch short D
-python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 400 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 322 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
 python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
 
-The CI run has 400 cases: every directed case, and as many free cases as the budget holds (section 9.3).
-The search takes about 72 seconds on a development machine. The self-test, with the reductions of K1, K5 and K6, takes about 174 seconds.
+The CI run has 322 cases: the 314 directed cases and the 8 free cases of the derived states (section 9.3).
+The search takes about 68 seconds on a development machine. The self-test, with the reductions of K1 and K6, takes about 150 seconds.
 
-The CI step took 473 seconds without the reductions at `ce2cd35`, 2.2 times its local time.
-With them it took 378 seconds at `f251b20`, 1.5 times its local time.
-At the ratio of 2.2 the step with the reductions would take about 540 of its 600 seconds.
+The CI step of stage 2a took 473 seconds, 2.2 times its local time.
+At that ratio the step of 218 seconds takes about 480 of its 600 seconds.
 A run with more cases, such as `--cases 3000`, runs more free cases outside CI.
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.
@@ -432,9 +431,9 @@ Only then can a twin decide the condition.
 The output goes to `reduced/` beside the run, with the label `minimal` or `budget`.
 It holds the files of its twins, so it replays after the reducer's work directory is gone.
 
-The self-test reduces the first saved failure of K1, K5 and K6.
-K5 is the only one whose reduction runs the twins of R3 and R4.
-With `--reductions all` it also reduces K2, K3, K4, K8 and K9, which do not fit the ten minutes of CI with headroom.
+The self-test reduces the first saved failure of K1 and K6.
+With `--reductions all` it also reduces K2, K3, K4, K5, K8 and K9, which do not fit the ten minutes of CI with headroom.
+K5 is the only one whose reduction runs the twins of R3 and R4, and the costliest, at about 22 seconds.
 Each reduction must keep the mutant's trigger, and a `minimal` output must replay with the planted program and not without it.
 
 ### Production replay

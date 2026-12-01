@@ -379,11 +379,11 @@ def left() -> float:
 
 
 SIGNER = None     # core-signer, set by main
-# The mutants whose first saved failure the reducer reduces (stage 2, exit condition 5). CI reduces three:
-# a Core verdict on made blocks (K1), a digest through R3 on a derived state (K5), the only reduction
-# with the twins of R3 and R4, and a Lean verdict through a state mutation (K6). The recorded gate
+# The mutants whose first saved failure the reducer reduces (stage 2, exit condition 5). CI reduces two:
+# a Core verdict on made blocks (K1) and a Lean verdict through a state mutation (K6). The recorded gate
 # `--reductions all` reduces all eight, which do not fit the ten minutes of section 9.3 with headroom.
-CI_REDUCTIONS = ('K1', 'K5', 'K6')
+# It includes K5, the only reduction with the twins of R3 and R4, and the costliest in time.
+CI_REDUCTIONS = ('K1', 'K6')
 ALL_REDUCTIONS = ('K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K8', 'K9')
 REDUCTIONS = CI_REDUCTIONS
 
@@ -919,7 +919,7 @@ def main():
     parser.add_argument('--corpus', default=str(ROOT / 'build/conformance'),
                         help='the ranges of scripts/conformance.py fetch; K5 and K6 use the short range')
     parser.add_argument('--reductions', choices=('ci', 'all'), default='ci',
-                        help='reduce the failures of K1, K5 and K6 (ci), or of all eight mutants (all)')
+                        help='reduce the failures of K1 and K6 (ci), or of all eight mutants (all)')
     args = parser.parse_args()
     global SIGNER, REDUCTIONS
     REDUCTIONS = ALL_REDUCTIONS if args.reductions == 'all' else CI_REDUCTIONS

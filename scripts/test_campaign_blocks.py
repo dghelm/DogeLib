@@ -328,6 +328,9 @@ def wrap(mode: str, program: str, args: list[str]) -> int:
     if mode == 'K8' and any(trigger_k8(r) for r in requests):
         sys.stderr.write('planted K8 exit\n')
         return 3
+    if mode == 'batch-crash' and len({r['id'].split('-')[1] for r in requests if r['id'].startswith('rejection-')}) > 1:
+        sys.stderr.write('planted batch-only exit\n')
+        return 3
     run = subprocess.run([program], input=''.join(json.dumps(r) + '\n' for r in requests),
                          capture_output=True, text=True, check=True)
     for request, line in zip(requests, run.stdout.splitlines()):
@@ -839,6 +842,70 @@ def reduction_check(mode: str, path: str, lean: str, core: str, oracle: str, har
             f"{len(result['reduction']['steps'])} changes, {len(plan['mutations'])} mutations left")
 
 
+def reducer_checks(tmp: pathlib.Path, oracle: str, harness: str):
+    """The reducer's failure condition: the reached site, one case, and both flags apart (section 7)."""
+    import campaign_reduce_blocks as reduce
+    plan = copy.deepcopy(cb.directed_plans()[0])
+
+    def record(lean_diagnostic, prop='R1', inputs=None):
+        block = dict(valid=False, reject_reason='bad-blk-sigops', dos=100, reject_code=16)
+        return dict(property=prop, **{'class': 'verdict'}, failing_side='core', seed=CI_SEED, timeout=60,
+                    plan=dict(inputs=inputs or [dict(plan, op='block.validate')]),
+                    responses=dict(lean=dict(responses=[{'ok': {'blocks': [dict(block, diagnostic=lean_diagnostic)]}}]),
+                                   core=dict(responses=[{'ok': {'blocks': [dict(block, valid=True)]}}])))
+    # Only the site differs: the oracle's path puts the count in ConnectBlock (line 1969) or in CheckBlock
+    # (line 2994), with one reason, score and code.
+    connect = record('DogeLib.Block.ValidateError.connect DogeLib.Block.ConnectBlockError.sigops')
+    check_block = record('DogeLib.Block.ValidateError.check DogeLib.Block.CheckBlockError.sigops')
+    check(reduce.reached(connect)[0][2] == 'bad-blk-sigops@1969'
+          and reduce.reached(check_block)[0][2] == 'bad-blk-sigops@2994', 'the sites of the two sigops counts')
+    reducer = reduce.Reducer(connect, oracle, harness, SIGNER, tmp, 10)
+    check(reducer.keeps(connect) and not reducer.keeps(check_block), 'a candidate at another site keeps the failure')
+    # A record of two plans holds no single candidate's failure, and the reducer refuses it as a target.
+    pair = record(None, inputs=[plan, plan])
+    check(not reducer.keeps(pair), 'a record of two plans keeps the failure')
+    try:
+        reduce.Reducer(pair, oracle, harness, SIGNER, tmp, 10)
+        check(False, 'the reducer took a record of two plans as its target')
+    except ValueError:
+        pass
+    # A planted crash of the harness on any batch of two cases. The search saves the batch, with both
+    # plans, and each candidate alone passes, so the reducer attributes the failure to neither.
+    crash = wrapper(tmp / 'batch-crash-core', 'batch-crash', harness)
+    target = dict(property='R1', **{'class': 'crash'}, failing_side='core', seed=CI_SEED, timeout=60,
+                  plan=dict(inputs=[plan]), responses={})
+    batch = reduce.Reducer(target, oracle, crash, SIGNER, tmp / 'batch', 10, _deadline)
+    plans = [copy.deepcopy(p) for p in cb.directed_plans()[:2]]
+    found = batch.evaluate(plans)
+    saved = [json.loads(pathlib.Path(p).read_text()) for p in pathlib.Path(tmp / 'batch').glob('run-*/*/failures/*.json')]
+    check(any(len(x['plan']['inputs']) == 2 and x['class'] == 'crash' for x in saved), 'the batch-only crash was not saved')
+    check(found == [None, None], 'the reducer attributed a batch-only crash to a candidate')
+    # A failure that needs the Merkle check but not proof of work: both flags are candidates of the plan.
+    tried = []
+
+    class Flags(reduce.Reducer):
+        def evaluate(self, plans):
+            tried.extend(dict(p.get('flags', {})) for p in plans)
+            return [(None, None) if p.get('flags', {}).get('check_merkle_root') is not False else None for p in plans]
+    steps = dict(reduce.STEP_FUNCTIONS)
+    calls = {name: 0 for name in reduce.STEPS}
+
+    def counted(name, function):
+        def step(p):
+            calls[name] += 1
+            yield from (function(p) if name == 'flags' else ())
+        return step
+    try:
+        reduce.STEP_FUNCTIONS.update({name: counted(name, f) for name, f in steps.items()})
+        reduced, _, trace, label = Flags(connect, oracle, harness, SIGNER, tmp, 10).run(dict(plan, flags={}))
+    finally:
+        reduce.STEP_FUNCTIONS.update(steps)
+    check(reduced['flags'] == {'check_pow': False} and label == 'minimal', f'flags: {reduced.get("flags")}, {label}')
+    check({'check_merkle_root': False} in tried and {'check_pow': False} in tried, f'flags tried: {tried}')
+    # `minimal` follows a pass after the last change in which each step was asked for candidates.
+    check(all(n >= 2 for n in calls.values()), f'a step was not tried after the last change: {calls}')
+
+
 def state_checks(st):
     """The whole-set twin of a derived seed: an edit of the snapshot keeps a set in order, with the coins
     that the edit adds or removes, and the restricted coins of the real block are entries of the snapshot."""
@@ -1006,6 +1073,9 @@ def main():
                 check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')
+        reducer_checks(tmp, oracle, harness)
+        print('ok reducer: a candidate at another site, a record of two plans and a batch-only crash do not keep '
+              'the failure, and each flag is a candidate of its own')
         stage2_checks(tmp, oracle, harness, pathlib.Path(args.corpus))
     print(f"ok reductions: {', '.join(REDUCTIONS)}")
     print('0 failures')

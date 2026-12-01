@@ -407,6 +407,13 @@ It writes the labels, candidate counts and plan sizes to `build/campaign/mutant-
 
 A saved failure of the rejection search has `plan_kind` `block`, and `campaign.py reduce` gives it to `scripts/campaign_reduce_blocks.py` ([design record 0013](design/0013-rejection-paths.md), section 7).
 A plan with made spends needs the signer.
+
+A candidate replaces the plan when the run saves a failure of that candidate alone with the same property, class and failing side.
+Its block records must also reach the same reject sites in each program, with the same constructor path of the oracle.
+Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines 1969 and 2994, and only the path separates them.
+The search saves a failure of several plans only for a batch whose cases each passed alone.
+The reducer neither reduces such a failure nor accepts one for a candidate.
+
 The reducer tries these changes in order, and repeats them until no change applies:
 
 1. Remove one mutation, then two adjacent mutations, then halves.
@@ -414,7 +421,7 @@ The reducer tries these changes in order, and repeats them until no change appli
 3. Replace a real seed with a made block on the same header.
 4. Restrict the coins to the IDs that the blocks of the case name.
 5. Replace each number of a mutation with 0, 1 or half of it, when that is simpler.
-6. Clear `check_merkle_root`, then `check_pow`.
+6. Clear `check_merkle_root`, or clear `check_pow`. Each is a candidate of the current plan, so a failure that needs one check can lose the other.
 
 A removed real transaction changes the Merkle root, so that candidate has `check_pow` false.
 `build` applies the fix-ups again for each candidate.
@@ -429,6 +436,7 @@ The runs reuse the revisions of the first run.
 They run the twins of R3 and R4 only for a failure of R3 or R4, or a `digest` failure.
 Only then can a twin decide the condition.
 The output goes to `reduced/` beside the run, with the label `minimal` or `budget`.
+`minimal` follows a complete pass of the six steps in which no step had a candidate left to try.
 It holds the files of its twins, so it replays after the reducer's work directory is gone.
 
 The self-test reduces the first saved failure of K1 and K6.

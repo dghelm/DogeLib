@@ -1,8 +1,8 @@
 """The reducer for block plans of design record 0013, section 7 (stage 2, exit condition 5).
 
 `campaign.py reduce` calls it for a saved failure with `plan_kind` `block`. A candidate plan replaces the
-current one when the search's own run path, on that candidate, saves a failure with the same property,
-class and failing side. The steps, in order, repeated until no change applies:
+current one when the search's own run path, on that candidate alone, saves a failure with the same property,
+class, failing side and reached reject sites. The steps, in order, repeated until no change applies:
 
 1. Remove one mutation, then two adjacent mutations, then halves.
 2. Remove each transaction that no mutation names and no later transaction spends. Then remove each
@@ -10,7 +10,7 @@ class and failing side. The steps, in order, repeated until no change applies:
 3. Replace a real seed with a made block on the same header.
 4. Restrict the coins to the IDs that the blocks of the case name.
 5. Replace each number with the simplest value of its boundary class: 0, 1, or half of it.
-6. Clear `check_merkle_root`, then `check_pow`.
+6. Clear `check_merkle_root`, or clear `check_pow`: each is a candidate of its own.
 
 `build` applies the fix-ups of the plan again for each candidate. A candidate whose block does not keep
 its seed's AuxPoW payload and AuxPoW bit raises `PayloadChanged`, so the reducer refuses it, as it
@@ -37,8 +37,36 @@ STEPS = ('mutations', 'transactions', 'seed', 'coins', 'numbers', 'flags')
 INDEX_KEYS = ('tx', 'input')
 
 
-def condition(record: dict) -> tuple:
-    return record['property'], record['class'], record['failing_side']
+def reached(record: dict) -> tuple:
+    """The reject sites that each program reached in the responses of a saved failure, with the constructor
+    path of the oracle. Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines
+    1969 and 2994, and only the path separates them (section 3.2)."""
+    op = record['plan']['inputs'][0]['op']
+    runs = record.get('responses') or {}
+    lean = (runs.get('lean') or {}).get('responses') or []
+    core = (runs.get('core') or {}).get('responses') or []
+    sites = []
+    for j in range(max(len(lean), len(core))):
+        ours = cb.records(op, lean[j]) if j < len(lean) else []
+        theirs = cb.records(op, core[j]) if j < len(core) else []
+        for k in range(max(len(ours), len(theirs))):
+            a = ours[k] if k < len(ours) else {}
+            b = theirs[k] if k < len(theirs) else {}
+            path = cb.path_of(a.get('diagnostic')) if a.get('valid') is False else None
+            lean_site = cb.site_of(op, a.get('reject_reason'), path) if a.get('valid') is False else None
+            core_site = cb.site_of(op, b.get('reject_reason'), path) if b.get('valid') is False else None
+            if lean_site or core_site:
+                sites.append((j, k, lean_site, path, core_site))
+    return tuple(sites)
+
+
+def condition(record: dict) -> tuple | None:
+    """The failure condition that a candidate must keep, or None for a record of more than one plan.
+    The search saves such a record only for a batch whose every case passed alone, so no single
+    candidate holds that failure."""
+    if len(record['plan']['inputs']) != 1:
+        return None
+    return record['property'], record['class'], record['failing_side'], reached(record)
 
 
 def step_mutations(plan: dict):
@@ -131,11 +159,12 @@ def step_numbers(plan: dict):
 
 
 def step_flags(plan: dict):
+    # Two independent candidates from the current plan: a failure that needs one check can still lose
+    # the other.
     flags = plan.get('flags', {})
-    if flags.get('check_merkle_root') is not False:
-        yield dict(plan, flags=dict(flags, check_merkle_root=False)), 'clear check_merkle_root'
-    elif flags.get('check_pow') is not False:
-        yield dict(plan, flags=dict(flags, check_pow=False)), 'clear check_pow'
+    for name in ('check_merkle_root', 'check_pow'):
+        if flags.get(name) is not False:
+            yield dict(plan, flags=dict(flags, **{name: False})), f'clear {name}'
 
 
 STEP_FUNCTIONS = dict(zip(STEPS, (step_mutations, step_transactions, step_seed, step_coins, step_numbers, step_flags)))
@@ -149,6 +178,8 @@ class Reducer:
         self.record, self.oracle, self.harness, self.signer = record, oracle, harness, signer
         self.workdir, self.limit, self.deadline = workdir, limit, deadline
         self.target = condition(record)
+        if self.target is None:
+            raise ValueError('the block reducer needs a saved failure of one case')
         self.candidates = 0
         self.runs = 0
         self.revisions = None
@@ -206,13 +237,18 @@ class Reducer:
             raise cb.DeadlineExpired('the deadline passed in a candidate run')
         for path in summary['saved']:
             saved = json.loads(pathlib.Path(path).read_text())
-            if condition(saved) == self.target:
+            if self.keeps(saved):
                 i = keep[saved['case_index']]
                 out[i] = out[i] or (saved, path)
         return out
 
+    def keeps(self, saved: dict) -> bool:
+        """A saved failure of one candidate with the target's property, class, side and reached sites."""
+        return condition(saved) == self.target
+
     def run(self, plan: dict):
-        """Apply the steps in order until a complete pass keeps no change, or the limit ends it."""
+        """Apply the steps in order until a complete pass keeps no change, or the limit ends it. The label
+        `minimal` follows only a pass in which every step offered no candidate that was not yet tried."""
         current = self.evaluate([plan])[0]
         if current is None:
             raise ValueError('the stored plan does not reproduce the failure condition')

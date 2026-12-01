@@ -162,9 +162,15 @@ Its harness is the trap build `core-oracle-trap`, which ends on a signed overflo
 
 ```bash
 python3 -I scripts/conformance.py fetch short D
-python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 400 --seconds 600 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
 python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
+
+The CI run has 400 cases: every directed case, and as many free cases as the budget holds (section 9.3).
+At `ccc87ba` the search took 70 seconds and the self-test 143 seconds on a development machine.
+CI runners took 1.4 to 1.9 times as long.
+So the step is sized to at most 420 seconds of its 600 at the slower ratio.
+A run with more cases, such as `--cases 3000`, runs more free cases outside CI.
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.
 

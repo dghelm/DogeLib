@@ -43,6 +43,7 @@
     "campaign-proposal-search",
     "rejection-search",
     "rejection-search-self-test",
+    "rejection-search-on-the-nine-ranges",
     "mainnet-block-ranges",
     "replay-tool-self-test",
     "snapshot-range-short-form",

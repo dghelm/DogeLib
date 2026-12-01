@@ -157,18 +157,19 @@ It accepts hex bytes, and it splits them into instructions at push boundaries.
 
 ### The rejection search
 
-`--campaign rejection` runs the block mutations of [design record 0013](design/0013-rejection-paths.md), stage 1.
+`--campaign rejection` runs the block mutations of [design record 0013](design/0013-rejection-paths.md), stage 1, and the state mutations of stage 2.
 Its harness is the trap build `core-oracle-trap`, which ends on a signed overflow in `ConnectBlock`.
 
 ```bash
-python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/conformance.py fetch short D
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
 python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.
 
 A case is a block plan: a seed, a list of mutations, and in the directed mode the expected reject site (section 5.1).
-The seeds are the 17 committed rule-change blocks and the made chain from the genesis block, so a run needs no download.
+The block mutations of stage 1 have two seeds: the 17 committed rule-change blocks and the made chain from the genesis block. So without `--ranges` a run needs no download.
 A made block keeps the header and the chain of a real block, gets new transactions, and runs with `check_pow` false.
 
 Its transactions spend made coins that the request supplies, such as coinbase coins at a chosen depth and P2SH coins.
@@ -244,6 +245,75 @@ It also plants the mutants of section 10 on the directed cases of the CI seed:
 Each trigger reads the request, except that of K4, which reads the oracle's reason.
 The search must find each mutant, and no K9 case may be an exclusion.
 Each saved failure must keep its trigger, and replay with the planted program and not with the real one.
+
+#### Derived states and state mutations
+
+Stage 2 adds seeds of the conformance corpus.
+With `--ranges`, the search first makes a *derived state* at fixed heights of each named range, with `scripts/derive_states.py` (section 5.5).
+The trap build of the harness runs the range request up to the block below the seed.
+It writes its carried set there as a snapshot.
+Every block of that run must give its line of the committed expected results, `tests/conformance/ranges/<range>/expected.jsonl`.
+
+The state of a case has three parts: that snapshot, the chain of the range request with the headers above it, and the BIP34 ancestor.
+The coins of a request are the entries of the snapshot whose transaction ID a block of the request names.
+So they are Core's own entries, and no program under test makes them.
+
+| Range | Height | Use |
+| --- | ---: | --- |
+| `short` | 10,000 | Most of the directed cases. A multiple of 1,000, for the control of exit condition 4 |
+| `A` | 145,002 | A legacy block, moved past 371,337 |
+| `B` | 371,337 | The first AuxPoW block, moved below 371,337 |
+| `C` | 599,001 | An AuxPoW block of base version 2, moved past 600,000 and past 1,034,383 |
+| `D` | 1,034,384 | DERSIG, the fixed subsidy, and BIP34 when moved up |
+| `E1`, `E2` | 1,198,521 and 1,702,521 | The control alone, with the chain unchanged |
+| `F` | 3,464,751 | CHECKLOCKTIMEVERIFY |
+| `H` | 5,049,002 | The control alone |
+
+A *state mutation* keeps the real block, with its real proof of work and both flags true, and changes the state.
+It removes a coin, or adds one under the ID of a transaction of the block.
+It can change the amount, the script, the height or the coinbase flag of a coin.
+It can also change the times of chain entries 2 to 10, the `nBits` of the predecessor or the adjusted time.
+
+A *move* adds a multiple of 10,080 to the heights of the chain and of the block (section 5.3).
+So the block meets the rules of another height.
+The coins keep their heights.
+The BIP34 ancestor follows the new height: null below 1,034,383, and from it on the hash of the mainnet block at that height.
+A seed of E1 or E2 keeps its chain, so it gets no move and no change of the chain.
+That hash is not `BIP34Hash` of `src/chainparams.cpp` (lines 1877 to 1879), so `ConnectBlock` runs the BIP30 test on every seed of the corpus.
+
+The rule of a directed case on a derived seed takes its facts from the real block and Core's coin entries.
+Examples are the fee of a transaction and the claim of the coinbase.
+
+The search keeps each kind of directed case on the first seed that holds it, so a run with `--ranges short D` puts most cases on short.
+The controls stay on every seed.
+
+Two block mutations change the transactions of a derived seed.
+One puts a real spend before the transaction that funds it, and one adds a spend of a missing coin.
+Each such request has `check_pow` false, and holds the real block of the same height after the candidate.
+Eight free cases draw state mutations on the seeds of the first range.
+
+Each case of `block.validate` has twin requests:
+
+- **R4.** The same blocks on the whole carried set, through `coins_file` and `blocks_file`, for a derived seed. For a made block, the same blocks on its supplied coins whose ID a block names. Each program must give the same block records on both requests, under the projection of section 6.2. Both programs must also agree on the twin, under the full comparison.
+- **R3.** For a candidate before the real block, the real block alone on the same coins. Each program must reach the same coins after both requests. The real block must give its line of the expected results, and so must the control of each seed.
+
+A failure of R3 or R4 names the program that differs from itself, so the search can name the failing side of a digest difference.
+The oracle reads a whole snapshot slowly: about 19 seconds for the 495,634 coins of D at 1,034,384, against 0.6 seconds for the harness.
+So the twins with `coins_file` run as separate children, `--jobs` at a time, and each child gets only the time left of the deadline.
+
+The report adds the counts of R3, R4 and R5, the control of each derived seed and the outcome of each move.
+It also lists the sites of `ConnectBlock`, `CheckTxInputs` and `CheckInputs` that a case reached on a real block with both flags true.
+It also gives `sigops_1969_bound`: for each seed, the largest count of signature operations that a state mutation can give the block in `ConnectBlock`.
+That bound counts every input as a P2SH spend, with the accurate count of the last push of its scriptSig.
+It is far below 20,000 for each seed, so `bad-blk-sigops` of line 1969 has no case on a real block.
+`exit` holds the exit conditions of stage 2 for the derived seeds of the run.
+
+The self-test plants two more mutants on the derived state of short at 10,000:
+
+- K5 makes the harness report one coin less, and another digest, after a rejected candidate of the class *Coins and inputs*. The search finds it through R3, as a `digest` candidate on the Core side.
+- K6 makes the oracle accept a real block with an added unspent coin under the ID of its second transaction. The search finds it as a `verdict` candidate on the Lean side.
+
+The runs of K1 to K4, K8 and K9 skip the twins, which the search itself runs on every case.
 
 ### Reduction
 

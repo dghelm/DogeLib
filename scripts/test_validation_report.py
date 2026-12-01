@@ -339,11 +339,20 @@ class Reports(unittest.TestCase):
             'campaign-existing-requests': 'python3 -I scripts/campaign.py run --seed 20261108 --cases 10000 --seconds 600 --output build/campaign/check .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-generated-requests': 'python3 -I scripts/campaign.py run --campaign generated --signer build/core-harness/core-signer --seed 20261108 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/generated .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-proposal-search': 'python3 -I scripts/campaign.py run --campaign proposal --variant corrected --seed 0 --cases 374480 --output build/campaign/proposal .lake/build/bin/dogelib-oracle .lake/build/bin/proposal-replay',
-            'rejection-search': 'python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer '
-                                '--seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection '
+            'rejection-search': 'python3 -I scripts/conformance.py fetch short D && '
+                                'python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer '
+                                '--seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --ranges short D '
+                                '--output build/campaign/rejection '
                                 '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
-            'rejection-search-self-test': 'python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle '
+            'rejection-search-self-test': 'python3 -I scripts/conformance.py fetch short && '
+                                          'python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle '
                                           'build/core-harness/core-oracle-trap build/core-harness/core-signer',
+            'rejection-search-on-the-nine-ranges': 'python3 -I scripts/conformance.py fetch && '
+                                                   'python3 -I scripts/campaign.py run --campaign rejection --signer '
+                                                   'build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 2640 '
+                                                   '--batch-size 64 --jobs 1 --ranges short A B C D E1 E2 F H '
+                                                   '--output build/campaign/rejection-nine '
+                                                   '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
             'campaign-regtest-replay': 'python3 -I scripts/test_campaign_production.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle --node build/core-node',
             'subsidy-seeds': 'python3 -I scripts/compare_subsidy_seeds.py --jobs 8 --output build/subsidy-seeds .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'subsidy-seeds-self-test': 'python3 -I scripts/test_compare_subsidy_seeds.py .lake/build/bin/dogelib-oracle',

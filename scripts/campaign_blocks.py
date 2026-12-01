@@ -290,6 +290,16 @@ class Context:
             self.chain = [{'height': h, 'time': GENESIS_TIME + 60 * h if h else GENESIS_TIME, 'bits': GENESIS_BITS}
                           for h in range(height - 1, -1, -1)]
             self.real_txs = None
+        elif kind == 'derived':
+            # A real block of a corpus range on its derived state (section 5.5, campaign_states).
+            import campaign_states
+            st = campaign_states.state(seed['range'], height)
+            self.state = st
+            self.header, self.payload = st.header, st.payload
+            self.chain = st.meta['chain']
+            self.ancestor = None if st.meta['bip34_ancestor_hex'] is None else bytes.fromhex(st.meta['bip34_ancestor_hex'])
+            self.adjusted_time = st.meta['adjusted_time']
+            self.real_txs = list(st.raw_txs)
         else:
             raise ValueError(f'unknown seed {kind}')
 
@@ -337,8 +347,15 @@ class Draft:
         self.bits = int.from_bytes(self.ctx.header[72:76], 'little')
         self.nonce = int.from_bytes(self.ctx.header[76:80], 'little')
         self.root = None            # None: the fix-up of section 5.4, rule 1
-        self.check_pow = plan['seed']['kind'] == 'real'
+        self.check_pow = plan['seed']['kind'] in ('real', 'derived')
         self.mode = 'base'
+        self.sd = None              # the state of a derived seed (campaign_states.StateDraft)
+        self.recompute_root = False
+        self.then_real = bool(plan.get('then_real'))
+        if plan['seed']['kind'] == 'derived':
+            import campaign_states
+            self.sd = campaign_states.StateDraft(self.ctx.state)
+            self.mode = self.ctx.state.meta['mode']
         self.known_checkpoints = []
         self.header_chain = None    # block.contextual_check: the chain of another candidate height
         self.coins = []
@@ -796,12 +813,20 @@ def apply(plan: dict) -> Draft:
     d = Draft(plan)
     if 'txs_hex' in plan:
         d.txs = [bytes.fromhex(t) for t in plan['txs_hex']]
+    import campaign_states
     for m in plan['mutations']:
         try:
-            OPS[m['op']][1](d, m.get('value'))
-        except (IndexError, ZeroDivisionError):
+            if m['op'] in campaign_states.STATE_OPS:
+                if d.sd is None:
+                    raise Skip('a state mutation needs a derived seed')
+                campaign_states.STATE_OPS[m['op']](d.sd, m.get('value'))
+            else:
+                OPS[m['op']][1](d, m.get('value'))
+        except (IndexError, ZeroDivisionError, LookupError):
             # An earlier mutation removed the transaction that this one aims at.
             raise Skip(f"{m['op']} has no target") from None
+        except campaign_states.Skip as error:
+            raise Skip(str(error)) from None
     return d
 
 
@@ -809,7 +834,7 @@ def block_of(d: Draft) -> bytes:
     height = d.ctx.height
     wires = [t if isinstance(t, bytes) else tx_bytes(t, height) for t in d.txs]
     bases = [t if isinstance(t, bytes) else tx_bytes(t, height, wire=False) for t in d.txs]
-    if d.real and d.root is None:
+    if d.real and d.root is None and not d.recompute_root:
         root = d.ctx.header[36:68]
     else:
         root = d.root if d.root is not None else root_of(bases)
@@ -946,6 +971,11 @@ def build(plan: dict, signatures: dict | None = None) -> list[dict]:
                  'adjusted_time': d.ctx.adjusted_time, 'checkpoints_enabled': True,
                  'known_checkpoints': d.known_checkpoints}]
     assert d.op == 'block.validate'
+    if d.sd is not None:
+        blocks = [data] + ([d.ctx.state.block] if d.then_real else [])
+        return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': True,
+                 'adjusted_time': d.sd.adjusted_time, 'chain': d.sd.request_chain(), 'bip34_ancestor_hex': d.sd.ancestor(),
+                 'coins': d.sd.coins_for(blocks), 'blocks_hex': [b.hex() for b in blocks]}]
     return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': True,
              'adjusted_time': d.ctx.adjusted_time, 'chain': [] if d.ctx.prefix else d.ctx.chain,
              'bip34_ancestor_hex': None if d.ctx.ancestor is None else d.ctx.ancestor.hex(),
@@ -1252,6 +1282,35 @@ def connect_plans() -> list[dict]:
         add(plan(made(height), [('p2sh_fail', None)], script_rejected(True, EVAL_FALSE),
                  rule='a P2SH redeem script that leaves false: SCRIPT_VERIFY_P2SH is mandatory (line 1512)'))
     return out
+
+
+# Block mutations of a derived seed (stage 2). Each one changes the transactions of the real block, so
+# the Merkle root follows them (section 5.4, rule 1), and the request has `check_pow` false: the
+# changed header has no proof of work ("Unmined", section 5.4). The AuxPoW payload stays the seed's.
+
+
+@operator('real_reorder', 'Coins and inputs')
+def op_real_reorder(d: Draft, value):
+    """Move the real spend at `value` before the transaction of the block that funds it (lines 1944 to 1946)."""
+    if d.sd is None:
+        raise Skip('a derived seed only')
+    tx = d.txs[value]
+    funders = {read_tx(t, 0)[0]['txid']: k for k, t in enumerate(d.txs) if isinstance(t, bytes)}
+    spent = [funders[prev[:32]] for prev, _, _ in read_tx(tx, 0)[0]['ins'] if prev[:32] in funders]
+    if not spent or min(spent) == 0:
+        raise Skip('the spend has no funding transaction in the block')
+    first = min(spent)
+    d.txs = d.txs[:first] + [tx] + [t for k, t in enumerate(d.txs[first:], first) if k != value]
+    d.recompute_root, d.check_pow = True, False
+
+
+@operator('real_missing', 'Coins and inputs')
+def op_real_missing(d: Draft, value):
+    """Append a made spend of an outpoint without a coin (lines 1944 to 1946)."""
+    if d.sd is None:
+        raise Skip('a derived seed only')
+    d.txs.append(spend_of([MISSING + le(0, 4)]))
+    d.recompute_root, d.check_pow = True, False
 
 
 @operator('oversize_tx', 'Transaction form')
@@ -1694,7 +1753,7 @@ def classify(case: dict, ours: list[dict], core: list[dict]):
     op = p['op']
     req = case['requests'][-1]
     a, b = ours[-1], core[-1]
-    target = len(req['blocks_hex']) - 1 if op == 'block.validate' else 0
+    target = len(req['blocks_hex']) - 1 - (1 if p.get('then_real') else 0) if op == 'block.validate' else 0
     failure = None
     for r, x, y in zip(case['requests'], ours, core):
         failure = failure or compare_core(r, x, y)
@@ -1754,6 +1813,120 @@ def side_of(p: dict, op: str, a: dict, b: dict, target: int) -> str:
     ok_a = meets(op, ra[target] if len(ra) > target else None, p['expected'])
     ok_b = meets(op, rb[target] if len(rb) > target else None, p['expected'])
     return {(True, False): 'core', (False, True): 'lean', (False, False): 'both'}.get((ok_a, ok_b), 'undetermined')
+
+
+# ---------------------------------------------------------------------------
+# The twin requests of properties R3 and R4 (section 6.2, stage 2)
+
+
+def named_coins(req: dict) -> list[dict]:
+    """The entries of the `coins` of a request whose transaction ID a block of the request names."""
+    from fetch_blocks import FetchError
+    from oracle_block_validate import parse_transaction
+    ids = set()
+    try:
+        for raw in req['blocks_hex']:
+            for tx in split_block(bytes.fromhex(raw))[1]:
+                base_bytes, inputs, _, _ = parse_transaction(tx, 0)
+                ids.add(sha256d(base_bytes))
+                ids.update(point[:32] for point in inputs)
+    except (FetchError, ValueError, IndexError):
+        # A block that does not read names no set of IDs, so the twin keeps every coin.
+        return list(req['coins'])
+    return [e for e in req['coins'] if bytes.fromhex(e['txid_hex']) in ids]
+
+
+def twins_of(case: dict, workdir: pathlib.Path) -> list[tuple[str, dict]]:
+    """The twin requests of a case. `r4`: the same blocks on the whole carried set of a derived seed
+    (`coins_file`), or on the restricted coins of a made case. `r3`: for a rejected candidate before the
+    real block, the real block alone on the same coins. Each twin has the id of its request and a suffix."""
+    p, req = case['plan'], case['requests'][-1]
+    if p['op'] != 'block.validate':
+        return []
+    out = []
+    if p['seed'] and p['seed'].get('kind') == 'derived':
+        d = apply(p)
+        st = d.ctx.state
+        # A record has the height of its candidate. A derived request has one candidate, or a candidate
+        # that R2 expects rejected and then the real block of the same height (docs/oracle.md).
+        data = b''.join(d.sd.height.to_bytes(4, 'little') + len(raw).to_bytes(4, 'little') + raw
+                        for raw in map(bytes.fromhex, req['blocks_hex']))
+        workdir.mkdir(parents=True, exist_ok=True)
+        blocks = workdir / f'blocks-{hashlib.sha256(data).hexdigest()}.bin'
+        blocks.write_bytes(data)
+        if d.sd.edits:
+            whole = st.whole(d.sd.edits)
+            coins = workdir / f'coins-{hashlib.sha256(whole).hexdigest()}.bin'
+            if not coins.exists():
+                coins.write_bytes(whole)
+        else:
+            coins = st.path
+        twin = {k: v for k, v in req.items() if k not in ('coins', 'blocks_hex', 'id')}
+        twin.update(blocks_file=str(blocks.resolve()), coins_file=str(pathlib.Path(coins).resolve()))
+        out.append(('r4', dict(twin, id=req['id'] + '-r4')))
+    else:
+        out.append(('r4', dict(req, coins=named_coins(req), id=req['id'] + '-r4')))
+    if p.get('then_real'):
+        out.append(('r3', dict(req, blocks_hex=req['blocks_hex'][-1:], id=req['id'] + '-r3')))
+    return out
+
+
+def twin_fault(case: dict, ours: dict, core: dict, twins: list, lean_twins: list, core_twins: list):
+    """The first failure of R1 on a twin, of R4, or of R3, as the tuple of `classify`, or None."""
+    import campaign_states as cs
+    p = case['plan']
+    req = case['requests'][-1]
+    # R4 and R3 compare each program with itself, so they name the failing side. R1 on a twin follows.
+    for (kind, twin), a, b in zip(twins, lean_twins, core_twins):
+        if kind == 'r4':
+            sides = [side for side, x, y in (('lean', ours, a), ('core', core, b)) if cs.project(x) != cs.project(y)]
+            if sides:
+                pa, pb = (cs.project(ours), cs.project(a)) if 'lean' in sides else (cs.project(core), cs.project(b))
+                return (cs.r4_kind(pa, pb), sides[0] if len(sides) == 1 else 'both',
+                        'R4: the restricted coins and the whole set give other projected records', 'R4', 'R4')
+        if kind == 'r3':
+            # No change after a rejection: the real block after the candidate gives the coins of the real
+            # block alone on the same coins.
+            sides = [side for side, x, y in (('lean', ours, a), ('core', core, b))
+                     if (x.get('ok') or {}).get('set_digest_hex') != (y.get('ok') or {}).get('set_digest_hex')
+                     or (x.get('ok') or {}).get('set_coins') != (y.get('ok') or {}).get('set_coins')]
+            if sides:
+                return ('digest', sides[0] if len(sides) == 1 else 'both',
+                        'R3: the coins after the rejected candidate and the real block differ from the real block alone',
+                        'R3', 'R3')
+    for (kind, twin), a, b in zip(twins, lean_twins, core_twins):
+        failure = compare_core(twin, a, b)
+        if failure is not None:
+            fields = ('valid', 'reject_reason', 'dos', 'reject_code')
+            ra, rb = records('block.validate', a), records('block.validate', b)
+            verdicts = ('error' in a) != ('error' in b) or len(ra) != len(rb) or any(
+                x.get(f) != y.get(f) for x, y in zip(ra, rb) for f in fields)
+            return ('verdict' if verdicts else 'digest', 'undetermined', f'R1 on the {kind} twin: {failure[1]}',
+                    failure[0], 'R1')
+    if p.get('committed') or p.get('then_real'):
+        expected = apply(p).ctx.state.meta['expected']
+        faults = [(side, cs.committed_fault((records('block.validate', x) or [None])[-1], expected))
+                  for side, x in (('lean', ours), ('core', core))]
+        faults = [(s, f) for s, f in faults if f]
+        if faults:
+            side = faults[0][0] if len(faults) == 1 else 'both'
+            kind = 'verdict' if any(f == 'verdict' for _, f in faults) else 'digest'
+            return kind, side, 'R3: the real block differs from its line of expected.jsonl', 'R3', 'R3'
+    return None
+
+
+def judge(case: dict, result, ours: list, theirs: list, own: list, a: list, b: list):
+    """The outcome of a case with its twins: a failure of R1, R3 or R4 on the twins replaces a pass or an
+    exclusion (a disagreement comes before an exclusion, section 6.3). It also gives the failing side of
+    a digest difference that the request alone cannot attribute, when R3 or R4 separates the sides."""
+    if result is not None and result[0] not in EXCLUSIONS and not (result[0] == 'digest' and result[1] == 'undetermined'):
+        return result
+    fault = twin_fault(case, ours[-1], theirs[-1], own, a, b)
+    if fault is None:
+        return result
+    if result is not None and result[0] == 'digest' and fault[1] == 'undetermined':
+        return result
+    return fault
 
 
 # ---------------------------------------------------------------------------
@@ -1824,13 +1997,16 @@ def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
             return
         cases.append({'plan': p, 'requests': requests, 'signed': collect.hit})
 
-    for p in directed_plans():
+    derived_directed, derived_free = derived_cases(args, stats, deadline)
+    for p in directed_plans() + derived_directed:
         if len(cases) >= args.cases:
             break
         take(p)
     free = free_plans(args.seed, 10 * args.cases)
-    while len(cases) < args.cases:
+    while len(cases) < args.cases - len(derived_free):
         take(next(free))
+    for p in derived_free:
+        take(p)
     if collect.requests:
         signer = getattr(args, 'signer', None)
         if not signer:
@@ -1849,6 +2025,32 @@ def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
     return cases, stats
 
 
+def derived_cases(args, stats: dict, deadline: float | None) -> tuple[list[dict], list[dict]]:
+    """Stage 2: derive the states of `args.ranges` in the harness, within the deadline, and return the
+    directed and the free plans of their seeds."""
+    names = getattr(args, 'ranges', None) or []
+    if not names:
+        return [], []
+    import campaign_states as cs
+    import derive_states
+    directory = pathlib.Path(getattr(args, 'derived', None) or cs.DERIVED_DIR)
+    cs.DERIVED_DIR = directory
+    cs._states.clear()
+    for name in names:
+        try:
+            derive_states.derive(name, pathlib.Path(args.corpus), args.harness, directory, deadline, args.timeout * 10,
+                                 log=lambda line: print(line, file=sys.stderr))
+        except derive_states.DeriveError as error:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise DeadlineExpired(f'the deadline passed in the derivation: {error}') from error
+            raise
+    seeds = cs.available(directory, names)
+    stats['derived_seeds'] = [f'{n}@{h}' for n, h in seeds]
+    stats['sigops_1969_bound'] = {f'{n}@{h}': cs.sigop_bound(cs.state(n, h)) for n, h in seeds}
+    return (cs.derived_plans(seeds, rejected, script_rejected, ACCEPTED),
+            cs.free_derived(args.seed, seeds) if args.cases > 0 else [])
+
+
 # Section 9.3 gives the search and its self-test one budget. CI sets this variable to one deadline, in
 # seconds since the epoch, for both commands. Every run and every child process stops at it.
 DEADLINE_ENV = 'DOGELIB_REJECTION_DEADLINE'
@@ -1861,8 +2063,9 @@ def shared_remaining() -> float | None:
 
 
 def stop_children_on_signal():
-    """On SIGTERM or SIGHUP, as from the backstop `timeout` of CI, kill the active child's process group
-    and exit. A child runs in its own session, so the signal to this process group does not reach it."""
+    """On SIGTERM or SIGHUP, as from the backstop `timeout` of CI, kill the process group of every active
+    child and exit. A child runs in its own session, so the signal to this process group does not reach
+    it. The twins of R4 run in threads, and `campaign.kill_active` also stops every later start."""
     import campaign
     import signal
     for sig in (signal.SIGTERM, signal.SIGHUP):
@@ -1897,7 +2100,7 @@ def run(args, cases=None) -> dict:
     saved, samples = [], {k: 0 for k in EXCLUSIONS}
     completed = 0
 
-    def save(batch, result, runs, harness_requests, history, directory='failures'):
+    def save(batch, result, runs, harness_requests, history, directory='failures', twins=None):
         kind, side, message, code, prop = result
         requests = [r for case in batch for r in case['requests']]
         text = campaign.canonical(requests[0]) if len(requests) == 1 else campaign.canonical(requests)
@@ -1913,7 +2116,7 @@ def run(args, cases=None) -> dict:
                       expected=[case['plan'].get('expected') for case in batch],
                       revisions=revisions, build=build_info, replay=replay, reduced_from=None,
                       detail=dict(message=message, code=code), timeout=args.timeout, batch_failures=history,
-                      program_arguments={})
+                      program_arguments={}, twins=twins or [])
         path.write_text(json.dumps(record, indent=2) + '\n')
         if directory == 'failures':
             saved.append(str(path))
@@ -1924,6 +2127,49 @@ def run(args, cases=None) -> dict:
         if remaining <= 0:
             return None
         return campaign.execute(program, requests, min(args.timeout, remaining))
+
+    def run_twins(batch):
+        """Run the twins of R3 and R4 of a batch. A twin with `coins_file` is a child of its own, at most
+        `args.jobs` at once. Return None when the deadline passed, or (twins, lean, core, errors)."""
+        from concurrent.futures import ThreadPoolExecutor
+        twins = {case['case_index']: (twins_of(case, output / 'states') if getattr(args, 'twins', True) else [])
+                 for case in batch}
+        flat = [(i, kind, r) for i, ts in twins.items() for kind, r in ts]
+        if not flat:
+            return twins, {}, {}, {}
+        lean_out, core_out, errors = {}, {}, {}
+        light = [x for x in flat if 'coins_file' not in x[2]]
+        heavy = [x for x in flat if 'coins_file' in x[2]]
+        if light:
+            res = execute_side(args.oracle, [r for _, _, r in light])
+            if res is None:
+                return None
+            for i, _, r in light:
+                if 'error' in res:
+                    errors[i] = ('lean', res['error'])
+            if 'error' not in res:
+                lean_out.update((r['id'], x) for (_, _, r), x in zip(light, res['responses']))
+        with ThreadPoolExecutor(max_workers=getattr(args, 'jobs', 4)) as pool:
+            futures = [(pool.submit(execute_side, args.oracle, [r]), (i, r)) for i, _, r in heavy]
+            results = [(future.result(), item) for future, item in futures]
+        for res, (i, r) in results:
+            if res is None:
+                return None
+            if 'error' in res:
+                errors[i] = ('lean', res['error'])
+            else:
+                lean_out[r['id']] = res['responses'][0]
+        sent = [(i, r) for i, _, r in flat if i not in errors]
+        if sent:
+            res = execute_side(args.harness, [harness_request(r, lean_out[r['id']]) for _, r in sent])
+            if res is None:
+                return None
+            if 'error' in res:
+                for i, _ in sent:
+                    errors[i] = ('core', res['error'])
+            else:
+                core_out.update((r['id'], x) for (_, r), x in zip(sent, res['responses']))
+        return twins, lean_out, core_out, errors
 
     def visit(batch, history) -> bool:
         nonlocal completed
@@ -1962,13 +2208,29 @@ def run(args, cases=None) -> dict:
             save(batch, (kind, side, '; '.join(e['message'] for _, e in errors), errors[0][1]['code'], 'R1'),
                  runs, harness_requests, history)
             return True
+        twinned = run_twins(batch)
+        if twinned is None:
+            return False
+        twins, lean_twins, core_twins, twin_errors = twinned
         offset = 0
         for case in batch:
             size = len(case['requests'])
             ours = lean['responses'][offset:offset + size]
             theirs = core['responses'][offset:offset + size]
+            own = twins.get(case['case_index'], [])
+            twin_runs = None
             try:
                 result = classify(case, ours, theirs)
+                if case['case_index'] in twin_errors:
+                    side, error = twin_errors[case['case_index']]
+                    result = ('timeout' if error['code'] == 'TIMEOUT' else 'crash', side,
+                              f"a twin request: {error['message']}", error['code'], 'R4')
+                elif own:
+                    a = [lean_twins[r['id']] for _, r in own]
+                    b = [core_twins[r['id']] for _, r in own]
+                    twin_runs = {'lean': a, 'core': b}
+                    result = judge(case, result, ours, theirs, own, a, b)
+                    record_twins(report, case, ours[-1], theirs[-1], own, a, b)
             except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
                 result = ('crash', 'undetermined', f'malformed response: {error}', 'MALFORMED', 'R1')
             kind = result[0] if result else None
@@ -1987,7 +2249,8 @@ def run(args, cases=None) -> dict:
                             save([case], result, evidence, local, history, directory=f'samples/{kind}'))
                         samples[kind] += 1
                 else:
-                    save([case], result, evidence, local, history)
+                    save([case], result, evidence, local, history,
+                         twins=[dict(kind=k, request=r) for k, r in own] if twin_runs is not None else None)
             offset += size
         return True
 
@@ -2017,7 +2280,52 @@ def new_report() -> dict:
             'classes': {}, 'paths': {op: dict.fromkeys(paths, 0) for op, paths in INVENTORY.items()},
             'outcomes': {'samples': {k: [] for k in EXCLUSIONS}},
             'other_sites': {}, 'paths_outside_inventory': {}, 'unreachable_paths': {},
-            'rejections_without_path': 0}
+            'rejections_without_path': 0,
+            'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0}, 'r5': {'cases': 0, 'held': 0},
+            'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': []}
+
+
+# The sites that exit condition 2 of stage 2 asks for with a real block and both flags true.
+STAGE2_FUNCTIONS = ('ConnectBlock', 'CheckTxInputs', 'CheckInputs')
+SIGOPS_1969 = 'bad-blk-sigops@1969'
+
+
+def record_twins(report: dict, case: dict, ours: dict, core: dict, twins: list, lean: list, theirs: list):
+    """Count R3 and R4, the controls of the derived seeds, the moved heights, the real sites of exit
+    condition 2, and the case of exit condition 4, on a case whose twins ran."""
+    import campaign_states as cs
+    p = case['plan']
+    held = twin_fault(case, ours, core, twins, lean, theirs) is None
+    report['r4']['cases'] += 1
+    report['r4']['held'] += held
+    if p.get('committed') or p.get('then_real'):
+        report['r3']['cases'] += 1
+        report['r3']['held'] += held
+    seed = p.get('seed') or {}
+    if seed.get('kind') != 'derived':
+        return
+    key = f"{seed['range']}@{seed['height']}"
+    ok = held and classify(case, [ours], [core]) is None
+    if p.get('committed') and not p['mutations']:
+        report['derived'][key] = ok
+    if isinstance(p['class'], list) and 'R5' in p['class']:
+        report['r5']['cases'] += 1
+        report['r5']['held'] += ok
+    expected = p.get('expected') or {}
+    if p.get('moved'):
+        report['moved'][f"{expected.get('site')} from {key}"] = ok
+    if (p['mode'] == 'directed' and expected.get('site') in SITES and SITES[expected['site']][0] in STAGE2_FUNCTIONS
+            and case['requests'][-1]['check_pow'] and case['requests'][-1]['check_merkle_root'] and ok):
+        report['real_sites'][expected['site']] = report['real_sites'].get(expected['site'], 0) + 1
+    if p.get('unnamed'):
+        def differ(x, y):
+            rx, ry = records('block.validate', x), records('block.validate', y)
+            return bool(rx and ry and rx[-1].get('set_digest_hex') not in (None, ry[-1].get('set_digest_hex'))
+                        and rx[-1].get('set_value') != ry[-1].get('set_value'))
+        r4 = [i for i, (kind, _) in enumerate(twins) if kind == 'r4'][0]
+        report['condition_4'].append({'case': key, 'height': seed['height'], 'agree_in_projection': held,
+                                      'lean_differs_in_set_fields': differ(ours, lean[r4]),
+                                      'core_differs_in_set_fields': differ(core, theirs[r4])})
 
 
 def record_case(report: dict, case: dict, ours, theirs, kind):
@@ -2066,6 +2374,8 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['unreached_paths'] = [f'{op} {p}' for op, paths in report['paths'].items() for p, n in paths.items() if not n]
     report['unreachable_conditions'] = UNREACHABLE_CONDITIONS
     report['signed_cases'] = stats.get('signed', 0)
+    report['sigops_1969_bound'] = stats.get('sigops_1969_bound', {})
+    report['derived_seeds'] = stats.get('derived_seeds', [])
     exclusions = sum(counts[k] for k in EXCLUSIONS)
     report['exit'] = {
         'condition_1_sites': [k for k in REQUIRED_SITES if not report['sites'][k]['directed_agreed']],
@@ -2077,12 +2387,29 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
         'paths_outside_inventory': sorted(report['paths_outside_inventory']),
         'unreachable_paths': sorted(report['unreachable_paths']),
         'rejections_without_path': report['rejections_without_path'],
+        'r4_held': report['r4']['cases'] == report['r4']['held'],
+        'r3_held': report['r3']['cases'] == report['r3']['held'],
+        'r5_held': report['r5']['cases'] == report['r5']['held'],
     }
+    if report['derived_seeds']:
+        # Stage 2: exit condition 1 for each derived seed of the run, condition 2 (a real-block case of each
+        # site, or the bound of signature operations that a state mutation can reach), and condition 4.
+        real = [k for k, s in SITES.items() if s[0] in STAGE2_FUNCTIONS]
+        bound = max(report['sigops_1969_bound'].values(), default=0)
+        report['exit']['stage2_condition_1'] = [k for k in report['derived_seeds'] if report['derived'].get(k) is not True]
+        report['exit']['stage2_condition_2'] = [k for k in real if not report['real_sites'].get(k)
+                                                and not (k == SIGOPS_1969 and bound <= 20000)]
+        report['exit']['stage2_condition_3'] = sorted(k for k, ok in report['moved'].items() if not ok)
+        report['exit']['stage2_condition_4'] = any(c['agree_in_projection'] and c['lean_differs_in_set_fields']
+                                                   and c['core_differs_in_set_fields'] for c in report['condition_4'])
     e = report['exit']
     report['exit']['pass'] = (not e['condition_1_sites'] and not e['condition_2_conditions']
                               and not e['condition_4_out_of_scope'] and e['condition_5_exclusions']['below_limit']
                               and not e['condition_6_candidates'] and not e['paths_outside_inventory']
-                              and not e['unreachable_paths'] and not e['rejections_without_path'])
+                              and not e['unreachable_paths'] and not e['rejections_without_path']
+                              and e['r4_held'] and e['r3_held'] and e['r5_held']
+                              and not e.get('stage2_condition_1') and not e.get('stage2_condition_2')
+                              and not e.get('stage2_condition_3') and e.get('stage2_condition_4', True))
 
 
 # ---------------------------------------------------------------------------
@@ -2109,9 +2436,12 @@ def replay(record: dict, oracle: str, harness: str, deadline: float | None = Non
         return min(record['timeout'], remaining)
 
     requests = record['requests']
-    lean = campaign.execute(oracle, requests, limit())
-    harness_requests = (requests if 'error' in lean else
-                        [harness_request(r, x) for r, x in zip(requests, lean['responses'])])
+    own = [(t['kind'], t['request']) for t in record.get('twins') or []]
+    lean = campaign.execute(oracle, requests + [r for _, r in own], limit())
+    if 'error' not in lean:
+        harness_requests = [harness_request(r, x) for r, x in zip(requests + [r for _, r in own], lean['responses'])]
+    else:
+        harness_requests = requests + [r for _, r in own]
     core = campaign.execute(harness, harness_requests, limit())
     results = []
     errors = [(side, run['error']) for side, run in (('lean', lean), ('core', core)) if 'error' in run]
@@ -2123,7 +2453,11 @@ def replay(record: dict, oracle: str, harness: str, deadline: float | None = Non
         for p in record['plan']['inputs']:
             size = 1
             case = {'plan': p, 'requests': requests[offset:offset + size]}
-            result = classify(case, lean['responses'][offset:offset + size], core['responses'][offset:offset + size])
+            ours, theirs = lean['responses'][offset:offset + size], core['responses'][offset:offset + size]
+            result = classify(case, ours, theirs)
+            if own:
+                n = len(requests)
+                result = judge(case, result, ours, theirs, own, lean['responses'][n:], core['responses'][n:])
             if result:
                 results.append(result[:2])
             offset += size

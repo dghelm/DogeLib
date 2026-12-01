@@ -1,6 +1,6 @@
 # Rejection paths and negative conformance vectors
 
-**Status:** Adopted on 2026-11-25, with the decisions of section 13.
+**Status:** Adopted on 2026-11-25, with the decisions of section 13. Decision 16 amended on 2026-11-30.
 This record is frozen. Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-11-25
@@ -272,7 +272,7 @@ The generator has three ways to pass `CheckBlockHeader`:
 
 - **Unmined.** The request has `check_pow` false, as the made blocks of the full comparison have. Core then skips the test of line 2933. An unmined block reaches every later site at every height.
 - **Unchanged header.** The mutation leaves the 80 bytes and the payload as they are, and the request has `check_pow` true. A block mutation of this kind reaches three sites. `bad-txnmrklroot` follows a changed transaction without a new root. `bad-txns-duplicate` and `unexpected-witness` follow changes that keep the root. Every state mutation is of this kind.
-- **Mined.** The generator searches a nonce for a made block. On mainnet the heights 1 to 239 keep the `nBits` of the genesis block, `0x1e0ffff0` (`src/chainparams.cpp`, lines 89, 90 and 155, and `src/pow.cpp`, lines 54 and 72). That target accepts about one scrypt digest in 2^20. The regtest fixtures of design record 0008 are mined in this way at the regtest limit. Stage 0 measures the time of one mainnet block.
+- **Mined.** The generator searches a nonce for a made block. On mainnet the heights 1 to 239 keep the `nBits` of the genesis block, `0x1e0ffff0` (`src/chainparams.cpp`, lines 89, 90 and 155, and `src/pow.cpp`, lines 54 and 72). That target accepts about one scrypt digest in 2^20. The regtest fixtures of design record 0008 are mined in this way at the regtest limit. Stage 0 measured about 132 seconds for one mainnet block on one core. So no run of the search mines a block. The mined cases are mined once, outside CI, at low priority, and committed with their provenance (decision 16).
 
 **Depth.**
 The order of Core's checks gives each site a depth.
@@ -632,6 +632,8 @@ The report of the checker says which mode ran, so a pass in the second mode is n
 So an expected value comes from Core's code, and for a directed case also from Core's text.
 It never comes from the program under test.
 The corpus holds at least one case for each of the reject sites that `block.validate` reaches.
+A mined case is mined once, outside CI, at low priority, and committed with its provenance (decision 16).
+The mined cases enter the corpus at stage 5.
 It also holds at least one accepted control in each group: the real seed block alone.
 
 EthLib, the model project, has negative vectors at its pin `bb6dfe5`.
@@ -758,6 +760,8 @@ The coverage build is a measurement tool, and no verdict comes from it.
 | A search with a fresh seed | A contributor's machine | Fresh | 8 hours on at most 8 cores, at low priority | `core-oracle-trap` |
 | The coverage measurement | A contributor's machine | The CI seed and one fresh seed | 1 hour | The coverage build |
 | The replay on a node | A contributor's machine | The planted fault of stage 4 | Minutes | A node build |
+
+CI never mines a block. It checks the mined cases that are committed (decision 16).
 
 The budgets are limits, and no time of this search is measured.
 One recorded figure gives a first estimate: the oracle takes about 4.1 ms for each input of a block, and Core about 89 µs (design record 0011, section 2).
@@ -890,8 +894,12 @@ The fresh-seed run, the coverage measurement and the node replay are recorded ga
 
 **Date:** 2026-11-25. **Decision maker:** Maintainer.
 The maintainer accepted every proposal, as its status states.
-Decision 16 has one note.
-Stage 0 measures the cost of a mined block, and the lane brings the measurement to the maintainer before it adds any mined case.
+
+Decision 16 is amended.
+The maintainer chose mined cases after the measurement of stage 0 (about 132 seconds a block on one core).
+They are mined once, outside CI, at low priority, and committed with their provenance.
+CI never mines; it checks the committed cases.
+The mined cases enter the corpus at stage 5.
 
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
@@ -910,7 +918,7 @@ Stage 0 measures the cost of a mined block, and the lane brings the measurement 
 | 13 | Coverage | The target of section 9.2, and a build option `--coverage` for a measurement outside CI. | The response counts alone, with no measurement of executed lines. | Accepted |
 | 14 | CI | The directed cases, a free search at one reviewed seed and the self-test in the job `compare`, within 10 minutes. The groups in the job `conformance` (section 9.3). | All of it outside CI. Or a job of its own. | Accepted |
 | 15 | Campaign reuse | The search is a campaign of `scripts/campaign.py`. `dogelib-campaign-failure/1` gains the field `plan_kind`, and the regression fixtures go in `tests/block/campaign/` (section 7). | A separate driver and a separate format of saved failures. | Accepted |
-| 16 | Mined blocks | Stage 0 measures the cost. If one block takes under one minute, the corpus holds a mined case for each class that a chain below height 240 can hold. | No mined block. | Accepted, with the note above |
+| 16 | Mined blocks | Stage 0 measures the cost. If one block takes under one minute, the corpus holds a mined case for each class that a chain below height 240 can hold. | No mined block. | Accepted, amended |
 
 ## 14. Remaining risks
 

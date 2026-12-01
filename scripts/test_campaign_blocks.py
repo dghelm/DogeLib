@@ -1,0 +1,582 @@
+"""Self-test of the rejection search of design record 0013, stage 1 (section 10).
+
+Usage: python3 -I scripts/test_campaign_blocks.py <dogelib-oracle> <core-oracle-trap>
+
+The test checks, without a network:
+
+- The inventory of constructor paths of section 9.2 against the inductive types of the Lean
+  source, constructor by constructor (exit condition 5).
+- The constructor path of sample diagnostics, and the site of each reason.
+- The generator keeps each seed's AuxPoW payload unchanged, and drops and counts a block that does not.
+- Each exclusion of section 6.3 on a request that passes its domain check, and a candidate on a
+  request that fails it. The exclusion `unsupported` needs the documented oracle error and a
+  well-formed result of Core. The exclusion `out-of-domain` needs a walk of ConnectBlock that reaches
+  a sum outside the int64_t range, and a case whose path the walk cannot establish stays a candidate.
+- The self-test stops at the shared deadline of section 9.3 in DOGELIB_REJECTION_DEADLINE, or after
+  600 seconds without it, and each child process stops at that deadline.
+- The planted mutants K8 and K9 of section 10: each is detected on the cases of the CI seed, its
+  saved failure replays with the planted program and not with the real one, and no K9 case is an
+  exclusion (exit condition 4).
+"""
+
+import argparse
+import copy
+import json
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / 'scripts'))
+import campaign_blocks as cb  # noqa: E402
+
+CI_SEED = 20261130
+LEAN_TYPES = {
+    'CheckTransactionError': 'DogeLib/Transaction/Check.lean',
+    'CheckBlockError': 'DogeLib/Block/Check.lean',
+    'ContextualHeaderError': 'DogeLib/Block/ContextualCheck.lean',
+    'ContextualBodyError': 'DogeLib/Block/ContextualBody.lean',
+    'ValidateError': 'DogeLib/Block/Validate.lean',
+    'ConnectBlockError': 'DogeLib/Block/Connect.lean',
+    'CheckTxInputsError': 'DogeLib/Block/TxInputs.lean',
+}
+ROOTS = {'tx.check': 'CheckTransactionError', 'block.check': 'CheckBlockError',
+         'block.contextual_check': 'ContextualHeaderError', 'block.contextual_check_body': 'ContextualBodyError',
+         'block.validate': 'ValidateError'}
+# A constructor whose doc comment says it is not a rejection of Core (section 9.2, condition 3).
+NOT_CORE = re.compile(r'Adapter error|Not a Core result')
+
+
+def check(condition, detail='rejection self-test check failed'):
+    if not condition:
+        raise RuntimeError(detail)
+
+
+# ---------------------------------------------------------------------------
+# The inventory against the Lean source
+
+
+def constructors(name: str) -> list[tuple[str, list[str], str]]:
+    """The constructors of an inductive type: name, argument types and doc comment."""
+    text = (ROOT / LEAN_TYPES[name]).read_text()
+    start = text.index(f'inductive {name} where')
+    body = text[start:text.index('deriving', start)]
+    out = []
+    for match in re.finditer(r'(/--(?:(?!-/).)*-/)?\s*\|\s*(\w+)([^\n]*)', body, re.S):
+        doc, ctor, args = match.group(1) or '', match.group(2), match.group(3)
+        out.append((ctor, re.findall(r':\s*([A-Z]\w*)\)', args), doc))
+    return out
+
+
+def lean_paths(op: str) -> dict[str, str]:
+    """Each path from the error type of `op`, with its category: counted, unreachable or not-core."""
+    found = {}
+
+    def walk(type_name, prefix):
+        for ctor, args, doc in constructors(type_name):
+            path = prefix + [ctor]
+            text = '.'.join(path)
+            if text in cb.INVENTORY[op]:
+                found[text] = 'counted'
+                continue
+            if cb.unreachable(op, text):
+                found[text] = 'unreachable'
+                continue
+            if NOT_CORE.search(doc):
+                found[text] = 'not-core'
+                continue
+            if ctor == 'script':
+                for flag in ('true', 'false'):
+                    found[f'{text}.{flag}'] = 'counted' if f'{text}.{flag}' in cb.INVENTORY[op] else 'uncategorized'
+                continue
+            nested = [a for a in args if a in LEAN_TYPES]
+            if nested:
+                walk(nested[0], path)
+            else:
+                found[text] = 'uncategorized'
+
+    walk(ROOTS[op], [])
+    return found
+
+
+def inventory_check() -> list[str]:
+    lines = []
+    for op in cb.INVENTORY:
+        found = lean_paths(op)
+        counted = [p for p, c in found.items() if c == 'counted']
+        check(not [p for p, c in found.items() if c == 'uncategorized'],
+              f'{op}: a path of the Lean source is in no category: {[p for p, c in found.items() if c == "uncategorized"]}')
+        check(sorted(counted) == sorted(cb.INVENTORY[op]),
+              f'{op}: the inventory differs from the Lean source: {sorted(set(cb.INVENTORY[op]) ^ set(counted))}')
+        check(all(found.get(p) == 'unreachable' or any(q.startswith(p + '.') for q in found if found[q] == 'unreachable')
+                  for p in cb.UNREACHABLE.get(op, ())), f'{op}: an unreachable path is not in the Lean source')
+        lines.append(f'{op}: {len(counted)} counted, '
+                     f'{sum(c == "unreachable" for c in found.values())} unreachable, '
+                     f'{sum(c == "not-core" for c in found.values())} not a Core rejection')
+    return lines
+
+
+def path_checks():
+    samples = {
+        'ConnectBlock: DogeLib.Block.ValidateError.connect\n  (DogeLib.Block.ConnectBlockError.txInputs 1 '
+        '(DogeLib.Block.CheckTxInputsError.inBelowOut))': 'connect.txInputs.inBelowOut',
+        'CheckBlockHeader: DogeLib.Block.ValidateError.header (DogeLib.Block.CheckPowError.highHash)': 'header',
+        'ConnectBlock: DogeLib.Block.ValidateError.connect (DogeLib.Block.ConnectBlockError.script 1 0 false '
+        '(DogeLib.Script.ScriptError.sigDer))': 'connect.script.false',
+        'DogeLib.Block.CheckBlockError.transaction 1 (DogeLib.Transaction.CheckTransactionError.vinEmpty)':
+            'transaction.vinEmpty',
+        'DogeLib.Block.ContextualHeaderError.badVersion 2': 'badVersion',
+    }
+    for text, path in samples.items():
+        check(cb.path_of(text) == path, f'path of {text!r}: {cb.path_of(text)!r}')
+    check(cb.site_of('block.validate', 'bad-blk-sigops', 'connect.sigOps') == 'bad-blk-sigops@1969')
+    check(cb.site_of('block.validate', 'bad-blk-sigops', 'checkBlock.sigOps') == 'bad-blk-sigops@2994')
+    check(cb.site_of('block.validate', 'bad-version(0x00000002)', 'contextualHeader.badVersion') == 'bad-version@3115')
+    check(cb.site_of('block.validate', 'bad-txns-nonfinal', None) == 'bad-txns-nonfinal@1958')
+    check(cb.site_of('block.validate', 'bad-txns-fee-negative', None) == 'bad-txns-fee-negative@1454')
+
+
+def payload_checks():
+    """The generator keeps each seed's AuxPoW payload unchanged, and drops a block that does not."""
+    plan = cb.plan(cb.made(371337), [], cb.ACCEPTED, txs='spends')
+    data = bytes.fromhex(cb.build(plan)[0]['blocks_hex'][-1])
+    seed = cb.Context(cb.made(371337))
+    check(data[80:80 + len(seed.payload)] == seed.payload and len(seed.payload) > 0)
+    for version in (0x00620002, 1):
+        flipped = cb.plan(cb.made(371337), [('version', version)], cb.ACCEPTED)
+        try:
+            cb.build(flipped)
+            check(False, 'a block without its seed\'s AuxPoW bit was emitted')
+        except cb.PayloadChanged:
+            pass
+    stats = dict(cases=0)
+    args = argparse.Namespace(seed=CI_SEED, cases=300)
+    _, stats = cb.make_cases(args)
+    check(stats['payload_changed'] > 0, 'the free mode never met the payload rule, so the count is not tested')
+
+
+# ---------------------------------------------------------------------------
+# Planted programs
+
+
+def trigger_k8(request: dict) -> bool:
+    """K8: a block of exactly 1,000,001 base bytes, in any operation."""
+    blocks = request.get('blocks_hex') or ([request['block_hex']] if 'block_hex' in request else [])
+    return any(len(b) == 2 * 1000001 for b in blocks)
+
+
+def p2sh_spent(request: dict) -> bool:
+    """A made block of block.validate that spends a supplied P2SH coin."""
+    if request.get('op') != 'block.validate' or not request.get('blocks_hex'):
+        return False
+    scripts = {}
+    for entry in request['coins']:
+        for output in entry['outputs']:
+            scripts[bytes.fromhex(entry['txid_hex']) + cb.le(output['n'], 4)] = bytes.fromhex(output['script_hex'])
+    try:
+        txs = cb.block_txs(bytes.fromhex(request['blocks_hex'][-1]))
+    except Exception:   # a block that does not read spends nothing
+        return False
+    return any(len(s := scripts.get(point, b'')) == 23 and s[0] == 0xa9 and s[-1] == 0x87
+               for _, inputs, _ in txs[1:] for point in inputs)
+
+
+def wrap(mode: str, program: str, args: list[str]) -> int:
+    if args:
+        return subprocess.call([program, *args])
+    requests = [json.loads(line) for line in sys.stdin]
+    if mode == 'K8' and any(trigger_k8(r) for r in requests):
+        sys.stderr.write('planted K8 exit\n')
+        return 3
+    run = subprocess.run([program], input=''.join(json.dumps(r) + '\n' for r in requests),
+                         capture_output=True, text=True, check=True)
+    for request, line in zip(requests, run.stdout.splitlines()):
+        response = json.loads(line)
+        if mode in ('K9', 'K9-adapter') and p2sh_spent(request) and 'ok' in response:
+            error = (dict(kind='block_validate', reason='outside_model', index=len(request['blocks_hex']) - 1,
+                          detail='DogeLib.Block.ValidateError.connect (DogeLib.Block.ConnectBlockError.scriptUnsupported '
+                                 'DogeLib.Script.Unsupported.planted)')
+                     if mode == 'K9' else dict(kind='block_validate', reason='not_linked',
+                                               index=len(request['blocks_hex']) - 1))
+            response = dict(id=response['id'], error=error)
+        if mode == 'out-of-domain' and request.get('op') == 'block.validate' and 'ok' in response:
+            # The planted oracle ends the range at the last block, and keeps the records before it.
+            last = len(request['blocks_hex']) - 1
+            response['ok']['out_of_domain_at'] = last
+            response['ok']['blocks'] = response['ok']['blocks'][:last]
+        print(json.dumps(response), flush=True)
+    return 0
+
+
+def wrapper(path: pathlib.Path, mode: str, program: str) -> str:
+    command = [sys.executable, '-I', str(pathlib.Path(__file__).resolve()), '--wrap', mode, program]
+    path.write_text('#!/bin/sh\nexec ' + shlex.join(command) + ' "$@"\n')
+    path.chmod(0o755)
+    return str(path)
+
+
+# The self-test stops at the shared deadline of section 9.3, or after 600 seconds without one.
+_deadline = None
+
+
+def left() -> float:
+    """The seconds left of the budget. The self-test fails when none are left."""
+    global _deadline
+    if _deadline is None:
+        shared = cb.shared_remaining()
+        _deadline = time.monotonic() + (600 if shared is None else shared)
+    remaining = _deadline - time.monotonic()
+    check(remaining > 0, 'the budget of section 9.3 expired')
+    return remaining
+
+
+def options(output, oracle, harness, cases=None):
+    return argparse.Namespace(campaign='rejection', seed=CI_SEED, cases=cases or len(cb.directed_plans()),
+                              seconds=left(), timeout=120, batch_size=64, output=str(output),
+                              oracle=oracle, harness=harness)
+
+
+def replay(record_path, oracle, harness) -> dict:
+    """Replay a saved failure in this process, as `campaign.py replay` does for a block plan. Each child
+    process stops at the budget, and its whole process group is killed (`campaign.run_captured`)."""
+    record = json.loads(pathlib.Path(record_path).read_text())
+    check(record['plan_kind'] == 'block', record_path)
+    left()
+    try:
+        reproduced, result = cb.replay(record, oracle, harness, deadline=_deadline)
+    except cb.DeadlineExpired as error:
+        check(False, f'the budget of section 9.3 expired: {error}')
+    left()
+    return {'reproduced': reproduced, 'result': result}
+
+
+def made_case(request: dict, index: int) -> dict:
+    request = dict(request, id=f'rejection-{index}-0')
+    return {'plan': {'mode': 'free', 'op': 'block.validate', 'class': 'self-test', 'seed': None, 'mutations': [],
+                     'expected': None}, 'requests': [request], 'case_index': index}
+
+
+def exclusion_cases() -> dict[str, dict]:
+    """Requests for each exclusion that pass its domain check, the two constructions of the review of
+    PR 212 for the arithmetic domain, and a control."""
+    from oracle_block_check import txout
+    from oracle_block_validate import BIP34_HASH, Base, Coins, MAX_MONEY, coin_id, sha256d, spend
+    out = {}
+    # unsupported: Core skips BIP30 under the ancestor hash BIP34Hash (lines 1877 to 1879), and the oracle
+    # returns outside_model for a repeated transaction ID outside a coinbase.
+    b = Base(3464751)
+    coins = Coins()
+    point = coins.add(coin_id(1), 0, 1000)
+    tx = spend([point], [txout(900)])
+    coins.add(sha256d(tx), 3, 50)
+    out['unsupported'] = b.request([b.block([b.coinbase(), tx])], coins, ancestor=BIP34_HASH)
+    # refusal: a supplied amount above MAX_MONEY.
+    b = Base(145000)
+    coins = Coins()
+    coins.add(coin_id(1), 0, MAX_MONEY + 1)
+    out['refusal'] = b.request([b.block([b.coinbase()])], coins)
+    # out-of-domain: ten coins of MAX_MONEY in one transaction leave the int64_t range in GetValueIn.
+    coins = Coins()
+    points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
+    out['value-in'] = b.request([b.block([b.coinbase(), spend(points, [txout(0)])])], coins)
+    b = Base(600001)
+    # out-of-domain: ten fees that sum to INT64_MAX - 1, each at most MAX_MONEY. The fees stay in the
+    # range, and the reward nFees plus the subsidy of 10,000 coins leaves it (line 1996).
+    coins = Coins()
+    values = [MAX_MONEY] * 9 + [cb.INT64_MAX - 1 - 9 * MAX_MONEY]
+    points = [coins.add(coin_id(n), 0, v) for n, v in enumerate(values)]
+    out['reward'] = b.request([b.block([b.coinbase()] + [spend([p], [txout(0)]) for p in points])], coins)
+    # Not out-of-domain: the first spend takes the first of ten coins of MAX_MONEY, and the next names all
+    # ten. Core stops at HaveInputs (line 1944) before GetValueIn.
+    coins = Coins()
+    points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
+    out['spent-first'] = b.request([b.block([b.coinbase(), spend(points[:1], [txout(0)]), spend(points, [txout(0)])])],
+                                   coins)
+    # Not out-of-domain: the first candidate has ten spends of 1,000-koinu coins, each paying MAX_MONEY,
+    # and Core rejects it at bad-txns-in-belowout (line 1448). The next candidate names their ten
+    # outputs, which no accepted block created, so Core stops at HaveInputs (line 1944).
+    coins = Coins()
+    points = [coins.add(coin_id(n), 0, 1000) for n in range(10)]
+    payers = [spend([p], [txout(MAX_MONEY)]) for p in points]
+    outputs = [sha256d(tx) + cb.le(0, 4) for tx in payers]
+    out['rejected-prefix'] = b.request([b.block([b.coinbase()] + payers),
+                                        b.block([b.coinbase(tag=b'\x01'), spend(outputs, [txout(0)])])], coins)
+    # Not out-of-domain: the genesis block, then a block at height 1 that spends the genesis coinbase
+    # output and ten coins of MAX_MONEY. Core connects nothing of the genesis block (line 1821), so it
+    # stops at HaveInputs (line 1944) before GetValueIn. `genesis-control` spends only the ten coins.
+    out['genesis-output'], out['genesis-control'] = genesis_spends()
+    # A control that every program accepts.
+    b = Base(145000)
+    out['control'] = b.request([b.block([b.coinbase()])])
+    return out
+
+
+def genesis_spends() -> tuple[dict, dict]:
+    """The construction of the third review of PR 212, and its control without the genesis output."""
+    from oracle_block_check import NULL_PREVOUT, compact_size, genesis_block, root_of, transaction, txin, txout
+    from oracle_block_validate import Coins, MAX_MONEY, coin_id, request, sha256d, spend
+    genesis = genesis_block()
+    output = cb.read_tx(cb.split_block(genesis)[1][0], 0)[0]['txid'] + cb.le(0, 4)
+    made = []
+    for inputs in ([output], []):
+        coins = Coins()
+        points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
+        txs = [transaction([txin(NULL_PREVOUT, b'\x51\x51' + cb.le(1, 2))], [txout(0)]), spend(inputs + points, [txout(0)])]
+        block = (cb.le(1, 4) + sha256d(genesis[:80]) + root_of(txs) + cb.le(cb.GENESIS_TIME + 60, 4)
+                 + cb.le(cb.GENESIS_BITS, 4) + cb.le(0, 4) + compact_size(len(txs)) + b''.join(txs))
+        made.append(request([genesis, block], [], coins))
+    return made[0], made[1]
+
+
+def sized_value_in(height: int, size: int) -> dict:
+    """The block of `value-in` at `height`, with a coinbase output padded so that the serialization of
+    line 2972, with the AuxPoW payload and the count of the transactions, has `size` bytes."""
+    from oracle_block_check import one_push, txout
+    from oracle_block_validate import Base, Coins, MAX_MONEY, coin_id, spend
+    b = Base(height)
+    coins = Coins()
+    points = [coins.add(coin_id(n), 0, MAX_MONEY) for n in range(10)]
+    payer = spend(points, [txout(0)])
+    guess = size - len(b.block([b.coinbase(script=b'\x51'), payer])) - 8
+    for n in range(guess - 16, guess + 16):
+        block = b.block([b.coinbase(script=one_push(n)), payer])
+        if len(block) == size:
+            return b.request([block], coins)
+    raise AssertionError(f'no padding gives {size} bytes')
+
+
+def cases_of(requests: list[dict]) -> list[dict]:
+    return [made_case(r, i) for i, r in enumerate(requests)]
+
+
+def walk_checks():
+    """The walk of ConnectBlock on the constructions, without either program."""
+    from oracle_block_check import txout
+    from oracle_block_validate import P2PK, Base, Coins, coin_id, spend
+    requests = exclusion_cases()
+    expected = {'value-in': True, 'reward': True, 'spent-first': False, 'control': False}
+    for name, value in expected.items():
+        got = cb.reaches_overflow(requests[name], 0)
+        check(got is value, f'reaches_overflow({name}) is {got}, not {value}')
+    # The walk does not evaluate a script other than OP_1, so a spend of a P2PK coin before a reward
+    # overflow leaves the path unknown, and the case stays a candidate.
+    b = Base(600001)
+    coins = Coins()
+    signed = coins.add(coin_id(50), 0, 1000, P2PK)
+    req = copy.deepcopy(requests['reward'])
+    _, txs = cb.split_block(bytes.fromhex(req['blocks_hex'][0]))
+    req['coins'] += coins.json()
+    req['blocks_hex'] = [b.block(txs[:1] + [spend([signed], [txout(0)])] + txs[1:]).hex()]
+    check(cb.reaches_overflow(req, 0) is None, 'an unknown script gave a known path')
+    # The size of line 2972 counts the AuxPoW payload and the count of the transactions. Height
+    # 600,001 has no AuxPoW payload, and 371,337 has one.
+    for height in (600001, 371337):
+        at = sized_value_in(height, 1000000)
+        over = sized_value_in(height, 1000001)
+        header, _ = cb.split_block(bytes.fromhex(at['blocks_hex'][0]))
+        check((len(header) > 80) == (height == 371337), f'the AuxPoW payload at {height}')
+        check(cb.reaches_overflow(at, 0) is True, f'a block of 1,000,000 bytes at {height} gave no overflow')
+        check(cb.reaches_overflow(over, 0) is None, f'a block of 1,000,001 bytes at {height} gave a known path')
+    # A rejected block before the candidate changes nothing, so the walk does not apply it.
+    check(cb.reaches_overflow(requests['rejected-prefix'], 1) is None, 'a prefix without acceptance gave a known path')
+    check(cb.reaches_overflow(requests['rejected-prefix'], 1, prefix_accepted=True) is True,
+          'the rejected-prefix construction does not test the prefix rule')
+    # The genesis block adds no coin (line 1821): its output stays absent, and a spend of it stops at
+    # HaveInputs. Without that input the same ten coins reach the sum, and the genesis block itself is
+    # accepted without one.
+    check(cb.reaches_overflow(requests['genesis-output'], 1, prefix_accepted=True) is False,
+          'the walk added the genesis coinbase output')
+    check(cb.reaches_overflow(requests['genesis-control'], 1, prefix_accepted=True) is True,
+          'the genesis construction does not test the genesis rule')
+    check(cb.reaches_overflow(requests['genesis-output'], 0) is False, 'the genesis block gave a sum')
+    # A plan with a mutation of the header leaves the path unknown.
+    check(cb.reaches_overflow(requests['reward'], 0, {'mutations': [{'op': 'time', 'value': None}]}) is None,
+          'a header mutation gave a known path')
+
+
+def unsupported_checks(oracle: str, harness: str):
+    """The exclusion `unsupported` needs the documented error and a well-formed result of Core (section 6.3)."""
+    import campaign
+    case = cases_of([exclusion_cases()['unsupported']])[0]
+    req = case['requests'][0]
+    ours = campaign.execute(oracle, [req], min(120, left()))['responses'][0]
+    core = campaign.execute(harness, [req], min(120, left()))['responses'][0]
+    check(cb.classify(case, [ours], [core]) is not None and cb.classify(case, [ours], [core])[0] == 'unsupported',
+          'the documented case is not unsupported')
+    faults = {
+        'an empty result of Core': (ours, {'id': core['id'], 'ok': {}}),
+        'a result of Core without its records': (ours, {'id': core['id'], 'ok': dict(core['ok'], blocks=[])}),
+        'a result of Core with another field': (ours, dict(core, extra=1)),
+        'an oracle error of another kind': ({'id': ours['id'], 'error': dict(ours['error'], kind='read')}, core),
+        'an oracle error with another field': ({'id': ours['id'], 'error': dict(ours['error'], extra=1)}, core),
+        'an oracle error at another index': ({'id': ours['id'], 'error': dict(ours['error'], index=1)}, core),
+        'an oracle error with another detail': ({'id': ours['id'], 'error': dict(ours['error'], detail='csv_active')}, core),
+        'an oracle response with another id': (dict(ours, id='other'), core),
+    }
+    for name, (a, b) in faults.items():
+        result = cb.classify(case, [a], [b])
+        check(result is not None and result[0] == 'verdict', f'{name} gave {result}')
+
+
+# Helper programs for the deadline tests. They answer JSON lines, and do no validation.
+SLOW = """import json, os, sys, time
+open(sys.argv[1], 'w').write(str(os.getpid()))
+requests = [json.loads(line) for line in sys.stdin]
+time.sleep(float(sys.argv[2]))
+for r in requests:
+    print(json.dumps({'id': r['id'], 'ok': {}}), flush=True)
+"""
+
+
+def helper(tmp: pathlib.Path, name: str, seconds: float) -> tuple[str, pathlib.Path]:
+    """A program that writes its PID to a file, waits `seconds`, and answers each request."""
+    pid_file = tmp / f'{name}.pid'
+    script = tmp / f'{name}.py'
+    script.write_text(SLOW)
+    program = tmp / name
+    program.write_text('#!/bin/sh\nexec ' + shlex.join([sys.executable, '-I', str(script), str(pid_file), str(seconds)])
+                       + '\n')
+    program.chmod(0o755)
+    return str(program), pid_file
+
+
+def alive(pid_file: pathlib.Path) -> bool:
+    import os
+    try:
+        os.kill(int(pid_file.read_text()), 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def probe_record() -> dict:
+    request = {'id': 'probe-0', 'op': 'block.validate', 'blocks_hex': []}
+    return {'requests': [request], 'timeout': 120, 'class': 'verdict', 'failing_side': 'lean',
+            'plan': {'inputs': [{'mode': 'free', 'op': 'block.validate', 'expected': None}]}}
+
+
+def deadline_checks(tmp: pathlib.Path):
+    """Section 9.3: a replay child gets only the time left when it starts, no child starts after the
+    deadline, and the backstop's signal ends the active child's process group."""
+    # A slow first child: the oracle takes 0.3 seconds of a shared 0.6, and the harness would take 30.
+    oracle, oracle_pid = helper(tmp, 'slow-oracle', 0.3)
+    harness, harness_pid = helper(tmp, 'hung-harness', 30)
+    started = time.monotonic()
+    _, results = cb.replay(probe_record(), oracle, harness, deadline=started + 0.6)
+    elapsed = time.monotonic() - started
+    check(elapsed < 1.5, f'the replay took {elapsed:.2f} seconds of a budget of 0.6')
+    check(results == [('timeout', 'core')], f'the hung harness gave {results}')
+    check(not alive(harness_pid), 'the hung harness outlived the deadline')
+    oracle_pid.unlink()
+    try:
+        cb.replay(probe_record(), oracle, harness, deadline=time.monotonic())
+        check(False, 'a replay started after the deadline')
+    except cb.DeadlineExpired:
+        pass
+    check(not oracle_pid.exists(), 'a child started after the deadline')
+    # The backstop: `timeout` signals the replay, which must kill the hung harness before it exits.
+    fast, _ = helper(tmp, 'fast-oracle', 0)
+    harness_pid.unlink()
+    record = tmp / 'probe-record.json'
+    record.write_text(json.dumps(probe_record()))
+    status = subprocess.call(['timeout', '--kill-after=10s', '2s', sys.executable, '-I', str(pathlib.Path(__file__).resolve()),
+                              '--probe-replay', fast, harness, str(record)])
+    check(status == 124, f'the backstop gave status {status}')
+    check(harness_pid.exists() and not alive(harness_pid), 'the hung harness outlived the backstop')
+
+
+def probe_replay(oracle: str, harness: str, record: str) -> int:
+    """Replay a record without a deadline, as the backstop test needs."""
+    cb.stop_children_on_signal()
+    cb.replay(json.loads(pathlib.Path(record).read_text()), oracle, harness)
+    return 0
+
+
+def main():
+    if len(sys.argv) >= 4 and sys.argv[1] == '--wrap':
+        return wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
+    if len(sys.argv) == 5 and sys.argv[1] == '--probe-replay':
+        return probe_replay(*sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('oracle')
+    parser.add_argument('harness')
+    args = parser.parse_args()
+    oracle = str(pathlib.Path(args.oracle).resolve())
+    harness = str(pathlib.Path(args.harness).resolve())
+    cb.stop_children_on_signal()
+    for line in inventory_check():
+        print('ok inventory:', line)
+    path_checks()
+    print('ok paths: diagnostics give their constructor paths and sites')
+    payload_checks()
+    print('ok payload: each emitted block keeps its seed\'s AuxPoW payload, and a changed one is dropped and counted')
+    walk_checks()
+    print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin and the genesis output stop the walk, and an '
+          'unknown script or header leaves the path unknown')
+    unsupported_checks(oracle, harness)
+    print('ok unsupported: a malformed result of Core and an undocumented oracle error are verdict candidates')
+    base = ROOT / 'build/campaign'
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='rejection-selftest-', dir=base) as tmp:
+        tmp = pathlib.Path(tmp)
+        deadline_checks(tmp)
+        print('ok deadline: a replay child gets the time left, none starts after the deadline, and the '
+              'backstop kills the active child')
+        # The exclusions, each with a request that passes its domain check.
+        requests = exclusion_cases()
+        names = ('unsupported', 'refusal', 'value-in', 'reward', 'control')
+        summary = cb.run(options(tmp / 'exclusions', oracle, harness, len(names)),
+                         cases_of([copy.deepcopy(requests[n]) for n in names]))
+        counts = summary['counts']
+        check(counts['unsupported'] == 1 and counts['refusal'] == 1 and counts['out-of-domain'] == 2
+              and counts['pass_count'] == 1 and summary['failures'] == 0, summary['counts'])
+        check(all(len(v) >= 1 for v in summary['report']['outcomes']['samples'].values()), 'an exclusion has no sample')
+        print('ok exclusions: unsupported, refusal and out-of-domain pass their domain checks and keep a sample')
+        # An out_of_domain_at where Core reaches no sum outside the int64_t range fails its domain check:
+        # on the control, where Core stops at HaveInputs before the sum of ten coins, and after a
+        # rejected block whose outputs never exist, and on a spend of the genesis output, which Core never adds.
+        planted = wrapper(tmp / 'ood-lean', 'out-of-domain', oracle)
+        names = ('control', 'spent-first', 'rejected-prefix', 'genesis-output')
+        summary = cb.run(options(tmp / 'ood', planted, harness, len(names)),
+                         cases_of([copy.deepcopy(requests[n]) for n in names]))
+        check(summary['counts']['verdict'] == len(names) and summary['counts']['out-of-domain'] == 0, summary['counts'])
+        print('ok out-of-domain: a range end where Core reaches no sum outside int64_t is a verdict candidate')
+        # The mutants on the directed cases of the CI seed.
+        directed = len(cb.directed_plans())
+        for mode, side, expected in (('K8', 'core', 'crash'), ('K9', 'lean', 'verdict'), ('K9-adapter', 'lean', 'verdict')):
+            lean, core = oracle, harness
+            if side == 'core':
+                core = wrapper(tmp / f'{mode}-core', mode, harness)
+            else:
+                lean = wrapper(tmp / f'{mode}-lean', mode, oracle)
+            summary = cb.run(options(tmp / mode, lean, core))
+            counts = summary['counts']
+            check(summary['completed'] == directed and not summary['exhausted'], summary['completed'])
+            check(counts[expected] > 0, f'{mode} was not detected: {counts}')
+            check(not any(counts[k] for k in cb.EXCLUSIONS), f'{mode} gave an exclusion: {counts}')
+            check(sum(counts[k] for k in cb.CANDIDATES) == counts[expected], counts)
+            saved = [(p, json.loads(pathlib.Path(p).read_text())) for p in summary['saved']]
+            saved = [(p, r) for p, r in saved if r['class'] == expected]
+            records = [r for _, r in saved]
+            check(all(r['failing_side'] == side and r['plan_kind'] == 'block' for r in records), 'wrong failing side')
+            first = min(r['case_index'] for r in records)
+            for path, _ in saved:
+                again = replay(path, lean, core)
+                check(again['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
+            clean = replay(summary['saved'][0], oracle, harness)
+            check(clean['reproduced'] is False, f'{mode} reproduces without the planted fault')
+            if mode.startswith('K9'):
+                triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''))[0] for r in c['requests'])
+                check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
+            print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
+                  f'each replays with the planted program and not without it')
+    print('0 failures')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -48,10 +48,27 @@ def selected_cases(names, seed):
             for j, (name, i, request) in enumerate(cases)]
 
 
+# The children that run_captured is waiting for. Each runs in its own session, so a signal to the
+# caller's process group does not reach it; `kill_active` ends their process groups.
+ACTIVE = set()
+
+
+def kill_active(*_):
+    """Kill the process group of each active child. As a signal handler, then exit with status 143."""
+    for proc in list(ACTIVE):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    if _:
+        raise SystemExit(143)
+
+
 def run_captured(program, args, data, timeout, capture):
     """Capture bytes losslessly, including invalid UTF-8 and output before a timeout."""
     proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, start_new_session=True)
+    ACTIVE.add(proc)
     timed_out = False
     try:
         out, err = proc.communicate(data.encode(), timeout=timeout)
@@ -59,6 +76,8 @@ def run_captured(program, args, data, timeout, capture):
         timed_out = True
         os.killpg(proc.pid, signal.SIGKILL)
         out, err = proc.communicate()
+    finally:
+        ACTIVE.discard(proc)
     capture.update(stdout=out.decode('utf-8', errors='surrogateescape'),
                    stderr=err.decode('utf-8', errors='surrogateescape'), returncode=proc.returncode)
     try:
@@ -471,6 +490,13 @@ def replay(args):
     record = json.loads(pathlib.Path(args.failure).read_text())
     if record['format'] != FORMAT:
         raise ValueError('unsupported saved-failure format')
+    if record.get('plan_kind') == 'block':
+        # Design record 0013: the harness gets each request without a block outside the int64_t range.
+        from campaign_blocks import replay as replay_blocks
+        reproduced, _ = replay_blocks(record, args.oracle, args.harness)
+        print(json.dumps(dict(reproduced=reproduced, **{'class': record['class']},
+                              failing_side=record['failing_side'])))
+        return 0 if reproduced else 1
     if record['signer'] and record['failing_side'] == 'signer':
         if not getattr(args, 'signer', None):
             raise ValueError('signer failures require replay --signer PATH')
@@ -543,7 +569,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     run = commands.add_parser('run')
-    run.add_argument('--campaign', choices=('existing', 'generated', 'proposal'), default='existing')
+    run.add_argument('--campaign', choices=('existing', 'generated', 'proposal', 'rejection'), default='existing',
+                     help='rejection: the block mutations of design record 0013 against core-oracle-trap')
     run.add_argument('--variant', choices=('faulty', 'corrected'), default='faulty',
                      help='variant of ExampleFaultyLocktime for --campaign proposal')
     run.add_argument('--script', help='with --campaign proposal: run this one script instead of the enumeration')
@@ -599,6 +626,15 @@ def main():
         output = pathlib.Path(args.output).resolve()
         if not output.is_relative_to(ROOT / 'build/campaign'):
             parser.error('--output must be under this worktree\'s build/campaign/')
+        if args.campaign == 'rejection':
+            from campaign_blocks import run as run_blocks
+            summary = run_blocks(args)
+            report = summary['report']
+            # Public logs hold counts and the exit conditions, never candidate requests or responses.
+            print(json.dumps({**{k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures',
+                                                          'exhausted', 'elapsed_seconds')},
+                              'payload_changed': report['payload_changed'], 'exit': report['exit']}))
+            return 1 if summary['failures'] or summary['exhausted'] or not report['exit']['pass'] else 0
         summary = run_campaign(args)
         # Public logs contain counts, never candidate requests or responses.
         print(json.dumps({k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures', 'exhausted')}))

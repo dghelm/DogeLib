@@ -92,6 +92,7 @@ class Release(unittest.TestCase):
                                 ('impact-tools-self-test', 'proposal-oracle'),
                                 ('comparator-self-test', 'proposal-oracle'),
                                 ('campaign-proposal-search', 'build'),
+                                ('rejection-search', 'core-comparison'),
                                 ('kernel-replay', 'build')):
             moved = [s for s in run if s != consumer]
             moved.insert(moved.index(maker), consumer)
@@ -338,6 +339,11 @@ class Reports(unittest.TestCase):
             'campaign-existing-requests': 'python3 -I scripts/campaign.py run --seed 20261108 --cases 10000 --seconds 600 --output build/campaign/check .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-generated-requests': 'python3 -I scripts/campaign.py run --campaign generated --signer build/core-harness/core-signer --seed 20261108 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/generated .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-proposal-search': 'python3 -I scripts/campaign.py run --campaign proposal --variant corrected --seed 0 --cases 374480 --output build/campaign/proposal .lake/build/bin/dogelib-oracle .lake/build/bin/proposal-replay',
+            'rejection-search': 'python3 -I scripts/campaign.py run --campaign rejection --seed 20261130 --cases 3000 '
+                                '--seconds 600 --batch-size 64 --output build/campaign/rejection '
+                                '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
+            'rejection-search-self-test': 'python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle '
+                                          'build/core-harness/core-oracle-trap',
             'campaign-regtest-replay': 'python3 -I scripts/test_campaign_production.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle --node build/core-node',
             'subsidy-seeds': 'python3 -I scripts/compare_subsidy_seeds.py --jobs 8 --output build/subsidy-seeds .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'subsidy-seeds-self-test': 'python3 -I scripts/test_compare_subsidy_seeds.py .lake/build/bin/dogelib-oracle',

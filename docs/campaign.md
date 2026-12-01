@@ -410,7 +410,11 @@ A plan with made spends needs the signer.
 
 A candidate replaces the plan when the run saves a failure of that candidate alone with the same property, class and failing side.
 Its block records must also reach the same reject sites in each program, with the same constructor path of the oracle.
-Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines 1969 and 2994, and only the path separates them.
+Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines 1969 and 2994. For the oracle, only the path separates them.
+The oracle's path is no evidence of Core's site, so Core's own reason must name it.
+`bad-blk-sigops`, `bad-prevblk` and, in `block.validate`, `bad-txns-nonfinal` do not.
+The reducer refuses a failure whose Core rejection has such a reason, and `campaign.py reduce` reports the label `refused`.
+
 The search saves a failure of several plans only for a batch whose cases each passed alone.
 The reducer neither reduces such a failure nor accepts one for a candidate.
 

@@ -861,6 +861,21 @@ def reducer_checks(tmp: pathlib.Path, oracle: str, harness: str):
           and reduce.reached(check_block)[0][2] == 'bad-blk-sigops@2994', 'the sites of the two sigops counts')
     reducer = reduce.Reducer(connect, oracle, harness, SIGNER, tmp, 10)
     check(reducer.keeps(connect) and not reducer.keeps(check_block), 'a candidate at another site keeps the failure')
+    # The oracle accepts and Core alone rejects with `bad-blk-sigops`: Core's reason does not name its
+    # site, and the oracle's missing path is no evidence of it, so the reducer refuses the failure.
+    core_only = dict(connect, failing_side='lean', responses=dict(
+        lean=dict(responses=[{'ok': {'blocks': [dict(valid=True)]}}]),
+        core=dict(responses=[{'ok': {'blocks': [dict(valid=False, reject_reason='bad-blk-sigops', dos=100,
+                                                      reject_code=16)]}}])))
+    check(reduce.reached(core_only)[0][4] == reduce.AMBIGUOUS, f'Core-only sigops site: {reduce.reached(core_only)}')
+    try:
+        reduce.Reducer(core_only, oracle, harness, SIGNER, tmp, 10)
+        check(False, "the reducer took a failure whose Core site is ambiguous")
+    except reduce.Ambiguous:
+        pass
+    check(all(reduce.core_site('block.validate', reason) == reduce.AMBIGUOUS
+              for reason in ('bad-blk-sigops', 'bad-prevblk', 'bad-txns-nonfinal')), 'a reason of several sites')
+    check(reduce.core_site('block.validate', 'bad-txns-BIP30') == 'bad-txns-BIP30@1886', 'a reason of one site')
     # A record of two plans holds no single candidate's failure, and the reducer refuses it as a target.
     pair = record(None, inputs=[plan, plan])
     check(not reducer.keeps(pair), 'a record of two plans keeps the failure')
@@ -1075,7 +1090,7 @@ def main():
                   f'each replays with the planted program and not without it')
         reducer_checks(tmp, oracle, harness)
         print('ok reducer: a candidate at another site, a record of two plans and a batch-only crash do not keep '
-              'the failure, and each flag is a candidate of its own')
+              'the failure, a Core site that its reason does not name is refused, and each flag is a candidate of its own')
         stage2_checks(tmp, oracle, harness, pathlib.Path(args.corpus))
     print(f"ok reductions: {', '.join(REDUCTIONS)}")
     print('0 failures')

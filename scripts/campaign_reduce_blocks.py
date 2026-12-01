@@ -33,14 +33,33 @@ import time
 import campaign
 import campaign_blocks as cb
 
+class Ambiguous(ValueError):
+    """A failure whose Core rejection names no single site: the reducer refuses it."""
+
+
 STEPS = ('mutations', 'transactions', 'seed', 'coins', 'numbers', 'flags')
 INDEX_KEYS = ('tx', 'input')
+
+
+AMBIGUOUS = 'ambiguous'
+
+
+def core_site(op: str, reason: str | None) -> str:
+    """Core's reject site from Core's own reason, or AMBIGUOUS when the reason alone does not name one.
+
+    The oracle's path is no evidence of Core's site. So `bad-blk-sigops` (lines 1969 and 2994),
+    `bad-prevblk` (lines 3231, 3234 and 3253) and `bad-txns-nonfinal` of `block.validate` (lines 1958
+    and 3141) are ambiguous, as is any reason that names no site."""
+    sites = {cb.site_of(op, reason, path) for path in (None, 'connect.sigOps', 'contextualBody.nonFinal')}
+    site = sites.pop()
+    return site if not sites and site is not None and not site.endswith('@?') else AMBIGUOUS
 
 
 def reached(record: dict) -> tuple:
     """The reject sites that each program reached in the responses of a saved failure, with the constructor
     path of the oracle. Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines
-    1969 and 2994, and only the path separates them (section 3.2)."""
+    1969 and 2994. The path separates them for the oracle, and Core's own reason must name Core's site
+    (section 3.2)."""
     op = record['plan']['inputs'][0]['op']
     runs = record.get('responses') or {}
     lean = (runs.get('lean') or {}).get('responses') or []
@@ -54,9 +73,9 @@ def reached(record: dict) -> tuple:
             b = theirs[k] if k < len(theirs) else {}
             path = cb.path_of(a.get('diagnostic')) if a.get('valid') is False else None
             lean_site = cb.site_of(op, a.get('reject_reason'), path) if a.get('valid') is False else None
-            core_site = cb.site_of(op, b.get('reject_reason'), path) if b.get('valid') is False else None
-            if lean_site or core_site:
-                sites.append((j, k, lean_site, path, core_site))
+            core = core_site(op, b.get('reject_reason')) if b.get('valid') is False else None
+            if lean_site or core:
+                sites.append((j, k, lean_site, path, core))
     return tuple(sites)
 
 
@@ -180,6 +199,9 @@ class Reducer:
         self.target = condition(record)
         if self.target is None:
             raise ValueError('the block reducer needs a saved failure of one case')
+        if any(entry[4] == AMBIGUOUS for entry in self.target[3]):
+            # A candidate could move Core's rejection to another site with the same reason, unseen.
+            raise Ambiguous("Core's reject reason does not name its site, so the reducer refuses this failure")
         self.candidates = 0
         self.runs = 0
         self.revisions = None
@@ -336,7 +358,11 @@ def reduce_failure(path, oracle: str, harness: str, signer: str | None = None, l
 
 def reduce_command(args) -> int:
     """The `campaign.py reduce` command for a block plan: print the label and counts, never requests."""
-    target, result = reduce_failure(args.failure, args.oracle, args.harness, args.signer, args.max_candidates)
+    try:
+        target, result = reduce_failure(args.failure, args.oracle, args.harness, args.signer, args.max_candidates)
+    except Ambiguous as error:
+        print(json.dumps(dict(failure=str(args.failure), label='refused', reason=str(error))))
+        return 1
     print(json.dumps(dict(output=str(target), reduced_from=result['reduced_from'], label=result['reduction']['label'],
                           candidates=result['reduction']['candidates'], changes=len(result['reduction']['steps']),
                           property=result['property'], failing_side=result['failing_side'],

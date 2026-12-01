@@ -347,6 +347,10 @@ class Reports(unittest.TestCase):
             'rejection-search-self-test': 'python3 -I scripts/conformance.py fetch short && '
                                           'python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle '
                                           'build/core-harness/core-oracle-trap build/core-harness/core-signer',
+            'rejection-reducer-on-every-mutant': 'python3 -I scripts/conformance.py fetch short && '
+                                                 'python3 -I scripts/test_campaign_blocks.py --reductions all '
+                                                 '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap '
+                                                 'build/core-harness/core-signer',
             'rejection-search-on-the-nine-ranges': 'python3 -I scripts/conformance.py fetch && '
                                                    'python3 -I scripts/campaign.py run --campaign rejection --signer '
                                                    'build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 2640 --timeout 300 '

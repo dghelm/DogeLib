@@ -379,6 +379,13 @@ def left() -> float:
 
 
 SIGNER = None     # core-signer, set by main
+# The mutants whose first saved failure the reducer reduces (stage 2, exit condition 5). CI reduces three:
+# a Core verdict on made blocks (K1), a digest through R3 on a derived state (K5), the only reduction
+# with the twins of R3 and R4, and a Lean verdict through a state mutation (K6). The recorded gate
+# `--reductions all` reduces all eight, which do not fit the ten minutes of section 9.3 with headroom.
+CI_REDUCTIONS = ('K1', 'K5', 'K6')
+ALL_REDUCTIONS = ('K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K8', 'K9')
+REDUCTIONS = CI_REDUCTIONS
 
 
 def options(output, oracle, harness, cases=None, twins=False):
@@ -894,7 +901,8 @@ def stage2_checks(tmp: pathlib.Path, oracle: str, harness: str, corpus: pathlib.
         for path, _ in records:
             check(replay(path, lean, core)['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
         check(replay(records[0][0], oracle, harness)['reproduced'] is False, f'{mode} reproduces without the planted fault')
-        print(f'ok {mode} reduction: ' + reduction_check(mode, records[0][0], lean, core, oracle, harness))
+        if mode in REDUCTIONS:
+            print(f'ok {mode} reduction: ' + reduction_check(mode, records[0][0], lean, core, oracle, harness))
         print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, each replays with the planted '
               'program and not without it')
 
@@ -910,8 +918,11 @@ def main():
     parser.add_argument('signer')
     parser.add_argument('--corpus', default=str(ROOT / 'build/conformance'),
                         help='the ranges of scripts/conformance.py fetch; K5 and K6 use the short range')
+    parser.add_argument('--reductions', choices=('ci', 'all'), default='ci',
+                        help='reduce the failures of K1, K5 and K6 (ci), or of all eight mutants (all)')
     args = parser.parse_args()
-    global SIGNER
+    global SIGNER, REDUCTIONS
+    REDUCTIONS = ALL_REDUCTIONS if args.reductions == 'all' else CI_REDUCTIONS
     SIGNER = str(pathlib.Path(args.signer).resolve())
     oracle = str(pathlib.Path(args.oracle).resolve())
     harness = str(pathlib.Path(args.harness).resolve())
@@ -986,7 +997,7 @@ def main():
                 check(again['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
             clean = replay(summary['saved'][0], oracle, harness)
             check(clean['reproduced'] is False, f'{mode} reproduces without the planted fault')
-            if mode != 'K9-adapter':    # a form of K9, which the reduction of K9 covers
+            if mode in REDUCTIONS:      # K9-adapter is a form of K9, which the reduction of K9 covers
                 first_saved = min(saved, key=lambda item: item[1]['case_index'])[0]
                 print(f'ok {mode} reduction: ' + reduction_check(mode, first_saved, lean, core, oracle, harness))
             if mode.startswith('K9'):
@@ -996,6 +1007,7 @@ def main():
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')
         stage2_checks(tmp, oracle, harness, pathlib.Path(args.corpus))
+    print(f"ok reductions: {', '.join(REDUCTIONS)}")
     print('0 failures')
     return 0
 

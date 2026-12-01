@@ -228,8 +228,9 @@ class Reducer:
                     if not candidates:
                         break
                     # Chunks of 1, 4, 16 and so on, in the order of the step, until a candidate keeps the
-                    # condition: the first such candidate is the one that a sequential search takes.
-                    start, size = 0, 1
+                    # condition: the first such candidate is the one that a sequential search takes. Without
+                    # twins a candidate costs little next to a run, so the step runs in one chunk.
+                    start, size = 0, 1 if self.twins else len(candidates)
                     while start < len(candidates) and not progress:
                         chunk = candidates[start:start + size]
                         if self.candidates + len(chunk) > self.limit:

@@ -419,7 +419,7 @@ A removed real transaction changes the Merkle root, so that candidate has `check
 It refuses a candidate whose block does not keep its seed's AuxPoW payload and AuxPoW bit, and one that the plan's construction cannot build.
 The reducer never shortens the chain (section 5.5).
 
-The candidates of one step run in chunks of 1, 4, 16 and so on, until one keeps the failure condition.
+With twins, the candidates of one step run in chunks of 1, 4, 16 and so on, until one keeps the failure condition. Without twins, they run in one chunk.
 Each chunk is one run of the search.
 The first such candidate is the one that a sequential search takes.
 The runs reuse the revisions of the first run.
@@ -429,8 +429,10 @@ Only then can a twin decide the condition.
 The output goes to `reduced/` beside the run, with the label `minimal` or `budget`.
 It holds the files of its twins, so it replays after the reducer's work directory is gone.
 
-The self-test reduces the first saved failure of each mutant: K1 to K6, K8 and K9.
-The reduction must keep the mutant's trigger, and a `minimal` output must replay with the planted program and not without it.
+The self-test reduces the first saved failure of K1, K5 and K6.
+K5 is the only one whose reduction runs the twins of R3 and R4.
+With `--reductions all` it also reduces K2, K3, K4, K8 and K9, which do not fit the ten minutes of CI with headroom.
+Each reduction must keep the mutant's trigger, and a `minimal` output must replay with the planted program and not without it.
 
 ### Production replay
 

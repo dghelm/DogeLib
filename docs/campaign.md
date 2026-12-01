@@ -401,6 +401,37 @@ The unmodified harness must also give the expected verdict on the reduced spend,
 A stand-in replay that answers every request with an error must fail all 200 cases of a corrected search.
 It writes the labels, candidate counts and plan sizes to `build/campaign/mutant-reduction.json`.
 
+#### Block plans
+
+A saved failure of the rejection search has `plan_kind` `block`, and `campaign.py reduce` gives it to `scripts/campaign_reduce_blocks.py` ([design record 0013](design/0013-rejection-paths.md), section 7).
+A plan with made spends needs the signer.
+The reducer tries these changes in order, and repeats them until no change applies:
+
+1. Remove one mutation, then two adjacent mutations, then halves.
+2. Remove the real transactions that no mutation names and no later transaction spends. Try all at once, then halves, then each one. A removal names each transaction by its ID, and applies after the mutations. Then remove the made spends of the seed, and each input and output of a made transaction.
+3. Replace a real seed with a made block on the same header.
+4. Restrict the coins to the IDs that the blocks of the case name.
+5. Replace each number of a mutation with 0, 1 or half of it, when that is simpler.
+6. Clear `check_merkle_root`, then `check_pow`.
+
+A removed real transaction changes the Merkle root, so that candidate has `check_pow` false.
+`build` applies the fix-ups again for each candidate.
+It refuses a candidate whose block does not keep its seed's AuxPoW payload and AuxPoW bit, and one that the plan's construction cannot build.
+The reducer never shortens the chain (section 5.5).
+
+The candidates of one step run in chunks of 1, 4, 16 and so on, until one keeps the failure condition.
+Each chunk is one run of the search.
+The first such candidate is the one that a sequential search takes.
+The runs reuse the revisions of the first run.
+
+They run the twins of R3 and R4 only for a failure of R3 or R4, or a `digest` failure.
+Only then can a twin decide the condition.
+The output goes to `reduced/` beside the run, with the label `minimal` or `budget`.
+It holds the files of its twins, so it replays after the reducer's work directory is gone.
+
+The self-test reduces the first saved failure of each mutant: K1 to K6, K8 and K9.
+The reduction must keep the mutant's trigger, and a `minimal` output must replay with the planted program and not without it.
+
 ### Production replay
 
 Design record 0009, [section 9.1](design/0009-bug-finding-campaign.md#91-levels), counts a candidate as a finding only after a replay through Core's production path.

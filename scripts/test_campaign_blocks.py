@@ -796,6 +796,42 @@ def exit_checks():
     return len(faults)
 
 
+def kept_trigger(mode: str, record: dict) -> bool:
+    """The trigger of a mutant on the requests of a saved failure, or on its responses for K4 and K5."""
+    requests = record['requests']
+    responses = {side: run.get('responses', []) for side, run in record['responses'].items()}
+    if mode in ('K1', 'K2', 'K3'):
+        return any({'K1': trigger_k1, 'K2': trigger_k2, 'K3': trigger_k3}[mode](r) for r in requests)
+    if mode == 'K4':
+        return any(b.get('reject_reason') == DER_TEXT for x in responses['core'] for b in (x.get('ok') or {}).get('blocks', []))
+    if mode == 'K5':
+        return any(trigger_k5(r, x) for r, x in zip(requests, responses['core']))
+    if mode == 'K6':
+        return any(trigger_k6(r) for r in requests)
+    if mode == 'K8':
+        return any(trigger_k8(r) for r in requests)
+    return any(p2sh_spent(r) for r in requests)
+
+
+def reduction_check(mode: str, path: str, lean: str, core: str, oracle: str, harness: str) -> str:
+    """Exit condition 5 of stage 2: the reducer keeps the trigger of the mutant, and a `minimal` output
+    replays with the planted program and not without it."""
+    import campaign_reduce_blocks as reduce
+    left()
+    try:
+        target, result = reduce.reduce_failure(path, lean, core, SIGNER, limit=300, deadline=_deadline)
+    except cb.DeadlineExpired as error:
+        check(False, f'the budget of section 9.3 expired: {error}')
+    label = result['reduction']['label']
+    check(kept_trigger(mode, result), f'{mode}: the reduced failure lost its trigger')
+    if label == 'minimal':
+        check(replay(target, lean, core)['reproduced'] is True, f'{mode}: the minimal output does not replay')
+        check(replay(target, oracle, harness)['reproduced'] is False, f'{mode}: the minimal output reproduces without the fault')
+    plan = result['plan']['inputs'][0]
+    return (f"{label} after {result['reduction']['candidates']} candidates in {result['reduction']['runs']} runs, "
+            f"{len(result['reduction']['steps'])} changes, {len(plan['mutations'])} mutations left")
+
+
 def state_checks(st):
     """The whole-set twin of a derived seed: an edit of the snapshot keeps a set in order, with the coins
     that the edit adds or removes, and the restricted coins of the real block are entries of the snapshot."""
@@ -858,6 +894,7 @@ def stage2_checks(tmp: pathlib.Path, oracle: str, harness: str, corpus: pathlib.
         for path, _ in records:
             check(replay(path, lean, core)['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
         check(replay(records[0][0], oracle, harness)['reproduced'] is False, f'{mode} reproduces without the planted fault')
+        print(f'ok {mode} reduction: ' + reduction_check(mode, records[0][0], lean, core, oracle, harness))
         print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, each replays with the planted '
               'program and not without it')
 
@@ -949,6 +986,9 @@ def main():
                 check(again['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
             clean = replay(summary['saved'][0], oracle, harness)
             check(clean['reproduced'] is False, f'{mode} reproduces without the planted fault')
+            if mode != 'K9-adapter':    # a form of K9, which the reduction of K9 covers
+                first_saved = min(saved, key=lambda item: item[1]['case_index'])[0]
+                print(f'ok {mode} reduction: ' + reduction_check(mode, first_saved, lean, core, oracle, harness))
             if mode.startswith('K9'):
                 triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''), _deadline)[0]
                                 for r in c['requests'])

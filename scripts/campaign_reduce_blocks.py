@@ -1,0 +1,307 @@
+"""The reducer for block plans of design record 0013, section 7 (stage 2, exit condition 5).
+
+`campaign.py reduce` calls it for a saved failure with `plan_kind` `block`. A candidate plan replaces the
+current one when the search's own run path, on that candidate, saves a failure with the same property,
+class and failing side. The steps, in order, repeated until no change applies:
+
+1. Remove one mutation, then two adjacent mutations, then halves.
+2. Remove each transaction that no mutation names and no later transaction spends. Then remove each
+   input and each output of a made transaction.
+3. Replace a real seed with a made block on the same header.
+4. Restrict the coins to the IDs that the blocks of the case name.
+5. Replace each number with the simplest value of its boundary class: 0, 1, or half of it.
+6. Clear `check_merkle_root`, then `check_pow`.
+
+`build` applies the fix-ups of the plan again for each candidate. A candidate whose block does not keep
+its seed's AuxPoW payload and AuxPoW bit raises `PayloadChanged`, so the reducer refuses it, as it
+refuses a plan that its seed cannot hold. The reducer never shortens the chain (section 5.5).
+
+All candidates of one step run in one search run, with the twins of R3 and R4, so a candidate pays for
+the version probes and the derived states once. Every child stops at the deadline of the run.
+"""
+
+import argparse
+import copy
+import json
+import pathlib
+import shlex
+import shutil
+import sys
+import tempfile
+import time
+
+import campaign
+import campaign_blocks as cb
+
+STEPS = ('mutations', 'transactions', 'seed', 'coins', 'numbers', 'flags')
+INDEX_KEYS = ('tx', 'input')
+
+
+def condition(record: dict) -> tuple:
+    return record['property'], record['class'], record['failing_side']
+
+
+def step_mutations(plan: dict):
+    ms = plan['mutations']
+    n = len(ms)
+    for i in range(n):
+        yield dict(plan, mutations=ms[:i] + ms[i + 1:]), f'remove mutation {i}'
+    for i in range(n - 1):
+        yield dict(plan, mutations=ms[:i] + ms[i + 2:]), f'remove mutations {i} and {i + 1}'
+    if n >= 4:
+        yield dict(plan, mutations=ms[:n // 2]), 'keep the first half'
+        yield dict(plan, mutations=ms[n // 2:]), 'keep the second half'
+
+
+def named_txs(plan: dict) -> set:
+    names = set()
+    for m in plan['mutations']:
+        v = m.get('value')
+        if isinstance(v, dict) and isinstance(v.get('tx'), int):
+            names.add(v['tx'])
+        if m['op'] == 'real_reorder':
+            names.add(v)
+    return names
+
+
+def step_transactions(plan: dict):
+    seed = plan.get('seed') or {}
+    if seed.get('kind') in ('real', 'derived'):
+        d = cb.apply(dict(plan, mutations=[], drop_txs=[], trim=[], flags={}))
+        txs = [cb.read_tx(t, 0)[0] for t in d.txs if isinstance(t, bytes)]
+        named, dropped = named_txs(plan), set(plan.get('drop_txs', ()))
+        free = [txs[k]['txid'].hex() for k in range(1, len(txs)) if k not in named and txs[k]['txid'].hex() not in dropped
+                and not any(prev[:32] == txs[k]['txid'] for later in txs[k + 1:] for prev, _, _ in later['ins'])]
+        # All of them at once, then halves, then each one, as step 1 does for the mutations. A drop names
+        # the transaction by its ID, and applies after the mutations, whose indices stay those of the seed.
+        groups = [free] if len(free) > 1 else []
+        if len(free) >= 4:
+            groups += [free[:len(free) // 2], free[len(free) // 2:]]
+        groups += [[k] for k in reversed(free)]
+        for group in groups:
+            yield dict(plan, drop_txs=sorted(dropped | set(group))), f'remove {len(group)} real transactions'
+    if plan.get('txs') == 'spends':
+        yield dict(plan, txs='coinbase'), 'remove the made spends of the seed'
+    try:
+        d = cb.apply(plan)
+    except cb.Skip:
+        return
+    for k, tx in enumerate(d.txs):
+        if not isinstance(tx, dict) or k == 0:
+            continue
+        for side in ('ins', 'outs'):
+            for i in range(len(tx[side])):
+                if len(tx[side]) > 1:
+                    yield (dict(plan, trim=list(plan.get('trim', ())) + [{'tx': k, 'side': side, 'index': i}]),
+                           f'remove {side[:-1]}put {i} of transaction {k}')
+
+
+def step_seed(plan: dict):
+    seed = plan.get('seed') or {}
+    if seed.get('kind') == 'real':
+        yield dict(plan, seed=dict(seed, kind='made')), 'a made block on the same header'
+
+
+def step_coins(plan: dict):
+    if plan.get('op') == 'block.validate' and not plan.get('restrict') and (plan.get('seed') or {}).get('kind') != 'derived':
+        yield dict(plan, restrict=True), 'restrict the coins to the named IDs'
+
+
+def simpler(value: int):
+    for v in (0, 1, value // 2):
+        if abs(v) < abs(value):
+            yield v
+
+
+def step_numbers(plan: dict):
+    for i, m in enumerate(plan['mutations']):
+        v = m.get('value')
+        if isinstance(v, int) and not isinstance(v, bool):
+            for s in simpler(v):
+                ms = copy.deepcopy(plan['mutations'])
+                ms[i]['value'] = s
+                yield dict(plan, mutations=ms), f'mutation {i}: {v} to {s}'
+        elif isinstance(v, dict):
+            for key, x in v.items():
+                if isinstance(x, int) and not isinstance(x, bool) and key not in INDEX_KEYS:
+                    for s in simpler(x):
+                        ms = copy.deepcopy(plan['mutations'])
+                        ms[i]['value'][key] = s
+                        yield dict(plan, mutations=ms), f'mutation {i}: {key} {x} to {s}'
+
+
+def step_flags(plan: dict):
+    flags = plan.get('flags', {})
+    if flags.get('check_merkle_root') is not False:
+        yield dict(plan, flags=dict(flags, check_merkle_root=False)), 'clear check_merkle_root'
+    elif flags.get('check_pow') is not False:
+        yield dict(plan, flags=dict(flags, check_pow=False)), 'clear check_pow'
+
+
+STEP_FUNCTIONS = dict(zip(STEPS, (step_mutations, step_transactions, step_seed, step_coins, step_numbers, step_flags)))
+
+
+class Reducer:
+    """Evaluate the candidates of a step in one run of the search, with a limit on the candidates."""
+
+    def __init__(self, record: dict, oracle: str, harness: str, signer: str | None, workdir: pathlib.Path,
+                 limit: int, deadline: float | None = None):
+        self.record, self.oracle, self.harness, self.signer = record, oracle, harness, signer
+        self.workdir, self.limit, self.deadline = workdir, limit, deadline
+        self.target = condition(record)
+        self.candidates = 0
+        self.runs = 0
+        self.revisions = None
+        # `judge` keeps a failure of the primary requests whose side they name, so the twins of R3 and R4
+        # decide the condition only for those properties, and for the side of a digest difference.
+        self.twins = record['property'] in ('R3', 'R4') or record['class'] == 'digest'
+
+    def cases_of(self, plans: list[dict]) -> tuple[list[dict], list[int]]:
+        """Build each plan once with placeholder signatures, sign the made spends, and build them again.
+        A plan that its seed cannot hold, or whose block loses its seed's payload, is refused."""
+        collect = cb.Collect()
+        built, keep = [], []
+        for i, p in enumerate(plans):
+            collect.hit = False
+            try:
+                requests = cb.build(p, collect)
+                cb.check_plan(p, requests)
+            except (cb.Skip, cb.PayloadChanged, AssertionError, ValueError, LookupError, TypeError,
+                    ZeroDivisionError, OverflowError):
+                # The plan's own construction cannot build the candidate, so the reducer refuses it.
+                continue
+            built.append({'plan': p, 'requests': requests, 'signed': collect.hit})
+            keep.append(i)
+        if collect.requests:
+            if not self.signer:
+                raise ValueError('a plan with made spends needs the signer')
+            signatures = cb.sign_all(self.signer, list(collect.requests.values()), self.deadline)
+            for case in built:
+                if case['signed']:
+                    case['requests'] = cb.build(case['plan'], signatures)
+        for index, case in enumerate(built):
+            case.pop('signed')
+            case['case_index'] = index
+            for j, r in enumerate(case['requests']):
+                r['id'] = f'rejection-{index}-{j}'
+        return built, keep
+
+    def evaluate(self, plans: list[dict]) -> list[tuple[dict, str] | None]:
+        """For each plan, the saved failure and its path when it keeps the failure condition, else None."""
+        out = [None] * len(plans)
+        cases, keep = self.cases_of(plans)
+        self.candidates += len(plans)
+        if not cases:
+            return out
+        self.runs += 1
+        seconds = 600.0 if self.deadline is None else self.deadline - time.monotonic()
+        if seconds <= 0:
+            raise cb.DeadlineExpired('the deadline passed before a candidate run')
+        args = argparse.Namespace(campaign='rejection', seed=self.record['seed'], cases=len(cases), seconds=seconds,
+                                  timeout=self.record['timeout'], batch_size=64, output=str(self.workdir / f'run-{self.runs}'),
+                                  oracle=self.oracle, harness=self.harness, signer=self.signer, twins=self.twins, jobs=4)
+        summary = cb.run(args, cases, revisions=self.revisions)
+        self.revisions = summary['revisions']
+        if summary['exhausted']:
+            raise cb.DeadlineExpired('the deadline passed in a candidate run')
+        for path in summary['saved']:
+            saved = json.loads(pathlib.Path(path).read_text())
+            if condition(saved) == self.target:
+                i = keep[saved['case_index']]
+                out[i] = out[i] or (saved, path)
+        return out
+
+    def run(self, plan: dict):
+        """Apply the steps in order until a complete pass keeps no change, or the limit ends it."""
+        current = self.evaluate([plan])[0]
+        if current is None:
+            raise ValueError('the stored plan does not reproduce the failure condition')
+        trace, held = [], {campaign.canonical(plan)}
+        while True:
+            changed = False
+            for number, name in enumerate(STEPS, 1):
+                progress = True
+                while progress:
+                    progress = False
+                    candidates = [(c, change) for c, change in STEP_FUNCTIONS[name](plan)
+                                  if campaign.canonical(c) not in held]
+                    if not candidates:
+                        break
+                    # Chunks of 1, 4, 16 and so on, in the order of the step, until a candidate keeps the
+                    # condition: the first such candidate is the one that a sequential search takes.
+                    start, size = 0, 1
+                    while start < len(candidates) and not progress:
+                        chunk = candidates[start:start + size]
+                        if self.candidates + len(chunk) > self.limit:
+                            return plan, current, trace, 'budget'
+                        found = self.evaluate([c for c, _ in chunk])
+                        held.update(campaign.canonical(c) for c, _ in chunk)
+                        for (candidate, change), result in zip(chunk, found):
+                            if result is not None:
+                                plan, current, progress, changed = candidate, result, True, True
+                                held.add(campaign.canonical(plan))
+                                trace.append(dict(step=number, name=name, change=change, candidates=self.candidates,
+                                                  mutations=len(plan['mutations'])))
+                                break
+                        start, size = start + size, size * 4
+            if not changed:
+                return plan, current, trace, 'minimal'
+
+
+def keep_files(record: dict, directory: pathlib.Path, workdir: pathlib.Path) -> dict:
+    """Copy the files of the twins that the work directory holds beside the reduced output, so it replays."""
+    for twin in record.get('twins') or []:
+        for key in ('blocks_file', 'coins_file'):
+            source = pathlib.Path(twin['request'].get(key, ''))
+            if key in twin['request'] and source.is_relative_to(workdir):
+                directory.mkdir(parents=True, exist_ok=True)
+                target = directory / source.name
+                if not target.exists():
+                    shutil.copyfile(source, target)
+                twin['request'][key] = str(target.resolve())
+    return record
+
+
+def reduce_failure(path, oracle: str, harness: str, signer: str | None = None, limit: int = 2000,
+                   deadline: float | None = None) -> tuple[pathlib.Path, dict]:
+    """Reduce one saved failure of a block plan, and write the result beside its run, under reduced/."""
+    path = pathlib.Path(path).resolve()
+    record = json.loads(path.read_text())
+    if record.get('format') != campaign.FORMAT or record.get('plan_kind') != 'block':
+        raise ValueError('the block reducer needs a saved failure of a block plan')
+    inputs = record['plan']['inputs']
+    if len(inputs) != 1:
+        raise ValueError('the block reducer needs a saved failure of one case')
+    plan = copy.deepcopy(inputs[0])
+    base = campaign.ROOT / 'build/campaign'
+    base.mkdir(parents=True, exist_ok=True)
+    workdir = pathlib.Path(tempfile.mkdtemp(prefix='reduce-blocks-', dir=base))
+    try:
+        reducer = Reducer(record, oracle, harness, signer, workdir, limit, deadline)
+        plan, (result, saved_path), trace, label = reducer.run(plan)
+        output = path.parent.parent / 'reduced'
+        output.mkdir(exist_ok=True)
+        name = pathlib.Path(saved_path).name
+        target = output / name
+        result = keep_files(result, output / (name.removesuffix('.json') + '-files'), workdir)
+        for key in ('campaign', 'seed', 'case_index', 'budget'):
+            result[key] = record[key]
+        result['reduced_from'] = path.name
+        result['reduction'] = dict(label=label, candidates=reducer.candidates, runs=reducer.runs, limit=limit,
+                                   steps=trace)
+        result['replay'] = shlex.join([sys.executable, '-I', str(campaign.ROOT / 'scripts/campaign.py'), 'replay',
+                                       str(target), oracle, harness])
+        target.write_text(json.dumps(result, indent=2) + '\n')
+        return target, result
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def reduce_command(args) -> int:
+    """The `campaign.py reduce` command for a block plan: print the label and counts, never requests."""
+    target, result = reduce_failure(args.failure, args.oracle, args.harness, args.signer, args.max_candidates)
+    print(json.dumps(dict(output=str(target), reduced_from=result['reduced_from'], label=result['reduction']['label'],
+                          candidates=result['reduction']['candidates'], changes=len(result['reduction']['steps']),
+                          property=result['property'], failing_side=result['failing_side'],
+                          **{'class': result['class']})))
+    return 0

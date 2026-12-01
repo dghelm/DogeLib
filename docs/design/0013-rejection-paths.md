@@ -127,9 +127,11 @@ Three notes apply to the table:
 
 Six sites test more than one condition: lines 563, 1442, 2972, 2976, 3113 to 3114 and 3149 to 3150.
 The search has one directed class for each condition that a request can reach alone (section 5.3).
-Two conditions have no request of their own.
-A block with more than 1,000,000 transactions also fails the size condition of the same line 2972 ([evidence](../comparison-evidence.md#real-mainnet-blocks)).
-A block with no transaction fails line 2972 before the same condition of line 2976.
+Three conditions have no request of their own:
+
+- A block with more than 1,000,000 transactions also fails the size condition of the same line 2972 ([evidence](../comparison-evidence.md#real-mainnet-blocks)).
+- A block with no transaction fails line 2972 before the same condition of line 2976.
+- The first condition of line 1442 is a coin amount outside `MoneyRange`. Both programs refuse a supplied coin above `MAX_MONEY` with the error `coin_value_out_of_range` (`harness/core/core_block_validate.inc`, line 485, and `DogeLib/Block/Exports/Validate.lean`, line 101). A coin that an earlier transaction of the request creates passed `CheckTransaction`, whose lines 542 to 545 keep each output in `MoneyRange`.
 
 ### 3.3 Sites out of scope
 

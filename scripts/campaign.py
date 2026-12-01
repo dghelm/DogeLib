@@ -148,16 +148,26 @@ def assess(requests, runs):
             if (result := classify(request, runs['lean']['responses'][i], runs['core']['responses'][i]))]
 
 
-def metadata(oracle, harness, timeout):
-    """Record the tree, declared program versions and the adjacent harness build stamp."""
+def metadata(oracle, harness, timeout, deadline=None):
+    """Record the tree, declared program versions and the adjacent harness build stamp. With `deadline`,
+    a time of `time.monotonic`, each child gets at most the time left, and none starts after it: the
+    call raises TimeoutError."""
+    def limit(most=None):
+        if deadline is None:
+            return most
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('the deadline passed before a metadata child started')
+        return remaining if most is None else min(most, remaining)
+
     def git(*args):
-        return subprocess.check_output(['git', *args], cwd=ROOT, text=True).strip()
+        return subprocess.check_output(['git', *args], cwd=ROOT, text=True, timeout=limit()).strip()
 
     versions = {}
     for side, program in (('lean', oracle), ('core', harness)):
         capture = {}
         try:
-            run_captured(program, ['--version'], '', timeout, capture)
+            run_captured(program, ['--version'], '', limit(timeout), capture)
         except RunError as error:
             capture = dict(error=error.code, **error.capture)
         versions[side] = capture
@@ -576,7 +586,7 @@ def main():
     run.add_argument('--script', help='with --campaign proposal: run this one script instead of the enumeration')
     run.add_argument('--lock-time', type=int, default=2, help='lock time of --script')
     run.add_argument('--sequence', type=lambda s: int(s, 0), default=0xfffffffe, help='sequence of --script')
-    run.add_argument('--signer', help='core-signer executable, required for --campaign generated')
+    run.add_argument('--signer', help='core-signer executable, required for --campaign generated and rejection')
     run.add_argument('--seed', type=int, required=True)
     run.add_argument('--cases', type=positive_int, default=10000)
     run.add_argument('--seconds', type=positive, default=600)
@@ -610,8 +620,8 @@ def main():
     try:
         if args.command == 'run' and args.script and args.campaign != 'proposal':
             parser.error('--script requires --campaign proposal')
-        if args.command == 'run' and args.campaign == 'generated' and not args.signer:
-            parser.error('--campaign generated requires --signer')
+        if args.command == 'run' and args.campaign in ('generated', 'rejection') and not args.signer:
+            parser.error(f'--campaign {args.campaign} requires --signer')
         if args.command == 'replay' and not args.level and (args.revision or args.node or args.candidate_harness or
                                                           args.target != 'pin'):
             parser.error('--target, --revision, --node and --candidate-harness require --level')
@@ -627,8 +637,12 @@ def main():
         if not output.is_relative_to(ROOT / 'build/campaign'):
             parser.error('--output must be under this worktree\'s build/campaign/')
         if args.campaign == 'rejection':
-            from campaign_blocks import run as run_blocks
-            summary = run_blocks(args)
+            from campaign_blocks import DeadlineExpired, run as run_blocks
+            try:
+                summary = run_blocks(args)
+            except DeadlineExpired as error:
+                print(f'campaign: {error}', file=sys.stderr)
+                return 1
             report = summary['report']
             # Public logs hold counts and the exit conditions, never candidate requests or responses.
             print(json.dumps({**{k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures',

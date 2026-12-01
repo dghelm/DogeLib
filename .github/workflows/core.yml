@@ -90,8 +90,8 @@ jobs:
         run: |
           export DOGELIB_REJECTION_DEADLINE=$(( $(date +%s) + 600 ))
           time timeout --kill-after=10s 630s bash -c '
-            python3 -I scripts/campaign.py run --campaign rejection --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap &&
-            python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap'
+            python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 600 --batch-size 64 --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap &&
+            python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer'
 
       # The harness keeps no adjusted time between requests.
       - name: harness state between requests

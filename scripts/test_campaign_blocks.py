@@ -1,6 +1,6 @@
 """Self-test of the rejection search of design record 0013, stage 1 (section 10).
 
-Usage: python3 -I scripts/test_campaign_blocks.py <dogelib-oracle> <core-oracle-trap>
+Usage: python3 -I scripts/test_campaign_blocks.py <dogelib-oracle> <core-oracle-trap> <core-signer>
 
 The test checks, without a network:
 
@@ -14,9 +14,9 @@ The test checks, without a network:
   a sum outside the int64_t range, and a case whose path the walk cannot establish stays a candidate.
 - The self-test stops at the shared deadline of section 9.3 in DOGELIB_REJECTION_DEADLINE, or after
   600 seconds without it, and each child process stops at that deadline.
-- The planted mutants K8 and K9 of section 10: each is detected on the cases of the CI seed, its
-  saved failure replays with the planted program and not with the real one, and no K9 case is an
-  exclusion (exit condition 4).
+- The planted mutants K1 to K4, K8 and K9 of section 10: each is detected on the cases of the CI
+  seed, its saved failure keeps its trigger and replays with the planted program and not with the
+  real one, and no K9 case is an exclusion (exit condition 4).
 """
 
 import argparse
@@ -154,8 +154,9 @@ def payload_checks():
         except cb.PayloadChanged:
             pass
     stats = dict(cases=0)
-    args = argparse.Namespace(seed=CI_SEED, cases=300)
-    _, stats = cb.make_cases(args)
+    args = argparse.Namespace(seed=CI_SEED, cases=len(cb.directed_plans()) + 300, signer=SIGNER)
+    left()
+    _, stats = cb.make_cases(args, _deadline)
     check(stats['payload_changed'] > 0, 'the free mode never met the payload rule, so the count is not tested')
 
 
@@ -185,6 +186,109 @@ def p2sh_spent(request: dict) -> bool:
                for _, inputs, _ in txs[1:] for point in inputs)
 
 
+def candidate(request: dict):
+    """The candidate of a block.validate request: its height, its transactions, and the coins before it, as
+    outpoint -> (value, script, height, coinbase). None for another request or a block that does not read."""
+    if request.get('op') != 'block.validate' or not request.get('blocks_hex') or len(request['blocks_hex']) != 1:
+        return None
+    chain = request.get('chain') or []
+    if not chain:
+        return None
+    coins = {}
+    for entry in request.get('coins', []):
+        for output in entry['outputs']:
+            coins[bytes.fromhex(entry['txid_hex']) + cb.le(output['n'], 4)] = (
+                int(output['value']), bytes.fromhex(output['script_hex']), entry['height'], entry['coinbase'])
+    try:
+        _, raws = cb.split_block(bytes.fromhex(request['blocks_hex'][0]))
+        txs = [cb.read_tx(raw, 0)[0] for raw in raws]
+    except Exception:   # a block that does not read triggers nothing
+        return None
+    return chain[0]['height'] + 1, txs, coins
+
+
+def trigger_k1(request: dict) -> bool:
+    """K1: a coinbase that claims exactly one koinu above the subsidy and a fee that is not zero.
+
+    The subsidy is that of src/dogecoin.cpp, lines 142 to 148, from height 145,000. The fees are those of
+    the made transactions, from the supplied coins and the earlier outputs of the block."""
+    found = candidate(request)
+    if found is None or found[0] < 145000:
+        return False
+    height, txs, coins = found
+    fees = 0
+    for k, tx in enumerate(txs):
+        if k:
+            if any(prev not in coins for prev, _, _ in tx['ins']):
+                return False
+            fees += sum(coins[prev][0] for prev, _, _ in tx['ins']) - sum(v for v, _ in tx['outs'])
+        for n, (value, script) in enumerate(tx['outs']):
+            coins[tx['txid'] + cb.le(n, 4)] = (value, script, height, k == 0)
+    return fees > 0 and sum(v for v, _ in txs[0]['outs']) == cb.subsidy(height) + fees + 1
+
+
+def trigger_k2(request: dict) -> bool:
+    """K2: a spend of a coinbase coin at depth 239, whose height is from 145,000, so its maturity is 240."""
+    found = candidate(request)
+    if found is None:
+        return False
+    height, txs, coins = found
+    return any(prev in coins and coins[prev][3] and coins[prev][2] >= 145000 and height - coins[prev][2] == 239
+               for tx in txs[1:] for prev, _, _ in tx['ins'])
+
+
+def trigger_k3(request: dict) -> bool:
+    """K3: the 20,001st signature operation of the block comes from a P2SH input.
+
+    Core adds the legacy count of each transaction, then its P2SH count (GetTransactionSigOpCost,
+    src/validation.cpp lines 504 to 521). The trigger is a total above 20,000 that the P2SH count reaches."""
+    found = candidate(request)
+    if found is None:
+        return False
+    height, txs, coins = found
+    total = 0
+    for k, tx in enumerate(txs):
+        total += cb.legacy_sigops(tx)
+        if total > 20000:
+            return False
+        if k:
+            total += sum(cb.p2sh_sigops(script) for prev, script, _ in tx['ins']
+                         if prev in coins and cb.is_p2sh(coins[prev][1]))
+            if total > 20000:
+                return True
+        for n, (value, script) in enumerate(tx['outs']):
+            coins[tx['txid'] + cb.le(n, 4)] = (value, script, height, k == 0)
+    return False
+
+
+def accepted(record: dict, lean: bool) -> dict:
+    """A planted acceptance in the place of a rejected block record, in the form of an accepted one."""
+    every = record['height'] % 1000 == 0
+    out = dict(record, valid=True, reject_reason=None, dos=None, reject_code=None, changes_digest_hex='00' * 32,
+               spent=0, created=0, set_digest_hex='00' * 32 if every else None, set_value='0' if every else None)
+    if lean:
+        out['diagnostic'] = None
+    return out
+
+
+DER_TEXT = 'non-mandatory-script-verify-flag (Non-canonical DER signature)'
+
+
+def plant(mode: str, request: dict, response: dict) -> dict:
+    """The response of a planted program of K1 to K4 (section 10)."""
+    blocks = response.get('ok', {}).get('blocks') if isinstance(response.get('ok'), dict) else None
+    if not blocks:
+        return response
+    last = blocks[-1]
+    if mode in ('K1', 'K2', 'K3') and last['valid'] is False:
+        if {'K1': trigger_k1, 'K2': trigger_k2, 'K3': trigger_k3}[mode](request):
+            blocks[-1] = accepted(last, lean=mode == 'K2')
+    if mode == 'K4' and last['reject_reason'] == DER_TEXT and last['height'] >= cb.BIP34_HEIGHT:
+        blocks[-1] = dict(last, reject_reason='mandatory-script-verify-flag-failed (Non-canonical DER signature)',
+                          dos=100, reject_code=16)
+    return response
+
+
 def wrap(mode: str, program: str, args: list[str]) -> int:
     if args:
         return subprocess.call([program, *args])
@@ -203,6 +307,8 @@ def wrap(mode: str, program: str, args: list[str]) -> int:
                      if mode == 'K9' else dict(kind='block_validate', reason='not_linked',
                                                index=len(request['blocks_hex']) - 1))
             response = dict(id=response['id'], error=error)
+        if mode in ('K1', 'K2', 'K3', 'K4'):
+            response = plant(mode, request, response)
         if mode == 'out-of-domain' and request.get('op') == 'block.validate' and 'ok' in response:
             # The planted oracle ends the range at the last block, and keeps the records before it.
             last = len(request['blocks_hex']) - 1
@@ -234,10 +340,13 @@ def left() -> float:
     return remaining
 
 
+SIGNER = None     # core-signer, set by main
+
+
 def options(output, oracle, harness, cases=None):
     return argparse.Namespace(campaign='rejection', seed=CI_SEED, cases=cases or len(cb.directed_plans()),
                               seconds=left(), timeout=120, batch_size=64, output=str(output),
-                              oracle=oracle, harness=harness)
+                              oracle=oracle, harness=harness, signer=SIGNER)
 
 
 def replay(record_path, oracle, harness) -> dict:
@@ -459,18 +568,25 @@ def probe_record() -> dict:
             'plan': {'inputs': [{'mode': 'free', 'op': 'block.validate', 'expected': None}]}}
 
 
+def gone(pid_file: pathlib.Path) -> bool:
+    """The helper is not running: it never wrote its PID, or its process has ended."""
+    return not pid_file.exists() or not alive(pid_file)
+
+
 def deadline_checks(tmp: pathlib.Path):
     """Section 9.3: a replay child gets only the time left when it starts, no child starts after the
-    deadline, and the backstop's signal ends the active child's process group."""
-    # A slow first child: the oracle takes 0.3 seconds of a shared 0.6, and the harness would take 30.
-    oracle, oracle_pid = helper(tmp, 'slow-oracle', 0.3)
+    deadline, and the backstop's signal ends the active child's process group. No check depends on the
+    speed of the machine: a deadline that a check needs passed is already passed, and the bounds on a
+    running child are 3 seconds against a child that would run 30 and a record timeout of 120."""
+    # The oracle answers at once, and the harness would take 30 seconds. It gets only the time left.
+    oracle, oracle_pid = helper(tmp, 'slow-oracle', 0)
     harness, harness_pid = helper(tmp, 'hung-harness', 30)
     started = time.monotonic()
-    _, results = cb.replay(probe_record(), oracle, harness, deadline=started + 0.6)
+    _, results = cb.replay(probe_record(), oracle, harness, deadline=started + 3)
     elapsed = time.monotonic() - started
-    check(elapsed < 1.5, f'the replay took {elapsed:.2f} seconds of a budget of 0.6')
+    check(elapsed < 10, f'the replay took {elapsed:.2f} seconds of a budget of 3')
     check(results == [('timeout', 'core')], f'the hung harness gave {results}')
-    check(not alive(harness_pid), 'the hung harness outlived the deadline')
+    check(gone(harness_pid), 'the hung harness outlived the deadline')
     oracle_pid.unlink()
     try:
         cb.replay(probe_record(), oracle, harness, deadline=time.monotonic())
@@ -478,15 +594,67 @@ def deadline_checks(tmp: pathlib.Path):
     except cb.DeadlineExpired:
         pass
     check(not oracle_pid.exists(), 'a child started after the deadline')
-    # The backstop: `timeout` signals the replay, which must kill the hung harness before it exits.
+    # The backstop: once the hung harness runs, SIGTERM, as `timeout` sends it, reaches the replay,
+    # which must kill the harness before it exits with status 143.
+    import signal
     fast, _ = helper(tmp, 'fast-oracle', 0)
-    harness_pid.unlink()
+    harness_pid.unlink(missing_ok=True)
     record = tmp / 'probe-record.json'
     record.write_text(json.dumps(probe_record()))
-    status = subprocess.call(['timeout', '--kill-after=10s', '2s', sys.executable, '-I', str(pathlib.Path(__file__).resolve()),
-                              '--probe-replay', fast, harness, str(record)])
-    check(status == 124, f'the backstop gave status {status}')
+    probe = subprocess.Popen([sys.executable, '-I', str(pathlib.Path(__file__).resolve()), '--probe-replay', fast, harness,
+                              str(record)])
+    while not harness_pid.exists() and probe.poll() is None:
+        check(left() > 0, 'the hung harness never started')
+        time.sleep(0.05)
+    time.sleep(0.2)     # the harness wrote its PID; let it reach its wait
+    probe.send_signal(signal.SIGTERM)
+    status = probe.wait(timeout=min(60, left()))
+    check(status == 143, f'the backstop gave status {status}')
     check(harness_pid.exists() and not alive(harness_pid), 'the hung harness outlived the backstop')
+    signing_deadline_checks(tmp)
+
+
+def signing_deadline_checks(tmp: pathlib.Path):
+    """The signing child of `make_cases` keeps the same rule as a replay child (section 9.3)."""
+    import os
+    request = {'tx_hex': '00', 'input_index': 0, 'script_code_hex': '51', 'hash_type': 1, 'key_ids': [1]}
+    signer, signer_pid = helper(tmp, 'hung-signer', 30)
+    started = time.monotonic()
+    try:
+        cb.sign_all(signer, [request], deadline=started + 3)
+        check(False, 'the hung signer gave signatures')
+    except cb.DeadlineExpired:
+        pass
+    elapsed = time.monotonic() - started
+    check(elapsed < 10, f'the signer took {elapsed:.2f} seconds of a budget of 3')
+    check(gone(signer_pid), 'the hung signer outlived the deadline')
+    signer_pid.unlink(missing_ok=True)
+    try:
+        cb.sign_all(signer, [request], deadline=time.monotonic())
+        check(False, 'a signer started after the deadline')
+    except cb.DeadlineExpired:
+        pass
+    check(not signer_pid.exists(), 'a signer started after the deadline')
+    # Through the command: the shared deadline has passed when the command starts, so no signer starts
+    # whatever the time to build the cases, and the command fails.
+    run = subprocess.run(
+        [sys.executable, '-I', str(ROOT / 'scripts/campaign.py'), 'run', '--campaign', 'rejection', '--signer', signer,
+         '--seed', str(CI_SEED), '--cases', '300', '--seconds', '600', '--output', str(tmp / 'signing-deadline'),
+         signer, signer],
+        env=dict(os.environ, **{cb.DEADLINE_ENV: str(time.time() - 1)}), stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE, text=True, timeout=min(120, left()))
+    check(run.returncode == 1 and run.stderr.strip() == 'campaign: the deadline passed before the signer started',
+          f'the command gave status {run.returncode} after its deadline: {run.stderr[-300:]}')
+    check(not signer_pid.exists(), 'the command started a signer after the deadline')
+    # The version queries of `run` keep the rule too.
+    import campaign
+    oracle, oracle_pid = helper(tmp, 'version-oracle', 30)
+    try:
+        campaign.metadata(oracle, oracle, 0.25, deadline=time.monotonic())
+        check(False, 'a version query started after the deadline')
+    except TimeoutError:
+        pass
+    check(not oracle_pid.exists(), 'a version query started after the deadline')
 
 
 def probe_replay(oracle: str, harness: str, record: str) -> int:
@@ -504,7 +672,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('oracle')
     parser.add_argument('harness')
+    parser.add_argument('signer')
     args = parser.parse_args()
+    global SIGNER
+    SIGNER = str(pathlib.Path(args.signer).resolve())
     oracle = str(pathlib.Path(args.oracle).resolve())
     harness = str(pathlib.Path(args.harness).resolve())
     cb.stop_children_on_signal()
@@ -524,8 +695,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rejection-selftest-', dir=base) as tmp:
         tmp = pathlib.Path(tmp)
         deadline_checks(tmp)
-        print('ok deadline: a replay child gets the time left, none starts after the deadline, and the '
-              'backstop kills the active child')
+        print('ok deadline: a replay or signing child gets the time left, none starts after the deadline, and '
+              'the backstop kills the active child')
         # The exclusions, each with a request that passes its domain check.
         requests = exclusion_cases()
         names = ('unsupported', 'refusal', 'value-in', 'reward', 'control')
@@ -547,7 +718,11 @@ def main():
         print('ok out-of-domain: a range end where Core reaches no sum outside int64_t is a verdict candidate')
         # The mutants on the directed cases of the CI seed.
         directed = len(cb.directed_plans())
-        for mode, side, expected in (('K8', 'core', 'crash'), ('K9', 'lean', 'verdict'), ('K9-adapter', 'lean', 'verdict')):
+        mutants = (('K1', 'core', 'verdict'), ('K2', 'lean', 'verdict'), ('K3', 'core', 'verdict'),
+                   ('K4', 'lean', 'verdict'), ('K8', 'core', 'crash'), ('K9', 'lean', 'verdict'),
+                   ('K9-adapter', 'lean', 'verdict'))
+        triggers = {'K1': trigger_k1, 'K2': trigger_k2, 'K3': trigger_k3}
+        for mode, side, expected in mutants:
             lean, core = oracle, harness
             if side == 'core':
                 core = wrapper(tmp / f'{mode}-core', mode, harness)
@@ -564,13 +739,17 @@ def main():
             records = [r for _, r in saved]
             check(all(r['failing_side'] == side and r['plan_kind'] == 'block' for r in records), 'wrong failing side')
             first = min(r['case_index'] for r in records)
+            if mode in triggers:
+                check(all(any(triggers[mode](q) for q in r['requests']) for r in records),
+                      f'{mode}: a saved failure lost its trigger')
             for path, _ in saved:
                 again = replay(path, lean, core)
                 check(again['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
             clean = replay(summary['saved'][0], oracle, harness)
             check(clean['reproduced'] is False, f'{mode} reproduces without the planted fault')
             if mode.startswith('K9'):
-                triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''))[0] for r in c['requests'])
+                triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''), _deadline)[0]
+                                for r in c['requests'])
                 check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')

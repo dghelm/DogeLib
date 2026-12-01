@@ -740,6 +740,9 @@ def exit_report():
         report['sites'][key]['directed_agreed'] = 1
     for key in report['conditions']:
         report['conditions'][key] = 1
+    for paths in report['paths'].values():
+        for path in paths:
+            paths[path] = 1
     ranges = list(HEIGHTS)
     seeds = [f'{n}@{h}' for n in ranges for h in HEIGHTS[n]]
     report['derived'] = dict.fromkeys(seeds, True)
@@ -781,6 +784,9 @@ def exit_checks():
         faults[f'no control of {seed}'] = (lambda r, s, key=seed: r['derived'].pop(key), 10)
     for site in exit_report()[0]['real_sites']:
         faults[f'no real-block case of {site}'] = (lambda r, s, key=site: r['real_sites'].pop(key), 10)
+    for op, paths in cb.INVENTORY.items():
+        for path in paths:
+            faults[f'no case of the path {op} {path}'] = (lambda r, s, op=op, path=path: r['paths'][op].update({path: 0}), 10)
     for name, (change, completed) in faults.items():
         check(not passes(change, completed), f'the gate passes with {name}')
     return len(faults)
@@ -874,7 +880,7 @@ def main():
     path_checks()
     print('ok paths: diagnostics give their constructor paths and sites')
     payload_checks()
-    print(f'ok exit: each of {exit_checks()} removals of a required class fails the gate of stage 2')
+    print(f'ok exit: each of {exit_checks()} removals of a required class or path fails the gate')
     print('ok payload: each emitted block keeps its seed\'s AuxPoW payload, and a changed one is dropped and counted')
     walk_checks()
     print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin and the genesis output stop the walk, and an '

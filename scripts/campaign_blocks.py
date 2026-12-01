@@ -172,6 +172,10 @@ UNREACHABLE = {
                        'contextualBody.badBlkWeight', 'connect.checkBlock', 'connect.txInputs.feeNegative',
                        'connect.txInputs.feeOutOfRange'),
 }
+# The inventory of section 9.2 has 80 paths. The 12 paths of HeaderRejection, of block.header_sequence,
+# belong to the class *Header index* of stage 3 (its exit condition 2), so INVENTORY leaves them out, and
+# a run requires each of the other 68 (condition 3 of section 9.2).
+LATER_STAGES = {'block.header_sequence': 'the 12 paths of HeaderRejection: stage 3, exit condition 2'}
 STOP = {'header', 'script'}     # CheckPowError and ScriptError are not counted (section 9.2)
 CONSTRUCTOR = re.compile(r'DogeLib(?:\.\w+)*?\.([A-Z]\w*)\.([a-z]\w*)')
 
@@ -976,9 +980,11 @@ def build(plan: dict, signatures: dict | None = None) -> list[dict]:
         return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': True,
                  'adjusted_time': d.sd.adjusted_time, 'chain': d.sd.request_chain(), 'bip34_ancestor_hex': d.sd.ancestor(),
                  'coins': d.sd.coins_for(blocks), 'blocks_hex': [b.hex() for b in blocks]}]
+    # `header_chain` judges the block on the chain of another candidate height, as for block.contextual_check.
+    chain_of = base(d.header_chain) if d.header_chain else d.ctx
     return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': True,
-             'adjusted_time': d.ctx.adjusted_time, 'chain': [] if d.ctx.prefix else d.ctx.chain,
-             'bip34_ancestor_hex': None if d.ctx.ancestor is None else d.ctx.ancestor.hex(),
+             'adjusted_time': d.ctx.adjusted_time, 'chain': [] if d.ctx.prefix else chain_of.chain,
+             'bip34_ancestor_hex': None if chain_of.ancestor is None else chain_of.ancestor.hex(),
              'coins': d.coins, 'blocks_hex': [b.hex() for b in d.ctx.prefix] + [data.hex()]}]
 
 
@@ -1088,6 +1094,11 @@ def directed_plans() -> list[dict]:
                 'expected': rejected('early-auxpow-block@3086'),
                 'rule': 'the real AuxPoW header of 371,337 on the chain of candidate height 371,336, where legacy '
                         'blocks are allowed (lines 3082 to 3086)'})
+    # The same through block.validate, for the path contextualHeader.earlyAuxpowBlock of section 9.2. The made
+    # block keeps the header and the AuxPoW payload of 371,337, and runs with check_pow false.
+    add(plan(made(371337), [('header_chain', 371336)], rejected('early-auxpow-block@3086'),
+             rule='the made block on the AuxPoW header of 371,337 on the chain of candidate height 371,336, where '
+                  'legacy blocks are allowed (lines 3082 to 3086)'))
     for height in (145000, 371337, 600001, 3464751):
         add(plan(made(height), [('bits_delta', 1)], rejected('bad-diffbits@3090'),
                  rule='nBits is not GetNextWorkRequired (lines 3089 and 3090)'))
@@ -2386,6 +2397,7 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['unreached_sites'] = [k for k, v in report['sites'].items() if not (v['directed'] + v['free'])]
     report['unreached_paths'] = [f'{op} {p}' for op, paths in report['paths'].items() for p, n in paths.items() if not n]
     report['unreachable_conditions'] = UNREACHABLE_CONDITIONS
+    report['paths_of_later_stages'] = LATER_STAGES
     report['signed_cases'] = stats.get('signed', 0)
     report['sigops_1969_bound'] = stats.get('sigops_1969_bound', {})
     report['derived_seeds'] = stats.get('derived_seeds', [])
@@ -2399,6 +2411,7 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
         'condition_5_exclusions': {'count': exclusions, 'cases': completed,
                                    'below_limit': completed > 0 and exclusions < EXCLUSION_LIMIT * completed},
         'condition_6_candidates': sum(counts[k] for k in CANDIDATES),
+        'condition_3_paths': report['unreached_paths'],
         'paths_outside_inventory': sorted(report['paths_outside_inventory']),
         'unreachable_paths': sorted(report['unreachable_paths']),
         'rejections_without_path': report['rejections_without_path'],
@@ -2434,6 +2447,7 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['exit']['pass'] = (not e['condition_1_sites'] and not e['condition_2_conditions']
                               and not e['condition_4_out_of_scope'] and e['condition_5_exclusions']['below_limit']
                               and not e['condition_6_candidates'] and not e['paths_outside_inventory']
+                              and not e['condition_3_paths']
                               and not e['unreachable_paths'] and not e['rejections_without_path']
                               and e['r4_held'] and e.get('r3_held', True) and e.get('r5_held', True)
                               and not e.get('stage2_condition_1') and not e.get('stage2_condition_2')

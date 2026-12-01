@@ -167,7 +167,7 @@ python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/
 ```
 
 The CI run has 400 cases: every directed case, and as many free cases as the budget holds (section 9.3).
-At `ccc87ba` the search took 70 seconds and the self-test 143 seconds on a development machine.
+The search takes about 72 seconds and the self-test about 144 seconds on a development machine.
 CI runners took 1.4 to 1.9 times as long.
 So the step is sized to at most 420 seconds of its 600 at the slower ratio.
 A run with more cases, such as `--cases 3000`, runs more free cases outside CI.
@@ -220,6 +220,7 @@ The run exits with status 1 when one of them fails:
 - The exclusions are 2 percent of the cases or more.
 - A candidate exists.
 - A rejection names a path outside the inventory of section 9.2, or a path of its table of unreachable paths.
+- A counted path of the inventory of section 9.2 has no case (condition 3 of section 9.2). The inventory here has the 68 paths of five operations. The 12 paths of `HeaderRejection`, of `block.header_sequence`, belong to stage 3.
 
 A saved failure has the format `dogelib-campaign-failure/1`, with `plan_kind` `block` and the plan in `plan`.
 It also holds `harness_requests`, the requests that the harness got.

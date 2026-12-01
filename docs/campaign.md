@@ -279,7 +279,9 @@ So the block meets the rules of another height.
 The coins keep their heights.
 The BIP34 ancestor follows the new height: null below 1,034,383, and from it on the hash of the mainnet block at that height.
 A seed of E1 or E2 keeps its chain, so it gets no move and no change of the chain.
-That hash is not `BIP34Hash` of `src/chainparams.cpp` (lines 1877 to 1879), so `ConnectBlock` runs the BIP30 test on every seed of the corpus.
+
+`BIP34Hash` is the hash of block 1,032,483, so the skip of lines 1877 to 1879 never applies.
+So `ConnectBlock` runs the BIP30 test on every seed ([design record 0010, section 2](design/0010-block-validity.md#2-facts-at-the-pin), and [finding 4 of the `ConnectBlock` review](reviews/connect.md)).
 
 The rule of a directed case on a derived seed takes its facts from the real block and Core's coin entries.
 Examples are the fee of a transaction and the claim of the coinbase.
@@ -306,7 +308,17 @@ It also lists the sites of `ConnectBlock`, `CheckTxInputs` and `CheckInputs` tha
 It also gives `sigops_1969_bound`: for each seed, the largest count of signature operations that a state mutation can give the block in `ConnectBlock`.
 That bound counts every input as a P2SH spend, with the accurate count of the last push of its scriptSig.
 It is far below 20,000 for each seed, so `bad-blk-sigops` of line 1969 has no case on a real block.
-`exit` holds the exit conditions of stage 2 for the derived seeds of the run.
+
+`exit` holds the exit conditions of stage 2 for the ranges of the run.
+Each check names what it requires, so a count of zero or an empty list fails it:
+
+- The control of each seed of `HEIGHTS` in each named range.
+- A case on a real block for each site of the three functions, or for line 1969 a bound under 20,001 for every seed.
+- Each move of section 5.3 whose range the run names: `late-legacy-block` from A, `early-auxpow-block` from B, `bad-version` and `bad-cb-amount` from C, and `bad-cb-height` from D.
+- A case of exit condition 4, at least one R3 case of a candidate before the real block, and at least one R5 case. The controls count apart from R3.
+- R4 on every case of `block.validate`, and at least one completed case.
+
+The self-test removes each required class from a complete report, and each removal must fail the gate.
 
 The self-test plants two more mutants on the derived state of short at 10,000:
 

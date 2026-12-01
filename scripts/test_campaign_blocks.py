@@ -732,6 +732,60 @@ def probe_replay(oracle: str, harness: str, record: str) -> int:
     return 0
 
 
+def exit_report():
+    """A report of a run on the nine ranges that meets every exit condition, with its counts and stats."""
+    from derive_states import HEIGHTS
+    report = cb.new_report()
+    for key in cb.REQUIRED_SITES:
+        report['sites'][key]['directed_agreed'] = 1
+    for key in report['conditions']:
+        report['conditions'][key] = 1
+    ranges = list(HEIGHTS)
+    seeds = [f'{n}@{h}' for n in ranges for h in HEIGHTS[n]]
+    report['derived'] = dict.fromkeys(seeds, True)
+    report['real_sites'] = {k: 1 for k, s in cb.SITES.items() if s[0] in cb.STAGE2_FUNCTIONS and k != cb.SIGOPS_1969}
+    report['moved'] = {f'{n} {site}': True for n, site in cb.REQUIRED_MOVES}
+    report['condition_4'] = [dict(agree_in_projection=True, lean_differs_in_set_fields=True, core_differs_in_set_fields=True)]
+    report['validate_cases'] = 10
+    for key in ('r4', 'r3', 'r5', 'controls'):
+        report[key] = {'cases': 10 if key == 'r4' else 1, 'held': 10 if key == 'r4' else 1}
+    stats = dict(derived_ranges=ranges, derived_seeds=seeds, sigops_1969_bound=dict.fromkeys(seeds, 5), twins=True)
+    return report, dict.fromkeys(cb.CLASSES, 0), stats
+
+
+def exit_checks():
+    """Each exit condition of stage 2 requires its cases: removing each required class fails the gate,
+    instead of passing on an empty count or an empty map."""
+    def passes(change=None, completed=10):
+        report, counts, stats = exit_report()
+        if change:
+            change(report, stats)
+        cb.finish_report(report, counts, completed, stats)
+        return report['exit']['pass']
+
+    check(passes(), 'the complete report does not pass')
+    faults = {'no completed case': (None, 0),
+              'no R5 case': (lambda r, s: r.update(r5={'cases': 0, 'held': 0}), 10),
+              'R3 with the controls alone': (lambda r, s: r.update(r3={'cases': 0, 'held': 0}), 10),
+              'a failed R3 case': (lambda r, s: r.update(r3={'cases': 1, 'held': 0}), 10),
+              'R4 on fewer cases than block.validate': (lambda r, s: r.update(r4={'cases': 9, 'held': 9}), 10),
+              'no block.validate case': (lambda r, s: r.update(validate_cases=0, r4={'cases': 0, 'held': 0}), 10),
+              'no case of exit condition 4': (lambda r, s: r.update(condition_4=[]), 10),
+              'a seed without its bound of signature operations':
+                  (lambda r, s: s['sigops_1969_bound'].pop('H@5049002'), 10),
+              'a bound of 20,001 signature operations':
+                  (lambda r, s: s['sigops_1969_bound'].update({'H@5049002': 20001}), 10)}
+    for n, site in cb.REQUIRED_MOVES:
+        faults[f'no move of {n} to {site}'] = (lambda r, s, key=f'{n} {site}': r['moved'].pop(key), 10)
+    for seed in exit_report()[2]['derived_seeds']:
+        faults[f'no control of {seed}'] = (lambda r, s, key=seed: r['derived'].pop(key), 10)
+    for site in exit_report()[0]['real_sites']:
+        faults[f'no real-block case of {site}'] = (lambda r, s, key=site: r['real_sites'].pop(key), 10)
+    for name, (change, completed) in faults.items():
+        check(not passes(change, completed), f'the gate passes with {name}')
+    return len(faults)
+
+
 def state_checks(st):
     """The whole-set twin of a derived seed: an edit of the snapshot keeps a set in order, with the coins
     that the edit adds or removes, and the restricted coins of the real block are entries of the snapshot."""
@@ -820,6 +874,7 @@ def main():
     path_checks()
     print('ok paths: diagnostics give their constructor paths and sites')
     payload_checks()
+    print(f'ok exit: each of {exit_checks()} removals of a required class fails the gate of stage 2')
     print('ok payload: each emitted block keeps its seed\'s AuxPoW payload, and a changed one is dropped and counted')
     walk_checks()
     print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin and the genesis output stop the walk, and an '

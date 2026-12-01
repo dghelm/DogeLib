@@ -245,7 +245,8 @@ def bip34_block_hash() -> bytes:
 
 def bip30_runs(ancestor_hex: str | None) -> bool:
     """ConnectBlock skips BIP30 only when the ancestor at BIP34Height has the hash BIP34Hash (lines 1877
-    to 1879). The mainnet block at that height has another hash, so the test runs on every real chain."""
+    to 1879). BIP34Hash is the hash of block 1,032,483, so on mainnet the test runs at every height
+    (design record 0010, section 2, and docs/reviews/connect.md, finding 4)."""
     return ancestor_hex is None or bytes.fromhex(ancestor_hex) != BIP34_HASH
 
 

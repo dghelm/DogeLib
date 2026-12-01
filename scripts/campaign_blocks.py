@@ -2045,6 +2045,7 @@ def derived_cases(args, stats: dict, deadline: float | None) -> tuple[list[dict]
                 raise DeadlineExpired(f'the deadline passed in the derivation: {error}') from error
             raise
     seeds = cs.available(directory, names)
+    stats['derived_ranges'] = list(names)
     stats['derived_seeds'] = [f'{n}@{h}' for n, h in seeds]
     stats['sigops_1969_bound'] = {f'{n}@{h}': cs.sigop_bound(cs.state(n, h)) for n, h in seeds}
     return (cs.derived_plans(seeds, rejected, script_rejected, ACCEPTED),
@@ -2260,6 +2261,7 @@ def run(args, cases=None) -> dict:
         if not visit(batch, []):
             break
     failures = sum(counts[k] for k in CANDIDATES) + sum(batch_counts.values())
+    stats['twins'] = getattr(args, 'twins', True)
     finish_report(report, counts, completed, stats)
     summary = dict(output=str(output), campaign='rejection', seed=args.seed,
                    budget=dict(cases=args.cases, seconds=args.seconds), selected=len(cases), completed=completed,
@@ -2281,13 +2283,18 @@ def new_report() -> dict:
             'outcomes': {'samples': {k: [] for k in EXCLUSIONS}},
             'other_sites': {}, 'paths_outside_inventory': {}, 'unreachable_paths': {},
             'rejections_without_path': 0,
-            'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0}, 'r5': {'cases': 0, 'held': 0},
+            'validate_cases': 0, 'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0},
+            'r5': {'cases': 0, 'held': 0}, 'controls': {'cases': 0, 'held': 0},
             'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': []}
 
 
 # The sites that exit condition 2 of stage 2 asks for with a real block and both flags true.
 STAGE2_FUNCTIONS = ('ConnectBlock', 'CheckTxInputs', 'CheckInputs')
 SIGOPS_1969 = 'bad-blk-sigops@1969'
+# Exit condition 3 of stage 2: the moved heights of section 5.3, each with the range whose seed the record
+# names for it. A run that names the range must reach the site with that range's seed.
+REQUIRED_MOVES = (('A', 'late-legacy-block@3077'), ('B', 'early-auxpow-block@3086'), ('C', 'bad-version@3115'),
+                  ('D', 'bad-cb-height@3151'), ('C', 'bad-cb-amount@2001'))
 
 
 def record_twins(report: dict, case: dict, ours: dict, core: dict, twins: list, lean: list, theirs: list):
@@ -2298,9 +2305,14 @@ def record_twins(report: dict, case: dict, ours: dict, core: dict, twins: list, 
     held = twin_fault(case, ours, core, twins, lean, theirs) is None
     report['r4']['cases'] += 1
     report['r4']['held'] += held
-    if p.get('committed') or p.get('then_real'):
+    # R3 counts the rejected candidates before the real block. The controls of exit condition 1, which
+    # check the same line of expected.jsonl without a candidate, count apart.
+    if p.get('then_real'):
         report['r3']['cases'] += 1
         report['r3']['held'] += held
+    elif p.get('committed'):
+        report['controls']['cases'] += 1
+        report['controls']['held'] += held
     seed = p.get('seed') or {}
     if seed.get('kind') != 'derived':
         return
@@ -2313,7 +2325,7 @@ def record_twins(report: dict, case: dict, ours: dict, core: dict, twins: list, 
         report['r5']['held'] += ok
     expected = p.get('expected') or {}
     if p.get('moved'):
-        report['moved'][f"{expected.get('site')} from {key}"] = ok
+        report['moved'][f"{seed['range']} {expected.get('site')}"] = ok
     if (p['mode'] == 'directed' and expected.get('site') in SITES and SITES[expected['site']][0] in STAGE2_FUNCTIONS
             and case['requests'][-1]['check_pow'] and case['requests'][-1]['check_merkle_root'] and ok):
         report['real_sites'][expected['site']] = report['real_sites'].get(expected['site'], 0) + 1
@@ -2334,6 +2346,7 @@ def record_case(report: dict, case: dict, ours, theirs, kind):
     classes = p['class'] if isinstance(p['class'], list) else [p['class']]
     for cls in classes:
         report['classes'].setdefault(cls, {'cases': 0, 'sites': {}})['cases'] += 1
+    report['validate_cases'] += op == 'block.validate'
     if ours is None:
         return
     lean_records, core_records = records(op, ours[-1]), records(op, theirs[-1])
@@ -2376,38 +2389,53 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['signed_cases'] = stats.get('signed', 0)
     report['sigops_1969_bound'] = stats.get('sigops_1969_bound', {})
     report['derived_seeds'] = stats.get('derived_seeds', [])
+    report['derived_ranges'] = stats.get('derived_ranges', [])
+    twins = stats.get('twins', True)
     exclusions = sum(counts[k] for k in EXCLUSIONS)
     report['exit'] = {
         'condition_1_sites': [k for k in REQUIRED_SITES if not report['sites'][k]['directed_agreed']],
         'condition_2_conditions': [k for k, n in report['conditions'].items() if not n],
         'condition_4_out_of_scope': sorted(k for k in report['other_sites']),
         'condition_5_exclusions': {'count': exclusions, 'cases': completed,
-                                   'below_limit': exclusions < EXCLUSION_LIMIT * max(completed, 1)},
+                                   'below_limit': completed > 0 and exclusions < EXCLUSION_LIMIT * completed},
         'condition_6_candidates': sum(counts[k] for k in CANDIDATES),
         'paths_outside_inventory': sorted(report['paths_outside_inventory']),
         'unreachable_paths': sorted(report['unreachable_paths']),
         'rejections_without_path': report['rejections_without_path'],
-        'r4_held': report['r4']['cases'] == report['r4']['held'],
-        'r3_held': report['r3']['cases'] == report['r3']['held'],
-        'r5_held': report['r5']['cases'] == report['r5']['held'],
+        # R4 on every case of block.validate, when the run has twins. The runs of the self-test's
+        # mutants of stage 1 skip them, and their exit is not a gate.
+        'r4_held': (not twins or (report['validate_cases'] > 0 and report['r4']['cases'] == report['validate_cases']
+                                  and report['r4']['held'] == report['r4']['cases'])),
     }
-    if report['derived_seeds']:
-        # Stage 2: exit condition 1 for each derived seed of the run, condition 2 (a real-block case of each
-        # site, or the bound of signature operations that a state mutation can reach), and condition 4.
+    ranges = report['derived_ranges']
+    if ranges:
+        # Stage 2. Every check names what it requires, so an empty count or an empty map fails it.
+        from derive_states import HEIGHTS
+        required = [f'{n}@{h}' for n in ranges for h in HEIGHTS[n]]
         real = [k for k, s in SITES.items() if s[0] in STAGE2_FUNCTIONS]
-        bound = max(report['sigops_1969_bound'].values(), default=0)
-        report['exit']['stage2_condition_1'] = [k for k in report['derived_seeds'] if report['derived'].get(k) is not True]
-        report['exit']['stage2_condition_2'] = [k for k in real if not report['real_sites'].get(k)
-                                                and not (k == SIGOPS_1969 and bound <= 20000)]
-        report['exit']['stage2_condition_3'] = sorted(k for k, ok in report['moved'].items() if not ok)
-        report['exit']['stage2_condition_4'] = any(c['agree_in_projection'] and c['lean_differs_in_set_fields']
-                                                   and c['core_differs_in_set_fields'] for c in report['condition_4'])
+        bounds = report['sigops_1969_bound']
+        e = report['exit']
+        # Condition 1: the control of each seed of the named ranges gives its line of expected.jsonl.
+        e['stage2_condition_1'] = [k for k in required if report['derived'].get(k) is not True]
+        # Condition 2: a real-block case of each site, or for line 1969 the bound of every seed under 20,001.
+        sigops_bound = all(k in bounds for k in required) and max((bounds[k] for k in required), default=20001) <= 20000
+        e['stage2_condition_2'] = [k for k in real if not report['real_sites'].get(k)
+                                   and not (k == SIGOPS_1969 and sigops_bound)]
+        # Condition 3: each required move of a named range reaches its site.
+        e['stage2_condition_3'] = [f'{n} {site}' for n, site in REQUIRED_MOVES
+                                   if n in ranges and report['moved'].get(f'{n} {site}') is not True]
+        # Condition 4: a case whose two runs differ in the fields of the whole set and agree in the projection.
+        e['stage2_condition_4'] = any(c['agree_in_projection'] and c['lean_differs_in_set_fields']
+                                      and c['core_differs_in_set_fields'] for c in report['condition_4'])
+        # R3 and R5: at least one case of each, and every one held.
+        e['r3_held'] = report['r3']['cases'] > 0 and report['r3']['held'] == report['r3']['cases']
+        e['r5_held'] = report['r5']['cases'] > 0 and report['r5']['held'] == report['r5']['cases']
     e = report['exit']
     report['exit']['pass'] = (not e['condition_1_sites'] and not e['condition_2_conditions']
                               and not e['condition_4_out_of_scope'] and e['condition_5_exclusions']['below_limit']
                               and not e['condition_6_candidates'] and not e['paths_outside_inventory']
                               and not e['unreachable_paths'] and not e['rejections_without_path']
-                              and e['r4_held'] and e['r3_held'] and e['r5_held']
+                              and e['r4_held'] and e.get('r3_held', True) and e.get('r5_held', True)
                               and not e.get('stage2_condition_1') and not e.get('stage2_condition_2')
                               and not e.get('stage2_condition_3') and e.get('stage2_condition_4', True))
 

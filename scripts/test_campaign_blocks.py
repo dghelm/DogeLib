@@ -21,6 +21,7 @@ The test checks, without a network:
 
 import argparse
 import copy
+import hashlib
 import json
 import pathlib
 import re
@@ -273,6 +274,37 @@ def accepted(record: dict, lean: bool) -> dict:
 
 DER_TEXT = 'non-mandatory-script-verify-flag (Non-canonical DER signature)'
 
+# The sites of the class *Coins and inputs* (section 5.3).
+COINS_AND_INPUTS = ('bad-txns-inputs-missingorspent', 'bad-txns-premature-spend-of-coinbase',
+                    'bad-txns-inputvalues-outofrange', 'bad-txns-in-belowout')
+
+
+def trigger_k5(request: dict, response: dict) -> bool:
+    """K5: a rejected candidate of the class *Coins and inputs* in a block.validate result."""
+    ok = response.get('ok') if request.get('op') == 'block.validate' else None
+    return isinstance(ok, dict) and any(r['valid'] is False and (r['reject_reason'] or '').split(' (')[0] in COINS_AND_INPUTS
+                                        for r in ok.get('blocks', []))
+
+
+def trigger_k6(request: dict) -> bool:
+    """K6: a real block, with both flags true, and a supplied coin under the ID of its second transaction."""
+    if request.get('op') != 'block.validate' or 'coins' not in request or not request['check_pow']:
+        return False
+    ids = {e['txid_hex'] for e in request['coins']}
+    for raw in request.get('blocks_hex', []):
+        _, txs = cb.split_block(bytes.fromhex(raw))
+        if len(txs) > 1 and cb.read_tx(txs[1], 0)[0]['txid'].hex() in ids:
+            return True
+    return False
+
+
+def plant_k5(response: dict) -> dict:
+    """Report the digests of a set in which one spend of the rejected candidate took effect: one coin less."""
+    ok = response['ok']
+    ok['set_digest_hex'] = hashlib.sha256(bytes.fromhex(ok['set_digest_hex'])).hexdigest()
+    ok['set_coins'] -= 1
+    return response
+
 
 def plant(mode: str, request: dict, response: dict) -> dict:
     """The response of a planted program of K1 to K4 (section 10)."""
@@ -309,6 +341,12 @@ def wrap(mode: str, program: str, args: list[str]) -> int:
             response = dict(id=response['id'], error=error)
         if mode in ('K1', 'K2', 'K3', 'K4'):
             response = plant(mode, request, response)
+        if mode == 'K5' and trigger_k5(request, response):
+            response = plant_k5(response)
+        if mode == 'K6' and trigger_k6(request) and 'ok' in response and response['ok']['blocks']:
+            blocks = response['ok']['blocks']
+            if blocks[-1]['valid'] is False:
+                blocks[-1] = accepted(blocks[-1], lean=True)
         if mode == 'out-of-domain' and request.get('op') == 'block.validate' and 'ok' in response:
             # The planted oracle ends the range at the last block, and keeps the records before it.
             last = len(request['blocks_hex']) - 1
@@ -343,10 +381,12 @@ def left() -> float:
 SIGNER = None     # core-signer, set by main
 
 
-def options(output, oracle, harness, cases=None):
+def options(output, oracle, harness, cases=None, twins=False):
+    """The arguments of a run. The runs of the mutants of stage 1 measure detection, and skip the twins of
+    R3 and R4, which the search itself runs on every case (section 9.3)."""
     return argparse.Namespace(campaign='rejection', seed=CI_SEED, cases=cases or len(cb.directed_plans()),
                               seconds=left(), timeout=120, batch_size=64, output=str(output),
-                              oracle=oracle, harness=harness, signer=SIGNER)
+                              oracle=oracle, harness=harness, signer=SIGNER, twins=twins, jobs=4)
 
 
 def replay(record_path, oracle, harness) -> dict:
@@ -573,6 +613,34 @@ def gone(pid_file: pathlib.Path) -> bool:
     return not pid_file.exists() or not alive(pid_file)
 
 
+def parallel_stop_checks(tmp: pathlib.Path):
+    """The whole-set twins of R4 run as children of threads (stage 2). The signal handler kills every
+    active child, and no child starts after it, in any thread."""
+    import campaign
+    import signal
+    import threading
+    hung = [helper(tmp, f'hung-twin-{i}', 30) for i in range(4)]
+    threads = [threading.Thread(target=campaign.execute, args=(program, [{'id': 'x'}], 120)) for program, _ in hung]
+    for thread in threads:
+        thread.start()
+    limit = time.monotonic() + 10
+    while not all(pid.exists() for _, pid in hung) and time.monotonic() < limit:
+        time.sleep(0.05)
+    check(all(pid.exists() for _, pid in hung), 'the four twin children did not start')
+    try:
+        campaign.kill_active(signal.SIGTERM, None)
+        check(False, 'the handler did not exit')
+    except SystemExit as error:
+        check(error.code == 143, f'the handler exited with {error.code}')
+    for thread in threads:
+        thread.join(10)
+    check(all(gone(pid) for _, pid in hung), 'a twin child outlived the signal')
+    late, late_pid = helper(tmp, 'late-twin', 0)
+    result = campaign.execute(late, [{'id': 'x'}], 120)
+    check(result.get('error', {}).get('code') == 'STOPPED' and not late_pid.exists(), 'a child started after the signal')
+    campaign.STOPPED.clear()
+
+
 def deadline_checks(tmp: pathlib.Path):
     """Section 9.3: a replay child gets only the time left when it starts, no child starts after the
     deadline, and the backstop's signal ends the active child's process group. No check depends on the
@@ -610,6 +678,10 @@ def deadline_checks(tmp: pathlib.Path):
     probe.send_signal(signal.SIGTERM)
     status = probe.wait(timeout=min(60, left()))
     check(status == 143, f'the backstop gave status {status}')
+    # SIGKILL ends the process group asynchronously, so the dead harness can stay visible for a moment.
+    limit = time.monotonic() + 5
+    while harness_pid.exists() and alive(harness_pid) and time.monotonic() < limit:
+        time.sleep(0.05)
     check(harness_pid.exists() and not alive(harness_pid), 'the hung harness outlived the backstop')
     signing_deadline_checks(tmp)
 
@@ -664,6 +736,132 @@ def probe_replay(oracle: str, harness: str, record: str) -> int:
     return 0
 
 
+def exit_report():
+    """A report of a run on the nine ranges that meets every exit condition, with its counts and stats."""
+    from derive_states import HEIGHTS
+    report = cb.new_report()
+    for key in cb.REQUIRED_SITES:
+        report['sites'][key]['directed_agreed'] = 1
+    for key in report['conditions']:
+        report['conditions'][key] = 1
+    for paths in report['paths'].values():
+        for path in paths:
+            paths[path] = 1
+    ranges = list(HEIGHTS)
+    seeds = [f'{n}@{h}' for n in ranges for h in HEIGHTS[n]]
+    report['derived'] = dict.fromkeys(seeds, True)
+    report['real_sites'] = {k: 1 for k, s in cb.SITES.items() if s[0] in cb.STAGE2_FUNCTIONS and k != cb.SIGOPS_1969}
+    report['moved'] = {f'{n} {site}': True for n, site in cb.REQUIRED_MOVES}
+    report['condition_4'] = [dict(agree_in_projection=True, lean_differs_in_set_fields=True, core_differs_in_set_fields=True)]
+    report['validate_cases'] = 10
+    for key in ('r4', 'r3', 'r5', 'controls'):
+        report[key] = {'cases': 10 if key == 'r4' else 1, 'held': 10 if key == 'r4' else 1}
+    stats = dict(derived_ranges=ranges, derived_seeds=seeds, sigops_1969_bound=dict.fromkeys(seeds, 5), twins=True)
+    return report, dict.fromkeys(cb.CLASSES, 0), stats
+
+
+def exit_checks():
+    """Each exit condition of stage 2 requires its cases: removing each required class fails the gate,
+    instead of passing on an empty count or an empty map."""
+    def passes(change=None, completed=10):
+        report, counts, stats = exit_report()
+        if change:
+            change(report, stats)
+        cb.finish_report(report, counts, completed, stats)
+        return report['exit']['pass']
+
+    check(passes(), 'the complete report does not pass')
+    faults = {'no completed case': (None, 0),
+              'no R5 case': (lambda r, s: r.update(r5={'cases': 0, 'held': 0}), 10),
+              'R3 with the controls alone': (lambda r, s: r.update(r3={'cases': 0, 'held': 0}), 10),
+              'a failed R3 case': (lambda r, s: r.update(r3={'cases': 1, 'held': 0}), 10),
+              'R4 on fewer cases than block.validate': (lambda r, s: r.update(r4={'cases': 9, 'held': 9}), 10),
+              'no block.validate case': (lambda r, s: r.update(validate_cases=0, r4={'cases': 0, 'held': 0}), 10),
+              'no case of exit condition 4': (lambda r, s: r.update(condition_4=[]), 10),
+              'a seed without its bound of signature operations':
+                  (lambda r, s: s['sigops_1969_bound'].pop('H@5049002'), 10),
+              'a bound of 20,001 signature operations':
+                  (lambda r, s: s['sigops_1969_bound'].update({'H@5049002': 20001}), 10)}
+    for n, site in cb.REQUIRED_MOVES:
+        faults[f'no move of {n} to {site}'] = (lambda r, s, key=f'{n} {site}': r['moved'].pop(key), 10)
+    for seed in exit_report()[2]['derived_seeds']:
+        faults[f'no control of {seed}'] = (lambda r, s, key=seed: r['derived'].pop(key), 10)
+    for site in exit_report()[0]['real_sites']:
+        faults[f'no real-block case of {site}'] = (lambda r, s, key=site: r['real_sites'].pop(key), 10)
+    for op, paths in cb.INVENTORY.items():
+        for path in paths:
+            faults[f'no case of the path {op} {path}'] = (lambda r, s, op=op, path=path: r['paths'][op].update({path: 0}), 10)
+    for name, (change, completed) in faults.items():
+        check(not passes(change, completed), f'the gate passes with {name}')
+    return len(faults)
+
+
+def state_checks(st):
+    """The whole-set twin of a derived seed: an edit of the snapshot keeps a set in order, with the coins
+    that the edit adds or removes, and the restricted coins of the real block are entries of the snapshot."""
+    import campaign_states as cs
+    from oracle_block_validate import snapshot_summary
+    base = snapshot_summary(st.data)
+    check(st.whole({}) == st.data, 'an empty edit changes the snapshot')
+    first, last = st.txids[0], st.txids[-1]
+    removed = st.whole({first: None, last: None})
+    added_id = bytes(31) + b'\x01'
+    added = st.whole({added_id: {'txid_hex': added_id.hex(), 'coinbase': False, 'height': 1,
+                                 'outputs': [{'n': 0, 'value': '5', 'script_hex': '51'}]}})
+    n_first, n_last = (len(st.entry(x)['outputs']) for x in (first, last))
+    check(snapshot_summary(removed)[1] == base[1] - n_first - n_last, 'a removal of the first and last entries')
+    check(snapshot_summary(added)[1] == base[1] + 1 and added.startswith(cs.records_of(st.entry(added_id) or {
+        'txid_hex': added_id.hex(), 'coinbase': False, 'height': 1, 'outputs': [{'n': 0, 'value': '5', 'script_hex': '51'}]})),
+          'an insertion before the first entry')
+    sd = cs.StateDraft(st)
+    coins = sd.coins_for([st.block])
+    check(coins and all(st.entry(bytes.fromhex(e['txid_hex'])) == e for e in coins), 'restricted coins of the snapshot')
+
+
+def stage2_checks(tmp: pathlib.Path, oracle: str, harness: str, corpus: pathlib.Path):
+    """K5 and K6 of section 10, on the derived state of the short range (stage 2, exit condition 5 in part)."""
+    import campaign_states as cs
+    opts = options(tmp / 'stage2', oracle, harness, twins=True)
+    opts.ranges, opts.corpus, opts.derived = ['short'], str(corpus), str(tmp / 'derived')
+    stats = {}
+    try:
+        directed, _ = cb.derived_cases(opts, stats, _deadline)
+    except cb.DeadlineExpired as error:
+        check(False, f'the budget of section 9.3 expired: {error}')
+    state_checks(cs.state('short', 10000))
+    print('ok states: an edit of the snapshot keeps a set in order, and the restricted coins are its entries')
+    plans = {'K5': [p for p in directed if p.get('then_real')],
+             'K6': [p for p in directed if [m['op'] for m in p['mutations']] == ['coin_bip30']
+                    and p['mutations'][0]['value'] == {'tx': 1}]}
+    for mode, side, expected in (('K5', 'core', 'digest'), ('K6', 'lean', 'verdict')):
+        check(plans[mode], f'{mode}: no directed case of its trigger')
+        cases = []
+        for i, p in enumerate(plans[mode]):
+            requests = cb.build(p)
+            for j, r in enumerate(requests):
+                r['id'] = f'rejection-{i}-{j}'
+            cases.append({'plan': p, 'requests': requests, 'case_index': i})
+        lean, core = oracle, harness
+        if side == 'core':
+            core = wrapper(tmp / f'{mode}-core', mode, harness)
+        else:
+            lean = wrapper(tmp / f'{mode}-lean', mode, oracle)
+        run_opts = options(tmp / mode, lean, core, len(cases), twins=True)
+        summary = cb.run(run_opts, cases)
+        counts = summary['counts']
+        check(counts[expected] == len(cases) and summary['failures'] == len(cases), f'{mode}: {counts}')
+        records = [(path, json.loads(pathlib.Path(path).read_text())) for path in summary['saved']]
+        check(all(r['class'] == expected and r['failing_side'] == side for _, r in records),
+              f'{mode}: class or side {[(r["class"], r["failing_side"]) for _, r in records]}')
+        if mode == 'K6':
+            check(all(any(trigger_k6(q) for q in r['requests']) for _, r in records), 'K6: a saved failure lost its trigger')
+        for path, _ in records:
+            check(replay(path, lean, core)['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
+        check(replay(records[0][0], oracle, harness)['reproduced'] is False, f'{mode} reproduces without the planted fault')
+        print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, each replays with the planted '
+              'program and not without it')
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == '--wrap':
         return wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
@@ -673,6 +871,8 @@ def main():
     parser.add_argument('oracle')
     parser.add_argument('harness')
     parser.add_argument('signer')
+    parser.add_argument('--corpus', default=str(ROOT / 'build/conformance'),
+                        help='the ranges of scripts/conformance.py fetch; K5 and K6 use the short range')
     args = parser.parse_args()
     global SIGNER
     SIGNER = str(pathlib.Path(args.signer).resolve())
@@ -684,6 +884,7 @@ def main():
     path_checks()
     print('ok paths: diagnostics give their constructor paths and sites')
     payload_checks()
+    print(f'ok exit: each of {exit_checks()} removals of a required class or path fails the gate')
     print('ok payload: each emitted block keeps its seed\'s AuxPoW payload, and a changed one is dropped and counted')
     walk_checks()
     print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin and the genesis output stop the walk, and an '
@@ -695,8 +896,9 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rejection-selftest-', dir=base) as tmp:
         tmp = pathlib.Path(tmp)
         deadline_checks(tmp)
+        parallel_stop_checks(tmp)
         print('ok deadline: a replay or signing child gets the time left, none starts after the deadline, and '
-              'the backstop kills the active child')
+              'the backstop kills the active child, and every child of the parallel twins, and no child starts after it')
         # The exclusions, each with a request that passes its domain check.
         requests = exclusion_cases()
         names = ('unsupported', 'refusal', 'value-in', 'reward', 'control')
@@ -753,6 +955,7 @@ def main():
                 check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')
+        stage2_checks(tmp, oracle, harness, pathlib.Path(args.corpus))
     print('0 failures')
     return 0
 

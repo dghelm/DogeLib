@@ -14,6 +14,7 @@ import random
 import shlex
 import signal
 import subprocess
+import threading
 import sys
 import time
 
@@ -51,24 +52,36 @@ def selected_cases(names, seed):
 # The children that run_captured is waiting for. Each runs in its own session, so a signal to the
 # caller's process group does not reach it; `kill_active` ends their process groups.
 ACTIVE = set()
+# A child starts and joins ACTIVE under START, and a signal handler sets STOPPED under it. So a child of
+# another thread either is in ACTIVE when the handler kills it, or never starts. START is reentrant,
+# because the handler runs in the main thread, which can hold it.
+START = threading.RLock()
+STOPPED = threading.Event()
 
 
 def kill_active(*_):
-    """Kill the process group of each active child. As a signal handler, then exit with status 143."""
-    for proc in list(ACTIVE):
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    """Kill the process group of each active child. As a signal handler, stop every later start, and
+    then exit with status 143."""
+    with START:
+        if _:
+            STOPPED.set()
+        for proc in list(ACTIVE):
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
     if _:
         raise SystemExit(143)
 
 
 def run_captured(program, args, data, timeout, capture):
     """Capture bytes losslessly, including invalid UTF-8 and output before a timeout."""
-    proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, start_new_session=True)
-    ACTIVE.add(proc)
+    with START:
+        if STOPPED.is_set():
+            raise RunError('STOPPED', f'{program}: not started after a signal', capture)
+        proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, start_new_session=True)
+        ACTIVE.add(proc)
     timed_out = False
     try:
         out, err = proc.communicate(data.encode(), timeout=timeout)
@@ -592,6 +605,14 @@ def main():
     run.add_argument('--seconds', type=positive, default=600)
     run.add_argument('--timeout', type=positive, default=60)
     run.add_argument('--batch-size', type=positive_int, default=2000)
+    run.add_argument('--ranges', nargs='+', choices=('short', 'A', 'B', 'C', 'D', 'E1', 'E2', 'F', 'H'),
+                     help='rejection: the corpus ranges whose derived states seed the class Supplied state (stage 2)')
+    run.add_argument('--corpus', default=str(ROOT / 'build/conformance'),
+                     help='rejection: the ranges of scripts/conformance.py fetch')
+    run.add_argument('--derived', default=str(ROOT / 'build/derived'),
+                     help='rejection: the directory of the derived states that the harness writes')
+    run.add_argument('--jobs', type=positive_int, default=4,
+                     help='rejection: the whole-set twins of R4 that run at once')
     run.add_argument('--inputs', nargs='+', choices=INPUTS, default=list(INPUTS[:3]))
     run.add_argument('--output', required=True, help='parent directory for fresh runs under build/campaign/')
     again = commands.add_parser('replay')

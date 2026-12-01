@@ -167,8 +167,11 @@ python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/
 ```
 
 The CI run has 400 cases: every directed case, and as many free cases as the budget holds (section 9.3).
-The search takes about 73 seconds and the self-test about 142 seconds on a development machine.
-At `ce2cd35` the CI step took 473 seconds, 2.2 times as long, with 127 of its 600 seconds left.
+The search takes about 72 seconds on a development machine. The self-test, with the reductions of K1, K5 and K6, takes about 174 seconds.
+
+The CI step took 473 seconds without the reductions at `ce2cd35`, 2.2 times its local time.
+With them it took 378 seconds at `f251b20`, 1.5 times its local time.
+At the ratio of 2.2 the step with the reductions would take about 540 of its 600 seconds.
 A run with more cases, such as `--cases 3000`, runs more free cases outside CI.
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.

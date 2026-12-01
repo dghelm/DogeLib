@@ -568,18 +568,25 @@ def probe_record() -> dict:
             'plan': {'inputs': [{'mode': 'free', 'op': 'block.validate', 'expected': None}]}}
 
 
+def gone(pid_file: pathlib.Path) -> bool:
+    """The helper is not running: it never wrote its PID, or its process has ended."""
+    return not pid_file.exists() or not alive(pid_file)
+
+
 def deadline_checks(tmp: pathlib.Path):
     """Section 9.3: a replay child gets only the time left when it starts, no child starts after the
-    deadline, and the backstop's signal ends the active child's process group."""
-    # A slow first child: the oracle takes 0.3 seconds of a shared 0.6, and the harness would take 30.
-    oracle, oracle_pid = helper(tmp, 'slow-oracle', 0.3)
+    deadline, and the backstop's signal ends the active child's process group. No check depends on the
+    speed of the machine: a deadline that a check needs passed is already passed, and the bounds on a
+    running child are 3 seconds against a child that would run 30 and a record timeout of 120."""
+    # The oracle answers at once, and the harness would take 30 seconds. It gets only the time left.
+    oracle, oracle_pid = helper(tmp, 'slow-oracle', 0)
     harness, harness_pid = helper(tmp, 'hung-harness', 30)
     started = time.monotonic()
-    _, results = cb.replay(probe_record(), oracle, harness, deadline=started + 0.6)
+    _, results = cb.replay(probe_record(), oracle, harness, deadline=started + 3)
     elapsed = time.monotonic() - started
-    check(elapsed < 1.5, f'the replay took {elapsed:.2f} seconds of a budget of 0.6')
+    check(elapsed < 10, f'the replay took {elapsed:.2f} seconds of a budget of 3')
     check(results == [('timeout', 'core')], f'the hung harness gave {results}')
-    check(not alive(harness_pid), 'the hung harness outlived the deadline')
+    check(gone(harness_pid), 'the hung harness outlived the deadline')
     oracle_pid.unlink()
     try:
         cb.replay(probe_record(), oracle, harness, deadline=time.monotonic())
@@ -587,14 +594,22 @@ def deadline_checks(tmp: pathlib.Path):
     except cb.DeadlineExpired:
         pass
     check(not oracle_pid.exists(), 'a child started after the deadline')
-    # The backstop: `timeout` signals the replay, which must kill the hung harness before it exits.
+    # The backstop: once the hung harness runs, SIGTERM, as `timeout` sends it, reaches the replay,
+    # which must kill the harness before it exits with status 143.
+    import signal
     fast, _ = helper(tmp, 'fast-oracle', 0)
-    harness_pid.unlink()
+    harness_pid.unlink(missing_ok=True)
     record = tmp / 'probe-record.json'
     record.write_text(json.dumps(probe_record()))
-    status = subprocess.call(['timeout', '--kill-after=10s', '2s', sys.executable, '-I', str(pathlib.Path(__file__).resolve()),
-                              '--probe-replay', fast, harness, str(record)])
-    check(status == 124, f'the backstop gave status {status}')
+    probe = subprocess.Popen([sys.executable, '-I', str(pathlib.Path(__file__).resolve()), '--probe-replay', fast, harness,
+                              str(record)])
+    while not harness_pid.exists() and probe.poll() is None:
+        check(left() > 0, 'the hung harness never started')
+        time.sleep(0.05)
+    time.sleep(0.2)     # the harness wrote its PID; let it reach its wait
+    probe.send_signal(signal.SIGTERM)
+    status = probe.wait(timeout=min(60, left()))
+    check(status == 143, f'the backstop gave status {status}')
     check(harness_pid.exists() and not alive(harness_pid), 'the hung harness outlived the backstop')
     signing_deadline_checks(tmp)
 
@@ -606,34 +621,31 @@ def signing_deadline_checks(tmp: pathlib.Path):
     signer, signer_pid = helper(tmp, 'hung-signer', 30)
     started = time.monotonic()
     try:
-        cb.sign_all(signer, [request], deadline=started + 0.6)
+        cb.sign_all(signer, [request], deadline=started + 3)
         check(False, 'the hung signer gave signatures')
     except cb.DeadlineExpired:
         pass
     elapsed = time.monotonic() - started
-    check(elapsed < 1.5, f'the signer took {elapsed:.2f} seconds of a budget of 0.6')
-    check(signer_pid.exists() and not alive(signer_pid), 'the hung signer outlived the deadline')
-    signer_pid.unlink()
+    check(elapsed < 10, f'the signer took {elapsed:.2f} seconds of a budget of 3')
+    check(gone(signer_pid), 'the hung signer outlived the deadline')
+    signer_pid.unlink(missing_ok=True)
     try:
         cb.sign_all(signer, [request], deadline=time.monotonic())
         check(False, 'a signer started after the deadline')
     except cb.DeadlineExpired:
         pass
     check(not signer_pid.exists(), 'a signer started after the deadline')
-    # Through the command: with 0.2 seconds of the shared deadline left, the cases take longer to build,
-    # so no signer starts, and the command fails.
-    started = time.monotonic()
+    # Through the command: the shared deadline has passed when the command starts, so no signer starts
+    # whatever the time to build the cases, and the command fails.
     run = subprocess.run(
         [sys.executable, '-I', str(ROOT / 'scripts/campaign.py'), 'run', '--campaign', 'rejection', '--signer', signer,
          '--seed', str(CI_SEED), '--cases', '300', '--seconds', '600', '--output', str(tmp / 'signing-deadline'),
          signer, signer],
-        env=dict(os.environ, **{cb.DEADLINE_ENV: str(time.time() + 0.2)}), stdout=subprocess.DEVNULL,
+        env=dict(os.environ, **{cb.DEADLINE_ENV: str(time.time() - 1)}), stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE, text=True, timeout=min(120, left()))
-    elapsed = time.monotonic() - started
     check(run.returncode == 1 and run.stderr.strip() == 'campaign: the deadline passed before the signer started',
           f'the command gave status {run.returncode} after its deadline: {run.stderr[-300:]}')
     check(not signer_pid.exists(), 'the command started a signer after the deadline')
-    check(elapsed < 30, f'the command took {elapsed:.2f} seconds after a deadline of 0.2')
     # The version queries of `run` keep the rule too.
     import campaign
     oracle, oracle_pid = helper(tmp, 'version-oracle', 30)

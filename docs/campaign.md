@@ -162,7 +162,7 @@ Its harness is the trap build `core-oracle-trap`, which ends on a signed overflo
 
 ```bash
 python3 -I scripts/conformance.py fetch short D
-python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 400 --seconds 600 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 400 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
 python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
 
@@ -309,6 +309,8 @@ Each case of `block.validate` has twin requests:
 A failure of R3 or R4 names the program that differs from itself, so the search can name the failing side of a digest difference.
 The oracle reads a whole snapshot slowly: about 19 seconds for the 495,634 coins of D at 1,034,384, against 0.6 seconds for the harness.
 So the twins with `coins_file` run as separate children, `--jobs` at a time, and each child gets only the time left of the deadline.
+The CI search allows 180 seconds a request, because four such twins of D at once took more than 60 seconds on a runner.
+A twin that passes the limit is a `timeout` candidate, and `exit` also counts it as `whole_set_twin_timeouts`.
 
 The report adds the counts of R3, R4 and R5, the control of each derived seed and the outcome of each move.
 It also lists the sites of `ConnectBlock`, `CheckTxInputs` and `CheckInputs` that a case reached on a real block with both flags true.

@@ -678,6 +678,10 @@ def deadline_checks(tmp: pathlib.Path):
     probe.send_signal(signal.SIGTERM)
     status = probe.wait(timeout=min(60, left()))
     check(status == 143, f'the backstop gave status {status}')
+    # SIGKILL ends the process group asynchronously, so the dead harness can stay visible for a moment.
+    limit = time.monotonic() + 5
+    while harness_pid.exists() and alive(harness_pid) and time.monotonic() < limit:
+        time.sleep(0.05)
     check(harness_pid.exists() and not alive(harness_pid), 'the hung harness outlived the backstop')
     signing_deadline_checks(tmp)
 

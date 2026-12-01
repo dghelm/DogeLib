@@ -2235,6 +2235,9 @@ def run(args, cases=None) -> dict:
                 result = classify(case, ours, theirs)
                 if case['case_index'] in twin_errors:
                     side, error = twin_errors[case['case_index']]
+                    if error['code'] == 'TIMEOUT' and any('coins_file' in r for _, r in own):
+                        # A slow runner shows here, apart from the other candidates (section 9.3).
+                        report['whole_set_twin_timeouts'] += 1
                     result = ('timeout' if error['code'] == 'TIMEOUT' else 'crash', side,
                               f"a twin request: {error['message']}", error['code'], 'R4')
                 elif own:
@@ -2294,7 +2297,7 @@ def new_report() -> dict:
             'outcomes': {'samples': {k: [] for k in EXCLUSIONS}},
             'other_sites': {}, 'paths_outside_inventory': {}, 'unreachable_paths': {},
             'rejections_without_path': 0,
-            'validate_cases': 0, 'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0},
+            'validate_cases': 0, 'whole_set_twin_timeouts': 0, 'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0},
             'r5': {'cases': 0, 'held': 0}, 'controls': {'cases': 0, 'held': 0},
             'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': []}
 
@@ -2412,6 +2415,8 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
                                    'below_limit': completed > 0 and exclusions < EXCLUSION_LIMIT * completed},
         'condition_6_candidates': sum(counts[k] for k in CANDIDATES),
         'condition_3_paths': report['unreached_paths'],
+        # Each is also a `timeout` candidate. The count tells a slow runner from another candidate.
+        'whole_set_twin_timeouts': report['whole_set_twin_timeouts'],
         'paths_outside_inventory': sorted(report['paths_outside_inventory']),
         'unreachable_paths': sorted(report['unreachable_paths']),
         'rejections_without_path': report['rejections_without_path'],

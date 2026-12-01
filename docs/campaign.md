@@ -225,7 +225,8 @@ It also checks that a malformed result of Core, an undocumented oracle error and
 Section 9.3 gives the search and its self-test ten minutes together.
 In CI both commands read one deadline, in seconds since the epoch, from `DOGELIB_REJECTION_DEADLINE`.
 Each run, each replay and each child process stops at it, and the command fails.
-A replay gives each child only the time left when it starts, and starts no child after the deadline.
+Each child gets only the time left when it starts, and no child starts after the deadline.
+The children are the oracle and the harness of each batch and replay, `core-signer`, and the version queries and `git` commands of the metadata.
 Without the variable, each command has its own 600 seconds.
 
 Each child runs in its own session, which a signal to the command does not reach.

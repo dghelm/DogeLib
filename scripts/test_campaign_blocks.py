@@ -155,7 +155,8 @@ def payload_checks():
             pass
     stats = dict(cases=0)
     args = argparse.Namespace(seed=CI_SEED, cases=len(cb.directed_plans()) + 300, signer=SIGNER)
-    _, stats = cb.make_cases(args)
+    left()
+    _, stats = cb.make_cases(args, _deadline)
     check(stats['payload_changed'] > 0, 'the free mode never met the payload rule, so the count is not tested')
 
 
@@ -595,6 +596,53 @@ def deadline_checks(tmp: pathlib.Path):
                               '--probe-replay', fast, harness, str(record)])
     check(status == 124, f'the backstop gave status {status}')
     check(harness_pid.exists() and not alive(harness_pid), 'the hung harness outlived the backstop')
+    signing_deadline_checks(tmp)
+
+
+def signing_deadline_checks(tmp: pathlib.Path):
+    """The signing child of `make_cases` keeps the same rule as a replay child (section 9.3)."""
+    import os
+    request = {'tx_hex': '00', 'input_index': 0, 'script_code_hex': '51', 'hash_type': 1, 'key_ids': [1]}
+    signer, signer_pid = helper(tmp, 'hung-signer', 30)
+    started = time.monotonic()
+    try:
+        cb.sign_all(signer, [request], deadline=started + 0.6)
+        check(False, 'the hung signer gave signatures')
+    except cb.DeadlineExpired:
+        pass
+    elapsed = time.monotonic() - started
+    check(elapsed < 1.5, f'the signer took {elapsed:.2f} seconds of a budget of 0.6')
+    check(signer_pid.exists() and not alive(signer_pid), 'the hung signer outlived the deadline')
+    signer_pid.unlink()
+    try:
+        cb.sign_all(signer, [request], deadline=time.monotonic())
+        check(False, 'a signer started after the deadline')
+    except cb.DeadlineExpired:
+        pass
+    check(not signer_pid.exists(), 'a signer started after the deadline')
+    # Through the command: with 0.2 seconds of the shared deadline left, the cases take longer to build,
+    # so no signer starts, and the command fails.
+    started = time.monotonic()
+    run = subprocess.run(
+        [sys.executable, '-I', str(ROOT / 'scripts/campaign.py'), 'run', '--campaign', 'rejection', '--signer', signer,
+         '--seed', str(CI_SEED), '--cases', '300', '--seconds', '600', '--output', str(tmp / 'signing-deadline'),
+         signer, signer],
+        env=dict(os.environ, **{cb.DEADLINE_ENV: str(time.time() + 0.2)}), stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE, text=True, timeout=min(120, left()))
+    elapsed = time.monotonic() - started
+    check(run.returncode == 1 and run.stderr.strip() == 'campaign: the deadline passed before the signer started',
+          f'the command gave status {run.returncode} after its deadline: {run.stderr[-300:]}')
+    check(not signer_pid.exists(), 'the command started a signer after the deadline')
+    check(elapsed < 30, f'the command took {elapsed:.2f} seconds after a deadline of 0.2')
+    # The version queries of `run` keep the rule too.
+    import campaign
+    oracle, oracle_pid = helper(tmp, 'version-oracle', 30)
+    try:
+        campaign.metadata(oracle, oracle, 0.25, deadline=time.monotonic())
+        check(False, 'a version query started after the deadline')
+    except TimeoutError:
+        pass
+    check(not oracle_pid.exists(), 'a version query started after the deadline')
 
 
 def probe_replay(oracle: str, harness: str, record: str) -> int:
@@ -635,8 +683,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rejection-selftest-', dir=base) as tmp:
         tmp = pathlib.Path(tmp)
         deadline_checks(tmp)
-        print('ok deadline: a replay child gets the time left, none starts after the deadline, and the '
-              'backstop kills the active child')
+        print('ok deadline: a replay or signing child gets the time left, none starts after the deadline, and '
+              'the backstop kills the active child')
         # The exclusions, each with a request that passes its domain check.
         requests = exclusion_cases()
         names = ('unsupported', 'refusal', 'value-in', 'reward', 'control')
@@ -688,7 +736,8 @@ def main():
             clean = replay(summary['saved'][0], oracle, harness)
             check(clean['reproduced'] is False, f'{mode} reproduces without the planted fault')
             if mode.startswith('K9'):
-                triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''))[0] for r in c['requests'])
+                triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''), _deadline)[0]
+                                for r in c['requests'])
                 check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')

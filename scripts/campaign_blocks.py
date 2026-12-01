@@ -25,6 +25,7 @@ import pathlib
 import random
 import re
 import shlex
+import subprocess
 import sys
 import time
 
@@ -1777,11 +1778,21 @@ class Collect(dict):
         return PLACEHOLDER_SIG
 
 
-def sign_all(signer: str, requests: list[dict], timeout: float = 120) -> dict:
-    """Sign each request with `core-signer --sign`, in one process. Return signing key -> signature hex."""
+def sign_all(signer: str, requests: list[dict], deadline: float | None = None, timeout: float = 120) -> dict:
+    """Sign each request with `core-signer --sign`, in one process. Return signing key -> signature hex.
+
+    With `deadline`, a time of `time.monotonic`, the signer gets at most the time left, and does not
+    start after it (section 9.3). `campaign.run_captured` kills its process group at its timeout."""
     import campaign
     batch = [dict(r, id=f'sign-{i}') for i, r in enumerate(requests)]
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise DeadlineExpired('the deadline passed before the signer started')
+        timeout = min(timeout, remaining)
     signed = campaign.execute_signer(signer, batch, timeout)
+    if 'error' in signed and deadline is not None and time.monotonic() >= deadline:
+        raise DeadlineExpired('the deadline passed while the signer ran')
     if 'error' in signed:
         raise RuntimeError(f"core-signer failed: {signed['error']}")
     out = {}
@@ -1792,9 +1803,10 @@ def sign_all(signer: str, requests: list[dict], timeout: float = 120) -> dict:
     return out
 
 
-def make_cases(args) -> tuple[list[dict], dict]:
+def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
     """The directed cases, then the free cases of the seed, until `args.cases`. Drop a block whose payload
-    changed. Then sign the made spends with `core-signer --sign`, and build their cases again."""
+    changed. Then sign the made spends with `core-signer --sign`, and build their cases again. The
+    signer stops at `deadline`, as `sign_all` says."""
     stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     cases = []
     collect = Collect()
@@ -1823,7 +1835,7 @@ def make_cases(args) -> tuple[list[dict], dict]:
         signer = getattr(args, 'signer', None)
         if not signer:
             raise ValueError('the rejection search signs made spends and requires --signer')
-        signatures = sign_all(signer, list(collect.requests.values()))
+        signatures = sign_all(signer, list(collect.requests.values()), deadline)
         for case in cases:
             if case['signed']:
                 case['requests'] = build(case['plan'], signatures)
@@ -1868,8 +1880,11 @@ def run(args, cases=None) -> dict:
     stop_children_on_signal()
     stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     if cases is None:
-        cases, stats = make_cases(args)
-    revisions = campaign.metadata(args.oracle, args.harness, 0.25)
+        cases, stats = make_cases(args, deadline)
+    try:
+        revisions = campaign.metadata(args.oracle, args.harness, 0.25, deadline)
+    except (TimeoutError, subprocess.TimeoutExpired) as error:
+        raise DeadlineExpired(f'the deadline passed in the metadata: {error}') from error
     output = pathlib.Path(args.output) / f'run-{args.seed}-{time.time_ns()}'
     output.mkdir(parents=True, exist_ok=False)
     (output / 'failures').mkdir()

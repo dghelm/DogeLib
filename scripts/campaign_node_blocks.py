@@ -32,12 +32,13 @@ import hashlib
 import json
 import pathlib
 import re
-import subprocess
+import signal
 import sys
 import tempfile
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import campaign  # noqa: E402
 import campaign_production as cp  # noqa: E402
 import made_chain as mc  # noqa: E402
 import oracle_block_validate as obv  # noqa: E402
@@ -283,15 +284,17 @@ def submit_chain(node, chain: list[bytes], deadline: float) -> bool:
 
 
 def program_reason(program: str, chain: list[bytes], candidate: bytes, deadline: float):
-    """The reason of the last record of one block.validate request from the empty set, or an error."""
-    request = dict(obv.request(chain + [candidate]), id='b2')
-    run = subprocess.run([program], input=json.dumps(request) + '\n', capture_output=True, text=True,
-                         timeout=remaining(deadline, 300))
+    """The reason of the last record of one block.validate request from the empty set, or an error.
+
+    The program runs through `campaign.execute`, in its own process group, which ends at the deadline
+    and on a signal to the script, with every process that the program starts."""
+    run = campaign.execute(program, [dict(obv.request(chain + [candidate]), id='b2')], remaining(deadline, 300))
+    if 'error' in run:
+        return f"error: {run['error']['code']} {run['error']['message']}"
     try:
-        ok = json.loads(run.stdout.strip().splitlines()[-1])['ok']
-        records = ok['blocks']
-    except (IndexError, KeyError, TypeError, json.JSONDecodeError):
-        return f'error: {run.returncode} {run.stdout[-200:]!r} {run.stderr[-200:]!r}'
+        records = run['responses'][0]['ok']['blocks']
+    except (KeyError, TypeError):
+        return 'error: the response has no block records'
     if len(records) != len(chain) + 1 or not all(r['valid'] for r in records[:-1]):
         return 'error: the made chain is not accepted'
     return None if records[-1]['valid'] else records[-1]['reject_reason']
@@ -326,7 +329,16 @@ def replay(network: str, node_binary: str, workdir: pathlib.Path, programs: dict
     return report
 
 
+def stop_on_signal(signum, frame):
+    """On SIGTERM or SIGHUP: kill the process group of each active program, and raise, so that each
+    `with` block stops its node. The node also has PR_SET_PDEATHSIG, so it ends with the script."""
+    campaign.kill_active()
+    raise cp.Terminated(f'signal {signum}')
+
+
 def main() -> int:
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop_on_signal)
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('node')
     parser.add_argument('oracle')
@@ -343,7 +355,7 @@ def main() -> int:
     try:
         report.update(replay('mainnet', args.node, workdir, dict(harness=args.harness, oracle=args.oracle), deadline))
         report.update(replay('regtest', args.node, workdir, None, deadline))
-    except (OSError, cp.RPCError, TimeoutError, subprocess.TimeoutExpired, ValueError) as error:
+    except (OSError, cp.RPCError, TimeoutError, ValueError, cp.Terminated) as error:
         failures.append(f'the replay did not run to its end: {error}')
     failures += check_report(report)
     pathlib.Path(args.output).write_text(json.dumps(dict(report, class_table=CLASS_TABLE, failures=failures),

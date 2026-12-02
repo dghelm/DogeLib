@@ -12,15 +12,19 @@ It checks that:
 - The candidates of each chain are the classes of exit condition 2, and each names its site.
 - The class table equals the classes of section 5.3 of the design record. A missing class, an added
   class and an empty row fail.
+- A program that starts a helper and waits gives an error at the deadline, and neither survives.
 - A complete report passes `check_report`. Each missing class, each missing control, each other reason of
   the node, the harness or the oracle, a missing answer and a chain that the node did not accept fail it.
 """
 
 import copy
 import json
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import campaign_node_blocks as nb  # noqa: E402
@@ -133,7 +137,23 @@ def reports():
     print(f'ok reports: a complete report passes, and {count + 1} changed reports fail')
 
 
+def children():
+    token = f'dogelib-node-replay-helper-{os.getpid()}'
+    with tempfile.TemporaryDirectory() as directory:
+        program = pathlib.Path(directory) / 'program'
+        program.write_text(f'#!/bin/sh\n{sys.executable} -c "import time; time.sleep(300)" {token} &\nsleep 300\n')
+        program.chmod(0o755)
+        started = time.monotonic()
+        result = nb.program_reason(str(program), nb.regtest_chain()[:2], b'', time.monotonic() + 1)
+        time.sleep(0.2)
+        alive = subprocess.run(['pgrep', '-f', token], capture_output=True, text=True).stdout.split()
+    check(str(result).startswith('error: TIMEOUT') and not alive and time.monotonic() - started < 10,
+          f'a program that does not answer: {result}, and its helper survives: {alive}')
+    print('ok children: at the deadline a program and its helper end, and the answer is an error')
+
+
 def main() -> int:
+    children()
     chains()
     candidates()
     table()

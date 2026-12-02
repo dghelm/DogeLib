@@ -45,6 +45,7 @@
     "rejection-search-self-test",
     "rejection-search-on-the-nine-ranges",
     "rejection-reducer-on-every-mutant",
+    "rejection-triage-self-test",
     "mainnet-block-ranges",
     "replay-tool-self-test",
     "snapshot-range-short-form",

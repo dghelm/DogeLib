@@ -507,6 +507,8 @@ def run_campaign(args, cases=None, revisions=None):
 
 def replay(args):
     """Resend saved requests unchanged and compare their class and failing side."""
+    if getattr(args, 'level', None) in ('pin', 'B1', 'B3'):
+        return triage_replay(args)
     if getattr(args, 'level', None):
         from campaign_production import replay as production_replay
         return production_replay(args)
@@ -546,6 +548,62 @@ def replay(args):
     print(json.dumps(dict(reproduced=reproduced, **{'class': record['class']},
                           failing_side=record['failing_side'])))
     return 0 if reproduced else 1
+
+
+def block_failure(path):
+    """A saved failure of a block or header plan of design record 0013, or ValueError."""
+    record = json.loads(pathlib.Path(path).read_text())
+    if record.get('format') != FORMAT or record.get('plan_kind') not in ('block', 'header'):
+        raise ValueError('the checks of design record 0013, section 6.5, need a saved failure of a block or header plan')
+    return record
+
+
+def triage_replay(args):
+    """`replay --level pin|B1|B3` of a block failure: record the evidence in the saved failure, and print the
+    outcome without requests. A refusal records nothing and exits with status 2."""
+    import campaign_triage_blocks as tb
+    from campaign_blocks import DeadlineExpired, shared_remaining
+    from campaign_blocks import stop_children_on_signal
+    stop_children_on_signal()
+    path = pathlib.Path(args.failure)
+    record = block_failure(path)
+    shared = shared_remaining()
+    deadline = None if shared is None else time.monotonic() + shared
+    try:
+        if args.level == 'B1':
+            entry = tb.b1(record, args.oracle, args.harness, deadline)
+            status = tb.B1_EXIT[entry['outcome']]
+        elif args.level == 'pin':
+            entry = tb.pin(record, args.oracle, args.harness, deadline)
+            status = tb.B3_EXIT[entry['outcome']]
+        else:
+            entry = tb.b3(record, args.oracle, args.harness, tb.ls_remote(deadline), deadline)
+            status = tb.B3_EXIT[entry['outcome']]
+    except tb.Refused as error:
+        print(f'campaign: {error}', file=sys.stderr)
+        return 2
+    except DeadlineExpired as error:
+        print(f'campaign: {error}', file=sys.stderr)
+        return 3
+    tb.store(path, record, entry)
+    print(json.dumps(tb.summary(entry)))
+    return status
+
+
+def triage_label(args):
+    """`triage`: give a block failure its label of section 6.5 from its evidence and a derivation."""
+    import campaign_triage_blocks as tb
+    path = pathlib.Path(args.failure)
+    record = block_failure(path)
+    derivation = json.loads(pathlib.Path(args.derivation).read_text()) if args.derivation else None
+    try:
+        labelled = tb.label(record, derivation)
+    except tb.Refused as error:
+        print(f'campaign: {error}', file=sys.stderr)
+        return 2
+    tb.store(path, record, labelled=labelled)
+    print(json.dumps({k: labelled[k] for k in ('label', 'basis')}))
+    return 0 if labelled['label'] != 'undetermined' else 1
 
 
 def resend(record, oracle, harness):
@@ -617,8 +675,9 @@ def main():
     run.add_argument('--output', required=True, help='parent directory for fresh runs under build/campaign/')
     again = commands.add_parser('replay')
     again.add_argument('--signer', help='replay signing requests for a signer failure, or re-sign at L3')
-    again.add_argument('--level', choices=('L1', 'L3'),
-                       help='replay through the production path of design record 0009, section 9.1, and record it')
+    again.add_argument('--level', choices=('L1', 'L3', 'pin', 'B1', 'B3'),
+                       help='L1 and L3: the production path of design record 0009, section 9.1. pin, B1 and B3: '
+                            'the checks of design record 0013, section 6.5, for a block failure. Each is recorded')
     again.add_argument('--target', choices=('pin', 'upstream'), default='pin',
                        help='with --level: label the Core revision as the pin or as current upstream')
     again.add_argument('--revision', help='with --level: the full Core commit that the builds must name')
@@ -626,6 +685,9 @@ def main():
     again.add_argument('--candidate-harness',
                        help="with --level L3: the harness that found the candidate (default: the record's replay command)")
     again.add_argument('failure')
+    sort = commands.add_parser('triage', help='the label of design record 0013, section 6.5, of a block failure')
+    sort.add_argument('--derivation', help='a JSON file: the label, the expected verdict and the cited lines')
+    sort.add_argument('failure')
     shrink = commands.add_parser('reduce')
     shrink.add_argument('--max-candidates', type=positive_int, default=2000)
     shrink.add_argument('failure')
@@ -634,6 +696,12 @@ def main():
         command.add_argument('harness')
     shrink.add_argument('signer', nargs='?', help='core-signer executable, required for a generated failure')
     args = parser.parse_args()
+    if args.command == 'triage':
+        try:
+            return triage_label(args)
+        except (OSError, ValueError, KeyError) as error:
+            print(f'campaign: {error}', file=sys.stderr)
+            return 2
     args.oracle = str(pathlib.Path(args.oracle).resolve())
     args.harness = str(pathlib.Path(args.harness).resolve())
     if args.signer:
@@ -646,6 +714,9 @@ def main():
         if args.command == 'replay' and not args.level and (args.revision or args.node or args.candidate_harness or
                                                           args.target != 'pin'):
             parser.error('--target, --revision, --node and --candidate-harness require --level')
+        if args.command == 'replay' and args.level in ('pin', 'B1', 'B3') and (
+                args.revision or args.node or args.candidate_harness or args.target != 'pin' or args.signer):
+            parser.error('--target, --revision, --node, --candidate-harness and --signer are options of L1 and L3')
         for program in (args.oracle, args.harness, *([args.signer] if args.signer else [])):
             if not pathlib.Path(program).is_file() or not os.access(program, os.X_OK):
                 raise OSError(f'program is absent or not executable: {program}')

@@ -697,6 +697,136 @@ When the node build names the same commit, it also runs L3 with `--target upstre
 With `--node` and `--upstream-harness`, the self-test passed 17 cases in 32 seconds on the development machine.
 Each L3 replay took about 1.5 seconds, and the search and reduction took about 18 seconds.
 
+### Triage of a block failure
+
+[Design record 0013, section 6.5](design/0013-rejection-paths.md#65-triage) gives a finding of the rejection search one of six labels.
+It also gives three checks that separate a fault of the harness from a behaviour of Core.
+`scripts/campaign_triage_blocks.py` implements the check B1, the check B3 and the labels.
+The check B2, a replay on a node, is a later part of stage 4.
+Each check appends its evidence to `triage.replays` of the saved failure, and the console line shows only the level, the outcome and the counts.
+
+```bash
+python3 -I scripts/campaign.py replay --level B1 <failure> .lake/build/bin/dogelib-oracle <the harness of the failure>
+python3 -I scripts/campaign.py replay --level pin <failure> .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py replay --level B3 <failure> .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py triage [--derivation FILE] <failure>
+```
+
+A refusal records nothing, and exits with status 2.
+Every child gets only the time left before `DOGELIB_REJECTION_DEADLINE`, when it is set.
+
+#### B1: another carrier
+
+The harness carries the coin set of `block.validate` in a map, or in Core's `CCoinsViewDB` with `coins_db` ([block validation in the harness](core-harness.md#block-validation-in-the-harness)).
+It reads the coins from `coins` or from a snapshot in `coins_file`.
+B1 sends each stored `block.validate` request of the failure to the same harness build three times:
+
+- `map-inline`: the map, with the coins in the request.
+- `map-file`: the map, with the coins in a snapshot file and the blocks in a blocks file. The height of each block comes from the harness's record of the stored request.
+- `db`: `CCoinsViewDB` in a new directory, with a cache of 1 MB.
+
+B1 first requires that the build gives the stored Core response on the stored request.
+Otherwise the outcome is `not-comparable`, because the build is not the build of the failure.
+B1 compares the three responses under the projection of R4 ([derived states](#derived-states-and-state-mutations)).
+It also records whether each projection equals the oracle's stored one, so the evidence shows which carrier makes the candidate.
+
+B1 also asks for Core's version-bits state of the block after the predecessor, with `version_bits_heights`.
+Core's text gives the state alone in two cases (`src/versionbits.cpp`, lines 44 to 108, and `src/chainparams.cpp`, lines 97 and 105 to 111):
+
+- A median time of the last entry of the previous period below the start of a deployment gives `defined`.
+- From its start, SegWit is `failed`, because its timeout is 0.
+
+In every other case the CSV state depends on the counts of the walk, which the harness seeds, and B1 records it as `not-checked`.
+A chain without the eleven entries of that median also gives `not-checked`.
+
+The outcomes are these:
+
+| Outcome | Condition | Exit status |
+| --- | --- | ---: |
+| `carrier-dependent` | Two carriers give other projections, or a version-bits state differs from the state of Core's text | 0 |
+| `carrier-independent` | Each carrier gives one projection, and no state differs | 1 |
+| `not-comparable` | No request carries a coin set, the build does not give the stored response, or B1 cannot build each carrier of a request | 3 |
+| `error` | A carrier or the version-bits request did not run to its end, or the harness reported no version-bits state or one of another height | 3 |
+
+#### B3: the current upstream revision
+
+B3 replays a failure that reproduces at the pin on a harness build of the current commit of `1.14-maint` of `dogecoin/dogecoin` ([design record 0009, section 9.2](design/0009-bug-finding-campaign.md#92-the-current-upstream-revision)).
+`replay --level pin` first replays it on the unchanged pin build.
+B3 refuses a failure without that reproduction.
+
+B3 reads the commit with `git ls-remote https://github.com/dogecoin/dogecoin.git refs/heads/1.14-maint`, and records it with the time of the read.
+Git runs in its own process group, like each child of the campaign.
+The group ends at the deadline and on a signal to the command.
+
+B3 then requires a build of that commit, from the first line of `core.stamp` and the `--version` output.
+When the commit is the pin, the pin build is that build, and B3 records `pin_build_reused`.
+When the commit is another one, B3 refuses the pin build. Build that commit with `scripts/build_core_harness.sh --trap-overflow --revision <commit>` in another directory.
+A replay at the pin and B3 refuse a build with a planted fault.
+
+On 2026-12-02 `git ls-remote` gave the pin `e0a1c157791544e818c901bd9341896965afbf9d` as the commit of `1.14-maint`.
+
+#### Labels
+
+`campaign.py triage` gives the label of the failure, or `undetermined`, and stores it in `triage.label`:
+
+- `harness-fault` follows from B1 alone, when its last outcome is `carrier-dependent`.
+- Every other label needs a derivation: a JSON file that a person wrote from Core's text.
+
+A derivation has `label`, `author`, `citations` and `expected`.
+`expected` gives `valid`, `reject_reason`, `dos` and `reject_code` of one block, and `request` and `block` give its position (by default 0 and -1).
+Each citation has the form `src/<file>:<line>` or `harness/core/<file>:<line>`.
+The tool refuses a derivation that the stored evidence contradicts:
+
+| Label | The stored evidence must show |
+| --- | --- |
+| `generator-fault` | Both programs give the derived result, and the plan expects another one |
+| `dogelib-model`, `dogelib-adapter` | The harness gives the derived result, the oracle does not, and B1 is `carrier-independent` |
+| `core-candidate` | The harness does not give the derived result, and B1 is `carrier-independent` |
+| `core-outside-model` | The text of its entry of the known behaviours, in `known_behaviour` |
+| `harness-fault` | The harness does not give the derived result, the oracle does, and a citation names a line of the harness |
+
+A failure whose requests carry no coin set needs no B1.
+The choice between `dogelib-model` and `dogelib-adapter` is the person's, and the derivation records it.
+
+#### The triage self-test
+
+```bash
+scripts/build_core_harness.sh --trap-overflow --planted-set-fault <dogecoin-git-clone> build/core-harness
+python3 -I scripts/test_campaign_triage.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
+```
+
+`--planted-set-fault` builds `core-oracle-planted-set` ([the planted set-fault build](core-harness.md#the-planted-set-fault-build)).
+Its map of the coin set loses the coinbase flag of each entry, and `CCoinsViewDB` does not.
+
+The self-test runs the directed cases of the CI seed with that build.
+It requires a candidate on the Core side at `bad-txns-premature-spend-of-coinbase` (line 1436), reduces the first one, and replays the reduced failure.
+B1 on the reduced failure must be `carrier-dependent`.
+With `db` the candidate must agree with the oracle, and with both forms of the map it must not.
+The label must be `harness-fault`.
+
+The self-test also checks the outcomes that are not a pass:
+
+- B1 with the trap build on the planted failure is `not-comparable`.
+- B1 with a carrier that exits with status 3 is `error`, and the label stays `undetermined`.
+- The same requests with the trap build's own responses are `carrier-independent`, and both version-bits states agree with Core's text.
+- A harness that reports another CSV state makes the outcome `carrier-dependent`.
+- A harness that reports no version-bits state, or a state of another height, makes the outcome `error`.
+- A request without the map with a file is `not-comparable`.
+- B1 after the deadline starts no child and records nothing.
+- B1 on a `block.header_sequence` request is `not-comparable`.
+
+It checks that the tool has the six labels of section 6.5.
+Each label has a case that the tool accepts and one that it refuses.
+
+B3 must count the pin build only for the commit of the pin, and never a planted build, on stated outputs of `git ls-remote`.
+A stand-in git that starts a helper and waits must end with its helper at the deadline.
+The mutant K2 of section 10 then gives a failure on the Lean side.
+Its case spends a coinbase coin at depth 239 from height 145,000.
+That failure must reproduce at the pin and on the build of the pin's commit, and B3 must refuse it for another commit.
+
+In CI the self-test shares the ten minutes of the rejection search.
+On the development machine the CI step took 230 seconds with it, against 217 seconds before it, and the self-test took 12 seconds.
+
 ### Regression fixtures
 
 [`tests/script/campaign/`](../tests/script/campaign/README.md) keeps each understood counterexample of the campaign as a fixture ([design record 0009, section 10](design/0009-bug-finding-campaign.md#10-regression-and-proof-follow-up)).

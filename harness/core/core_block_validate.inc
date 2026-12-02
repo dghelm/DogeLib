@@ -76,6 +76,13 @@ public:
         const auto it = coins.find(txid);
         if (it == coins.end()) return false;
         out = it->second;
+#ifdef CORE_PLANTED_SET_FAULT
+        // The planted fault of design record 0013, stage 4, exit condition 1: only
+        // scripts/build_core_harness.sh --planted-set-fault defines it, for the
+        // binary core-oracle-planted-set. The map loses the coinbase flag of the
+        // entry that it returns. CCoinsViewDB does not have the fault.
+        out.fCoinBase = false;
+#endif
         return true;
     }
     bool HaveCoins(const uint256& txid) const { return coins.count(txid) != 0; }

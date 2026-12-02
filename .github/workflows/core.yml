@@ -92,22 +92,24 @@ jobs:
       # and R4 on every case. The search has 373 cases: the 314 directed block
       # cases, the 35 directed and 16 free header cases, and the 8 free cases
       # of the derived states (section 9.3). The self-test reduces K1, K6 and
-      # K7. The step takes 217 seconds on a development machine, against 216
-      # at the base of stage 3 on the same load, about 480 at the ratio of 2.2
-      # of the CI run of #215 (473 seconds).
-      # Section 9.3 gives both ten minutes together. Both commands read one
+      # K7. Stage 4 adds the triage self-test: the planted set fault of the
+      # harness's map, B1, B3 and the labels. The step takes 230 seconds on a
+      # development machine, against 217 at the base of stage 4, about 510 at
+      # the ratio of 2.2 of the CI run of #215 (473 seconds).
+      # Section 9.3 gives the three commands ten minutes together. Each reads one
       # deadline from DOGELIB_REJECTION_DEADLINE: every run, replay and child
       # process stops at it, the child's process group is killed, and the
       # command fails. `timeout` is a backstop 30 seconds later. A fresh seed
       # runs only on a contributor's machine (section 6.7). Saved failures stay
       # in the runner's build/.
-      - name: rejection search and self-test, ten minutes together
+      - name: rejection search and self-tests, ten minutes together
         if: ${{ !cancelled() }}
         run: |
           export DOGELIB_REJECTION_DEADLINE=$(( $(date +%s) + 600 ))
           time timeout --kill-after=10s 630s bash -c '
             python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 373 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap &&
-            python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer'
+            python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer &&
+            python3 -I scripts/test_campaign_triage.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer'
 
       # The harness keeps no adjusted time between requests.
       - name: harness state between requests

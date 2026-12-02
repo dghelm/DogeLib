@@ -549,6 +549,18 @@ The report gives the executed lines and the taken branches of each function of d
 It lists the lines of those functions that no request executed.
 It also gives the count of each reject site of sections 3.2 and 3.3.
 
+### The planted set-fault build
+
+The planted set-fault build is a harness with a known fault in its own code.
+The self-test of the triage of design record 0013, stage 4, uses it.
+`scripts/build_core_harness.sh --trap-overflow --planted-set-fault` builds `core-oracle-planted-set` beside `core-oracle-trap`.
+
+It compiles the unit of the harness again with the define `CORE_PLANTED_SET_FAULT`, and links the objects of `src/validation.cpp` and `src/coins.cpp` of the trap build.
+With the define, the map that carries the coin set returns each entry without its coinbase flag (`harness/core/core_block_validate.inc`, `MemoryCoinsView::GetCoins`).
+`CCoinsViewDB` reads its entries from LevelDB, so a request with `coins_db` does not meet the fault.
+The `--version` output has `"planted": "set-fault"`, and a replay at the pin or at upstream refuses the build ([triage](campaign.md#triage-of-a-block-failure)).
+The other programs of the build directory are the same as without the option.
+
 ## Comparator and self-test mechanics
 
 `scripts/compare_core.py` gives each request its own `id` and sends both programs the same text, with one exception.

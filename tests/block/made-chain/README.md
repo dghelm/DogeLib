@@ -1,0 +1,25 @@
+# The made mainnet chain
+
+`blocks.json` holds 30 blocks, heights 1 to 30, on the Dogecoin mainnet genesis block.
+The check B2 of [design record 0013, section 6.5](../../../docs/design/0013-rejection-paths.md#65-triage) gives them to a node at the pin with `submitblock`.
+It then asks for the verdict of a made candidate at height 31 with `getblocktemplate` in the mode `proposal` ([triage](../../../docs/campaign.md#b2-a-node)).
+A mainnet node accepts a block only with a real proof of work, so the blocks were mined once, outside CI.
+CI never mines them again.
+
+## Source
+
+`scripts/made_chain.py` fixes every byte of each block except its nonce. All citations refer to Dogecoin Core at `e0a1c157791544e818c901bd9341896965afbf9d`:
+
+- The header has version 1, the hash of the block below, and the Merkle root of its one transaction. Its time is the genesis time 1386325540 plus 60 seconds for each height. Its `nBits` is `0x1e0ffff0`, which mainnet keeps below height 240 (`src/pow.cpp`, lines 50 to 72, and `src/chainparams.cpp`, lines 89, 90 and 155).
+- The one transaction is a coinbase. Its input script pushes the height and the tag `DogeLib made chain`. Its one output pays 100,000,000 koinu (1 DOGE) to `OP_TRUE`, at most the random subsidy below height 100,000 (`src/dogecoin.cpp`, lines 138 to 141).
+- The nonce is the first that one of four workers found. The workers search interleaved nonces from 0. The scrypt digest of the header, with N 1024, r 1 and p 1, must be at most the target of `nBits`.
+
+The run is `python3 -I scripts/made_chain.py --mine --workers 4` at nice 19, on 2026-12-02, at DogeLib commit `8a4b46a393f98431bc7d8dedb84ff7b2ca3cee36`, and took 1,038 seconds.
+`provenance` in `blocks.json` records the command, the SHA-256 of the script at that run, the Python version and the machine.
+
+## Checks
+
+`python3 -I scripts/made_chain.py --check` builds each block again from its height, the hash of the block below and its committed nonce.
+Each must equal its committed bytes and hash, and its scrypt digest must meet the target.
+The check needs no node and no mining, and CI runs it through `scripts/test_campaign_node_blocks.py`.
+`SHA256SUMS` pins the file, and the gate *Pinned vectors* checks it.

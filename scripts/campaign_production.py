@@ -225,16 +225,20 @@ def terminate(signum, frame):
 
 
 class Node:
-    """An isolated regtest dogecoind that stops on every exit path.
+    """An isolated dogecoind that stops on every exit path, on regtest or on mainnet.
 
     The data directory is new and temporary. The node binds RPC to 127.0.0.1 on
     the first free port of RPC_PORTS, and it neither listens nor connects to
-    peers.
+    peers. The RPC password is new for each node, and only the node's own
+    configuration file in the data directory holds it. `mempool_flags` applies
+    on regtest only, and a mainnet node needs None.
     """
 
-    def __init__(self, binary, directory, mempool_flags, timeout):
+    def __init__(self, binary, directory, mempool_flags, timeout, network='regtest'):
+        if network not in ('regtest', 'mainnet') or (network == 'mainnet' and mempool_flags is not None):
+            raise ValueError('a node is regtest, or mainnet without mempool flags')
         self.binary, self.directory, self.timeout = str(binary), pathlib.Path(directory), timeout
-        self.mempool_flags = mempool_flags
+        self.mempool_flags, self.network = mempool_flags, network
         self.user, self.password = 'replay', secrets.token_hex(24)
         self.process = self.port = self.log = None
 
@@ -269,23 +273,25 @@ class Node:
         self.log = (self.directory / 'stdout.log').open('w')
         # D97: on regtest, RequireStandard() is false (D14), so
         # -promiscuousmempoolflags sets the script flags of AcceptToMemoryPool.
-        arguments = [self.binary, '-regtest', '-server', '-datadir=' + str(self.directory),
+        arguments = [self.binary, *(['-regtest'] if self.network == 'regtest' else []), '-server',
+                     '-datadir=' + str(self.directory),
                      '-listen=0', '-connect=0', '-dnsseed=0', '-discover=0', '-printtoconsole=0', '-par=1',
                      '-rpcbind=127.0.0.1', '-rpcallowip=127.0.0.1', f'-rpcport={self.port}',
-                     f'-port={self.port + 100}', f'-promiscuousmempoolflags={self.mempool_flags}']
+                     f'-port={self.port + 100}',
+                     *([f'-promiscuousmempoolflags={self.mempool_flags}'] if self.network == 'regtest' else [])]
         try:
             self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT,
                                             stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
             deadline = time.monotonic() + self.timeout
             while True:
                 if self.process.poll() is not None:
-                    raise OSError(f'regtest node exited during startup with status {self.process.returncode}')
+                    raise OSError(f'{self.network} node exited during startup with status {self.process.returncode}')
                 try:
                     self.rpc('getblockcount')
                     return self
                 except (OSError, RPCError, http.client.HTTPException):
                     if time.monotonic() > deadline:
-                        raise OSError('regtest node did not answer RPC before the timeout')
+                        raise OSError(f'{self.network} node did not answer RPC before the timeout')
                     time.sleep(0.2)
         except BaseException:
             self.__exit__(None, None, None)

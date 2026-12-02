@@ -702,7 +702,7 @@ Each L3 replay took about 1.5 seconds, and the search and reduction took about 1
 [Design record 0013, section 6.5](design/0013-rejection-paths.md#65-triage) gives a finding of the rejection search one of six labels.
 It also gives three checks that separate a fault of the harness from a behaviour of Core.
 `scripts/campaign_triage_blocks.py` implements the check B1, the check B3 and the labels.
-The check B2, a replay on a node, is a later part of stage 4.
+`scripts/campaign_node_blocks.py` implements the check B2 for the made chains of stage 4.
 Each check appends its evidence to `triage.replays` of the saved failure, and the console line shows only the level, the outcome and the counts.
 
 ```bash
@@ -764,6 +764,65 @@ When the commit is another one, B3 refuses the pin build. Build that commit with
 A replay at the pin and B3 refuse a build with a planted fault.
 
 On 2026-12-02 `git ls-remote` gave the pin `e0a1c157791544e818c901bd9341896965afbf9d` as the commit of `1.14-maint`.
+
+#### B2: a node
+
+B2 asks Core's own node for the verdict on a candidate.
+`getblocktemplate` in the mode `proposal` calls `TestBlockValidity` on the node's tip with `fCheckPOW` false, and returns the reject reason alone (`src/rpc/mining.cpp`, lines 326 to 339 and 454 to 481, and `src/validation.cpp`, lines 3412 to 3433).
+So the node judges a candidate through its own block index and its own coin database, and the candidate needs no proof of work.
+The predecessors need one, and `submitblock` gives them to the node.
+
+```bash
+python3 -I scripts/campaign_node_blocks.py build/core-node/core/src/dogecoind .lake/build/bin/dogelib-oracle build/core-harness/core-oracle
+```
+
+The script starts a mainnet node and a regtest node of `scripts/build_core_node.sh` at the pin.
+Each has a new data directory under `build/campaign/node-replay`, no peers, and RPC on 127.0.0.1 only, with a new password in the node's own configuration file.
+The script stops each node on every exit path.
+
+- The made mainnet chain is the 30 committed blocks of [`tests/block/made-chain`](../tests/block/made-chain/README.md) on the mainnet genesis block. The candidates are at height 31.
+- The regtest chain holds legacy blocks to height 20. The script builds it, and the candidates are at heights 19 and 20.
+
+Each candidate has the reason of its site in Core's text, and the node must give it.
+On the made mainnet chain, the harness and the oracle must also give it. Each gets one `block.validate` request of the whole chain and the candidate, from the empty coin set.
+The regtest candidates have the node and Core's text only, because the harness and the oracle run on mainnet.
+
+| Chain | Class | Candidate | Reason | Site |
+| --- | --- | --- | --- | --- |
+| Mainnet | Coins and inputs | A spend of the coinbase of height 2, at depth 29 | `bad-txns-premature-spend-of-coinbase` | `src/validation.cpp`, lines 1433 to 1436 |
+| Mainnet | BIP30 and BIP34 | The coinbase of height 5 again, which is unspent | `bad-txns-BIP30` | Lines 1882 to 1886 |
+| Mainnet | Subsidy and coinbase amount | A coinbase of 1,000,001 DOGE, above the largest random subsidy, with no fee | `bad-cb-amount` | Lines 1996 to 2001 |
+| Mainnet | Time and finality | A spend with lock time 1,000 by height and sequence 0 | `bad-txns-nonfinal` | Lines 3139 to 3141 |
+| Mainnet | Control | A spend of the coinbase of height 1, at depth 30 | Accepted | |
+| Regtest | Header fields | A legacy block at height 20 | `late-legacy-block` | Lines 3073 to 3077 |
+| Regtest | Transaction form | A spend with the same outpoint twice | `bad-txns-inputs-duplicate` | Lines 554 to 557, through line 2984 |
+| Regtest | Block structure and order | A second coinbase | `bad-cb-multiple` | Lines 2978 to 2980 |
+| Regtest | BIP30 and BIP34 | The coinbase of height 5 again | `bad-txns-BIP30` | Lines 1882 to 1886 |
+| Regtest | Control | The made block of height 19 | Accepted | |
+
+The script fails when a class of the table or a control is missing, or when an answer differs from Core's text. It also fails when a node does not accept its chain.
+It writes `build/campaign/node-replay/report.json`, and a run takes about one second.
+
+Exit condition 3 asks which classes of [section 5.3](design/0013-rejection-paths.md#53-mutation-classes) each chain can hold.
+`CLASS_TABLE` of the script gives the answer, and the self-test requires one row for each class of the record:
+
+| Class | Made mainnet chain | Regtest chain | `not-comparable` |
+| --- | --- | --- | --- |
+| Header fields | bad-diffbits, time-too-old, time-too-new and bad-txnmrklroot. high-hash through submitblock only, because the proposal skips the proof of work | late-legacy-block at height 20, bad-diffbits, time-too-old, time-too-new and bad-txnmrklroot | mainnet: late-legacy-block, early-auxpow-block and bad-version. regtest: early-auxpow-block and bad-version |
+| Transaction form | all nine sites of CheckTransaction | all nine sites | - |
+| Block structure and order | all its sites | all its sites | - |
+| Sizes | all its sites | all its sites | - |
+| Signature operations | both sites of bad-blk-sigops | both sites | - |
+| Coins and inputs | missing and spent coins, the sums of CheckTxInputs, coinbase coins at depth 29 and 30 | missing and spent coins, the sums of CheckTxInputs | mainnet: depth 239 and 240. regtest: the coinbase maturity |
+| Subsidy and coinbase amount | bad-cb-amount with the random subsidy | - | mainnet: the heights on each side of 145,000 and of 600,000. regtest: the class |
+| Scripts | both script sites on made coins, without BIP66 and BIP65 | both script sites on made coins, without BIP66 and BIP65 | both chains: a real signature, strict DER and OP_CHECKLOCKTIMEVERIFY from its height |
+| BIP30 and BIP34 | bad-txns-BIP30 | bad-txns-BIP30 | both chains: bad-cb-height and the ancestor BIP34Hash |
+| Time and finality | all its sites | all its sites | - |
+| Witness data | unexpected-witness | unexpected-witness | - |
+| Supplied state | - | - | both chains: the class |
+| Header index | - | - | both chains: the class |
+
+`scripts/test_campaign_node_blocks.py` checks the chains, the candidates, the table and each changed report without a node, and CI runs it.
 
 #### Labels
 

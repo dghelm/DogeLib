@@ -563,6 +563,8 @@ def triage_replay(args):
     outcome without requests. A refusal records nothing and exits with status 2."""
     import campaign_triage_blocks as tb
     from campaign_blocks import DeadlineExpired, shared_remaining
+    from campaign_blocks import stop_children_on_signal
+    stop_children_on_signal()
     path = pathlib.Path(args.failure)
     record = block_failure(path)
     shared = shared_remaining()

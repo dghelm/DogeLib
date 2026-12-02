@@ -11,11 +11,13 @@ The test checks, without a network:
   reduces it, B1 gives another result with Core's CCoinsViewDB, and the label is `harness-fault`.
 - B1 on a record of the unchanged trap build is `carrier-independent`. B1 with another build than the
   failure's is `not-comparable`, a carrier that fails to run gives `error`, and a version-bits state
-  against Core's text is a dependence. A missing version-bits report is an error, and B1 after the deadline
-  starts no child and records nothing. None of them is a pass.
+  against Core's text is a dependence. A missing version-bits report, or one of another height, is an
+  error. A request without all three carriers is `not-comparable`, and B1 after the deadline starts no
+  child and records nothing. None of them is a pass.
 - The version-bits states that B1 expects, and the snapshot that it writes.
 - The six labels are those of the record's table, and each label has a case that gives it and a case that
   the tool refuses.
+- `git ls-remote` runs in its own process group. At the deadline, git and a helper that it starts end.
 - B3: the commit of `git ls-remote` decides the build. The pin build counts only when the commit is the
   pin, a planted build never counts, and B3 needs a failure that reproduces at the pin. A failure on the
   Lean side reproduces at the pin and on the build of the upstream commit.
@@ -70,12 +72,14 @@ def record_labels() -> list[str]:
     text = (ROOT / 'docs/design/0013-rejection-paths.md').read_text()
     section = text[text.index('### 6.5 Triage'):text.index('### 6.6')]
     return re.findall(r'^\| `([a-z-]+)` \|', section, re.M)
+SCRATCH = ROOT / 'build/campaign'
+SCRATCH.mkdir(parents=True, exist_ok=True)
 
 
 def stand_in(path: pathlib.Path, harness: str, mode: str) -> str:
     """A program in the place of the harness. `db-fails`: exit 3 on a request with `coins_db`. `vb`: report
-    the CSV state `failed` for every version-bits height. `no-vb`: report no version-bits state. Otherwise
-    the harness's responses."""
+    the CSV state `failed` for every version-bits height. `no-vb`: report no version-bits state.
+    `vb-height`: report each state at the height 999. Otherwise the harness's responses."""
     script = f'''import json, subprocess, sys
 if sys.argv[1:]:
     sys.exit(subprocess.call([{harness!r}, *sys.argv[1:]]))
@@ -91,6 +95,9 @@ for line in run.stdout.splitlines():
             state['csv'] = 'failed'
     if {mode!r} == 'no-vb':
         (response.get('ok') or {{}}).pop('version_bits_states', None)
+    if {mode!r} == 'vb-height':
+        for state in (response.get('ok') or {{}}).get('version_bits_states') or []:
+            state['height'] = 999
     print(json.dumps(response), flush=True)
 '''
     source = path.with_suffix('.py')
@@ -129,19 +136,40 @@ def unit_checks():
                      b'\x11' * 32 + (256).to_bytes(4, 'little')], 'the snapshot is not in the order of the set')
     print('ok snapshot: B1 writes the coins of a request in the order of the set, outputs in index order')
 
-    def runner(stdout, status=0):
-        return lambda *a, **k: subprocess.CompletedProcess(a, status, stdout=stdout, stderr='')
-    good = tb.ls_remote(None, runner(f'{campaign.PIN}\t{tb.UPSTREAM_BRANCH}\n'))
+    def git(stdout, status=0):
+        """A stand-in git that prints `stdout` and exits with `status`."""
+        path = pathlib.Path(tempfile.mkdtemp(prefix='git-', dir=SCRATCH)) / 'git'
+        path.write_text(f'#!/bin/sh\nprintf %s {shlex.quote(stdout)}\nexit {status}\n')
+        path.chmod(0o755)
+        return str(path)
+    good = tb.ls_remote(None, git(f'{campaign.PIN}\t{tb.UPSTREAM_BRANCH}\n'))
     check(good['commit'] == campaign.PIN and good['remote'] == tb.UPSTREAM_REMOTE and good['read_at'], good)
     for stdout, status in ((f'{campaign.PIN}\t{tb.UPSTREAM_BRANCH}\n', 128), ('', 0),
                            (f'{campaign.PIN}\t{tb.UPSTREAM_BRANCH}\n{"0" * 40}\t{tb.UPSTREAM_BRANCH}\n', 0),
                            (f'{campaign.PIN}\trefs/heads/master\n', 0), (f'xyz\t{tb.UPSTREAM_BRANCH}\n', 0)):
         try:
-            tb.ls_remote(None, runner(stdout, status))
+            tb.ls_remote(None, git(stdout, status))
             check(False, f'ls-remote output {stdout!r} with status {status} gave a commit')
         except tb.Refused:
             pass
-    print('ok ls-remote: one commit of 1.14-maint, or a refusal')
+    # A stand-in git that starts a helper, as git starts git-remote-https, and waits. At the deadline
+    # neither may survive.
+    token = f'dogelib-ls-remote-helper-{os.getpid()}'
+    path = pathlib.Path(tempfile.mkdtemp(prefix='git-', dir=SCRATCH)) / 'git'
+    path.write_text(f'#!/bin/sh\n{shlex.quote(sys.executable)} -c "import time; time.sleep(300)" {token} &\n'
+                    'sleep 300\n')
+    path.chmod(0o755)
+    started = time.monotonic()
+    try:
+        tb.ls_remote(time.monotonic() + 1, str(path))
+        check(False, 'ls-remote gave a commit from a git that did not answer')
+    except tb.Refused:
+        pass
+    time.sleep(0.2)
+    alive = subprocess.run(['pgrep', '-f', token], capture_output=True, text=True).stdout.split()
+    check(not alive and time.monotonic() - started < 10,
+          f'the helper of git survives the deadline of ls-remote: {alive}')
+    print('ok ls-remote: one commit of 1.14-maint, or a refusal, and at the deadline git and its helper end')
 
 
 def record_of(responses: dict, inputs: list, requests: list, kind='verdict', side='core') -> dict:
@@ -345,6 +373,18 @@ def main():
         status, out, err = command('replay', '--level', 'B1', str(plain_path), oracle,
                                    stand_in(tmp / 'no-vb', harness, 'no-vb'))
         check(status == 3 and out['outcome'] == 'error', f'B1 without a version-bits report: {status} {out} {err}')
+        status, out, err = command('replay', '--level', 'B1', str(plain_path), oracle,
+                                   stand_in(tmp / 'vb-height', harness, 'vb-height'))
+        check(status == 3 and out['outcome'] == 'error',
+              f'B1 with a version-bits state of another height: {status} {out} {err}')
+        build = tb.variants
+        try:
+            tb.variants = lambda *a: {k: v for k, v in build(*a).items() if k != 'map-file'}
+            entry = tb.b1(json.loads(plain_path.read_text()), oracle, harness, time.monotonic() + tcb.left())
+        finally:
+            tb.variants = build
+        check(entry['outcome'] == 'not-comparable' and 'map-file' in entry['reason'],
+              f'B1 without the map with a file: {entry.get("outcome")} {entry.get("reason")}')
         before = plain_path.read_text()
         try:
             tb.b1(json.loads(before), oracle, harness, time.monotonic() - 1)
@@ -362,8 +402,9 @@ def main():
               'B1 on a header request')
         print('ok B1 negatives: another build is not-comparable, a failing carrier is an error with no label, the '
               'trap build is carrier-independent with the expected version-bits states, a CSV state against '
-              "Core's text is a dependence, a missing state is an error, B1 after the deadline starts no child and "
-              'records nothing, and a header request is not-comparable')
+              "Core's text is a dependence, a missing state or one of another height is an error, a missing carrier "
+              'is not-comparable, B1 after the deadline starts no child and records nothing, and a header request '
+              'is not-comparable')
         depth239 = [r for _, r in saved if r['plan']['inputs'][0]['mutations'][0]['value'] == 239
                     and r['plan']['inputs'][0]['seed'].get('height', 0) >= 145000]
         check(depth239, 'the search gave no candidate of a coinbase coin at depth 239 from height 145,000')

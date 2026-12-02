@@ -745,8 +745,8 @@ The outcomes are these:
 | --- | --- | ---: |
 | `carrier-dependent` | Two carriers give other projections, or a version-bits state differs from the state of Core's text | 0 |
 | `carrier-independent` | Each carrier gives one projection, and no state differs | 1 |
-| `not-comparable` | No request of the failure carries a coin set, or the build does not give the stored response | 3 |
-| `error` | A carrier or the version-bits request did not run to its end, or the harness reported no version-bits state | 3 |
+| `not-comparable` | No request carries a coin set, the build does not give the stored response, or B1 cannot build each carrier of a request | 3 |
+| `error` | A carrier or the version-bits request did not run to its end, or the harness reported no version-bits state or one of another height | 3 |
 
 #### B3: the current upstream revision
 
@@ -755,7 +755,10 @@ B3 replays a failure that reproduces at the pin on a harness build of the curren
 B3 refuses a failure without that reproduction.
 
 B3 reads the commit with `git ls-remote https://github.com/dogecoin/dogecoin.git refs/heads/1.14-maint`, and records it with the time of the read.
-It then requires a build of that commit, from the first line of `core.stamp` and the `--version` output.
+Git runs in its own process group, like each child of the campaign.
+The group ends at the deadline and on a signal to the command.
+
+B3 then requires a build of that commit, from the first line of `core.stamp` and the `--version` output.
 When the commit is the pin, the pin build is that build, and B3 records `pin_build_reused`.
 When the commit is another one, B3 refuses the pin build. Build that commit with `scripts/build_core_harness.sh --trap-overflow --revision <commit>` in another directory.
 A replay at the pin and B3 refuse a build with a planted fault.
@@ -807,7 +810,8 @@ The self-test also checks the outcomes that are not a pass:
 - B1 with a carrier that exits with status 3 is `error`, and the label stays `undetermined`.
 - The same requests with the trap build's own responses are `carrier-independent`, and both version-bits states agree with Core's text.
 - A harness that reports another CSV state makes the outcome `carrier-dependent`.
-- A harness that reports no version-bits state makes the outcome `error`.
+- A harness that reports no version-bits state, or a state of another height, makes the outcome `error`.
+- A request without the map with a file is `not-comparable`.
 - B1 after the deadline starts no child and records nothing.
 - B1 on a `block.header_sequence` request is `not-comparable`.
 
@@ -815,6 +819,7 @@ It checks that the tool has the six labels of section 6.5.
 Each label has a case that the tool accepts and one that it refuses.
 
 B3 must count the pin build only for the commit of the pin, and never a planted build, on stated outputs of `git ls-remote`.
+A stand-in git that starts a helper and waits must end with its helper at the deadline.
 The mutant K2 of section 10 then gives a failure on the Lean side.
 Its case spends a coinbase coin at depth 239 from height 145,000.
 That failure must reproduce at the pin and on the build of the pin's commit, and B3 must refuse it for another commit.

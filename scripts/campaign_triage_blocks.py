@@ -23,7 +23,6 @@ import json
 import pathlib
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 
@@ -179,13 +178,20 @@ def b1(record: dict, oracle: str, harness: str, deadline: float | None = None) -
             return evidence
         runs, failed = {}, []
         sets = [variants(r, response, workdir) for (_, r), response in zip(pairs, stored['responses'])]
+        # Each request needs all three carriers. Agreement of the carriers that ran is no evidence of
+        # independence, so a missing form makes the outcome not-comparable.
+        missing = [f'request {index}: {carrier}' for (index, _), v in zip(pairs, sets)
+                   for carrier in CARRIERS if carrier not in v]
+        if missing:
+            evidence['outcome'] = 'not-comparable'
+            evidence['reason'] = f"B1 cannot build every carrier: {', '.join(missing)}"
+            return evidence
         for carrier in CARRIERS:
-            requests = [v[carrier] for v in sets if carrier in v]
-            if requests:
-                run = campaign.execute(harness, requests, remaining(deadline, timeout))
-                if 'error' in run:
-                    failed.append(f"{carrier}: {run['error']}")
-                runs[carrier] = iter(run.get('responses') or [])
+            run = campaign.execute(harness, [v[carrier] for v in sets], remaining(deadline, timeout))
+            if 'error' in run:
+                failed.append(f"{carrier}: {run['error']}")
+            runs[carrier] = iter(run.get('responses') or [])
+        vb_heights = [r['chain'][0]['height'] for _, r in pairs if r.get('chain')]
         vb = [dict(r, version_bits_heights=[r['chain'][0]['height']], id=r['id'] + '-vb')
               for _, r in pairs if r.get('chain')]
         vb_run = campaign.execute(harness, vb, remaining(deadline, timeout)) if vb else {'responses': []}
@@ -201,13 +207,17 @@ def b1(record: dict, oracle: str, harness: str, deadline: float | None = None) -
             # A missing report is no evidence of a state: the outcome is an error, not a dependence.
             evidence['outcome'], evidence['reason'] = 'error', 'the harness reported no version-bits state'
             return evidence
+        if [s[0].get('height') for s in vb_states] != vb_heights:
+            # A state of another height is no evidence of the state of the requested one.
+            evidence['outcome'] = 'error'
+            evidence['reason'] = 'the harness reported a version-bits state of another height than the requested one'
+            return evidence
         dependent = False
         for (index, request), v, response in zip(pairs, sets, stored['responses']):
             item = dict(index=index, carriers={})
             for carrier in CARRIERS:
-                if carrier in v:
-                    result = next(runs[carrier])
-                    item['carriers'][carrier] = dict(response=result, projection=cs.project(result))
+                result = next(runs[carrier])
+                item['carriers'][carrier] = dict(response=result, projection=cs.project(result))
             projections = {json.dumps(x['projection'], sort_keys=True) for x in item['carriers'].values()}
             item['agree'] = len(projections) == 1
             dependent |= not item['agree']
@@ -241,15 +251,20 @@ def agrees_with_oracle(record: dict, index: int, item: dict) -> dict:
 # B3
 
 
-def ls_remote(deadline: float | None = None, runner=subprocess.run) -> dict:
-    """The current commit of the pin's branch upstream, from `git ls-remote`, with the time of the read."""
-    command = ['git', 'ls-remote', UPSTREAM_REMOTE, UPSTREAM_BRANCH]
+def ls_remote(deadline: float | None = None, git: str = 'git') -> dict:
+    """The current commit of the pin's branch upstream, from `git ls-remote`, with the time of the read.
+
+    git runs in its own session through `campaign.run_captured`, like every child of the campaign. At the
+    deadline, and on a signal to the command, its whole process group is killed, with the helper that
+    git starts for the network."""
+    capture = {}
     try:
-        out = runner(command, capture_output=True, text=True, timeout=remaining(deadline, 60))
-    except (OSError, subprocess.SubprocessError) as error:
+        stdout = campaign.run_captured(git, ['ls-remote', UPSTREAM_REMOTE, UPSTREAM_BRANCH], '',
+                                       remaining(deadline, 60), capture)
+    except (OSError, campaign.RunError) as error:
         raise Refused(f'git ls-remote failed: {error}') from error
-    lines = [line.split() for line in (out.stdout or '').splitlines() if line.strip()]
-    if out.returncode != 0 or len(lines) != 1 or len(lines[0]) != 2 or lines[0][1] != UPSTREAM_BRANCH or \
+    lines = [line.split() for line in stdout.splitlines() if line.strip()]
+    if len(lines) != 1 or len(lines[0]) != 2 or lines[0][1] != UPSTREAM_BRANCH or \
             not re.fullmatch(r'[0-9a-f]{40}', lines[0][0]):
         raise Refused(f'git ls-remote gave no single commit of {UPSTREAM_BRANCH}')
     return dict(remote=UPSTREAM_REMOTE, branch=UPSTREAM_BRANCH, commit=lines[0][0],

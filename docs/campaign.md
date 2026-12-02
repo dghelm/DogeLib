@@ -157,17 +157,20 @@ It accepts hex bytes, and it splits them into instructions at push boundaries.
 
 ### The rejection search
 
-`--campaign rejection` runs the block mutations of [design record 0013](design/0013-rejection-paths.md), stage 1, and the state mutations of stage 2.
+`--campaign rejection` runs the block mutations of [design record 0013](design/0013-rejection-paths.md), stage 1, the state mutations of stage 2 and the header plans of stage 3.
 Its harness is the trap build `core-oracle-trap`, which ends on a signed overflow in `ConnectBlock`.
 
 ```bash
 python3 -I scripts/conformance.py fetch short D
-python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 322 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 373 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
 python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
 
-The CI run has 322 cases: the 314 directed cases and the 8 free cases of the derived states (section 9.3).
-The search takes about 68 seconds on a development machine. The self-test, with the reductions of K1 and K6, takes about 150 seconds.
+The CI run has 373 cases (section 9.3).
+The block plans give 314 directed cases and the 8 free cases of the derived states.
+The header plans give 35 directed and 16 free cases.
+The search takes about 66 seconds on a development machine. The self-test, with the reductions of K1, K6 and K7, takes about 151 seconds.
+At the base of stage 3 the two took 67 and 149 seconds on the same machine and load.
 
 The CI step of stage 2a took 473 seconds, 2.2 times its local time.
 At that ratio the step of 218 seconds takes about 480 of its 600 seconds.
@@ -221,9 +224,10 @@ The run exits with status 1 when one of them fails:
 - The exclusions are 2 percent of the cases or more.
 - A candidate exists.
 - A rejection names a path outside the inventory of section 9.2, or a path of its table of unreachable paths.
-- A counted path of the inventory of section 9.2 has no case (condition 3 of section 9.2). The inventory here has the 68 paths of five operations. The 12 paths of `HeaderRejection`, of `block.header_sequence`, belong to stage 3.
+- A counted path of the inventory of section 9.2 has no case (condition 3 of section 9.2). The inventory has the 80 paths of six operations, with the 12 paths of `HeaderRejection`.
+- A site of `AcceptBlockHeader` or `ContextualCheckBlockHeader` has no directed `block.header_sequence` case that agrees (`stage3_condition_1`).
 
-A saved failure has the format `dogelib-campaign-failure/1`, with `plan_kind` `block` and the plan in `plan`.
+A saved failure has the format `dogelib-campaign-failure/1`, with `plan_kind` `block` or `header` and the plan in `plan`.
 It also holds `harness_requests`, the requests that the harness got.
 `campaign.py replay` sends the stored requests to the oracle again, and their harness form to the harness.
 
@@ -249,10 +253,55 @@ It also plants the mutants of section 10 on the directed cases of the CI seed:
 - K4 makes the oracle report a failed strict-DER signature from height 1,034,383 with the mandatory reason.
 - K8 makes the harness exit on a block of exactly 1,000,001 base bytes.
 - K9 makes the oracle return `outside_model` or an adapter error for a made block that spends a P2SH coin.
+- K7 makes the harness report the score 10 for `bad-prevblk` at a certain header. The predecessor of that header has a member of the failed list two entries below it. K7 runs on the directed header cases alone.
 
-Each trigger reads the request, except that of K4, which reads the oracle's reason.
+Each trigger reads the request, except that of K4, which reads the oracle's reason, and that of K7, which also reads Core's `failed_at`.
 The search must find each mutant, and no K9 case may be an exclusion.
 Each saved failure must keep its trigger, and replay with the planted program and not with the real one.
+
+#### Header plans
+
+Stage 3 adds header plans of `block.header_sequence` (section 5.1), in `scripts/campaign_headers.py`.
+A header plan builds the index entries, the failed list, the adjusted time, the checkpoint option and the headers of one request.
+Its seeds are those of section 4: the full mainnet headers of `tests/block/mainnet-auxpow-activation-full-headers`, `mainnet-bip66-full-headers` and `mainnet-bip65-full-headers`, and the mined regtest headers of `tests/block/regtest-header-sequences`.
+A real header keeps all of its bytes, so it keeps its seed's AuxPoW payload and AuxPoW bit.
+The one change of a header, its nonce, is refused on a header with the AuxPoW bit.
+
+The class *Header index* changes the index and the failed list.
+It sets a failure flag or `scripts_valid` on an entry, or adds a member to the failed list.
+It removes the highest entry, sets an anchor, or adds a second anchored branch.
+The other mutations move the heights of the index, or set the adjusted time from a header's time.
+They also clear the checkpoint option, change a nonce, and reverse or repeat the headers.
+
+Each request stays in the documented domain of the operation ([header-sequence validation](oracle.md#header-sequence-validation)).
+The index is well formed, each member of the failed list has `failed_valid`, and the adjusted time is in range.
+So no header case is an exclusion, and an error of either program is a candidate.
+
+The 35 directed cases reach the four sites of `AcceptBlockHeader` and the seven of `ContextualCheckBlockHeader`, with accepted controls.
+Most stand on the AuxPoW activation headers.
+For example, a member of the failed list two entries below the predecessor gives `bad-prevblk` of line 3253.
+The second branch holds the checkpoint 371,337 and gives `bad-fork-prior-to-checkpoint` to the header of 371,331.
+Moved heights put the AuxPoW header of 371,337 at 371,336, and base versions 2 and 3 at the heights of BIP66 and BIP65.
+
+No mainnet seed holds a legacy header with 11 entries below it, another `nBits` or an earlier time, without a new proof of work.
+So `late-legacy-block`, `bad-diffbits` and `time-too-old` use the mined regtest headers.
+Each rule names its position in the request, and R2 also compares `failed_at`.
+The 16 free cases come from a random stream of their own, so the free block cases of a seed stay the same.
+
+Three sites share `bad-prevblk`, and Core's site comes from Core's own result.
+On a rejection, `marked_failed_child` is Core's `setDirtyBlockIndex` after the call.
+Before a rejection only the loop of lines 3246 to 3250 inserts into it, and that loop visits the predecessor at least.
+So a non-empty list is line 3253.
+
+With an empty list, the score and the code name line 3231 (10 and 0) or line 3234 (100 and 16).
+Any other result names no site.
+Then the case stays a candidate, the report counts it at a site outside section 3.2, and the reducer refuses it.
+
+The oracle's site comes from the constructor of its diagnostic.
+
+`scripts/compare_core.py` compares the two header results with each other, and not their scores with the table of section 3.2.
+So the search also requires each side's score and code to be those of the site that its own result names (section 6.1).
+A free case that fails this check names its failing side.
 
 #### Derived states and state mutations
 
@@ -405,16 +454,17 @@ It writes the labels, candidate counts and plan sizes to `build/campaign/mutant-
 
 #### Block plans
 
-A saved failure of the rejection search has `plan_kind` `block`, and `campaign.py reduce` gives it to `scripts/campaign_reduce_blocks.py` ([design record 0013](design/0013-rejection-paths.md), section 7).
+A saved failure of the rejection search has `plan_kind` `block` or `header`, and `campaign.py reduce` gives it to `scripts/campaign_reduce_blocks.py` ([design record 0013](design/0013-rejection-paths.md), section 7).
 A plan with made spends needs the signer.
 
 A candidate replaces the plan when the run saves a failure of that candidate alone with the same property, class and failing side.
 Its block records must also reach the same reject sites in each program, with the same constructor path of the oracle.
 
 Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines 1969 and 2994. For the oracle, only the path separates them.
-The oracle's path is no evidence of Core's site, so Core's own reason must name it.
-`bad-blk-sigops`, `bad-prevblk` and, in `block.validate`, `bad-txns-nonfinal` do not.
-The reducer refuses a failure whose Core rejection has such a reason, and `campaign.py reduce` reports the label `refused`.
+The oracle's path is no evidence of Core's site, so Core's own result must name it.
+The reasons `bad-blk-sigops` and, in `block.validate`, `bad-txns-nonfinal` do not.
+For `bad-prevblk` of `block.header_sequence`, Core's marks, score and code name the site, as in [header plans](#header-plans), or name none.
+The reducer refuses a failure whose Core rejection names no site, and `campaign.py reduce` reports the label `refused`.
 
 The search saves a failure of several plans only for a batch whose cases each passed alone.
 The reducer neither reduces such a failure nor accepts one for a candidate.
@@ -427,6 +477,10 @@ The reducer tries these changes in order, and repeats them until no change appli
 4. Restrict the coins to the IDs that the blocks of the case name.
 5. Replace each number of a mutation with 0, 1 or half of it, when that is simpler.
 6. Clear `check_merkle_root`, or clear `check_pow`. Each is a candidate of the current plan, so a failure that needs one check can lose the other.
+
+For a header plan, step 2 removes the headers after Core's `failed_at`.
+Then it removes each earlier header that no later header of the request names as its predecessor.
+Steps 3, 4 and 6 are block-only: a header request has no made block, no coins and neither flag.
 
 A removed real transaction changes the Merkle root, so that candidate has `check_pow` false.
 `build` applies the fix-ups again for each candidate.
@@ -444,7 +498,7 @@ The output goes to `reduced/` beside the run, with the label `minimal` or `budge
 `minimal` follows a complete pass of the six steps in which no step had a candidate left to try.
 It holds the files of its twins, so it replays after the reducer's work directory is gone.
 
-The self-test reduces the first saved failure of K1 and K6.
+The self-test reduces the first saved failure of K1, K6 and K7.
 With `--reductions all` it also reduces K2, K3, K4, K5, K8 and K9, which do not fit the ten minutes of CI with headroom.
 K5 is the only one whose reduction runs the twins of R3 and R4, and the costliest, at about 22 seconds.
 Each reduction must keep the mutant's trigger, and a `minimal` output must replay with the planted program and not without it.

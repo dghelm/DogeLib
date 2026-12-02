@@ -513,7 +513,7 @@ def replay(args):
     record = json.loads(pathlib.Path(args.failure).read_text())
     if record['format'] != FORMAT:
         raise ValueError('unsupported saved-failure format')
-    if record.get('plan_kind') == 'block':
+    if record.get('plan_kind') in ('block', 'header'):
         # Design record 0013: the harness gets each request without a block outside the int64_t range.
         from campaign_blocks import replay as replay_blocks
         reproduced, _ = replay_blocks(record, args.oracle, args.harness)
@@ -652,7 +652,7 @@ def main():
         if args.command == 'replay':
             return replay(args)
         if args.command == 'reduce':
-            if json.loads(pathlib.Path(args.failure).read_text()).get('plan_kind') == 'block':
+            if json.loads(pathlib.Path(args.failure).read_text()).get('plan_kind') in ('block', 'header'):
                 from campaign_reduce_blocks import reduce_command as reduce_blocks
                 return reduce_blocks(args)
             from campaign_reduce import reduce_command

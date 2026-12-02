@@ -17,6 +17,9 @@ The test checks, without a network:
 - The planted mutants K1 to K4, K8 and K9 of section 10: each is detected on the cases of the CI
   seed, its saved failure keeps its trigger and replays with the planted program and not with the
   real one, and no K9 case is an exclusion (exit condition 4).
+- Stage 3: the site of a header rejection from Core's own marks, score and code, the score and code of
+  each side against its site, the reducer's removal of headers, and K7 on the directed header cases,
+  with its reduction and replay (exit condition 3).
 """
 
 import argparse
@@ -44,10 +47,11 @@ LEAN_TYPES = {
     'ValidateError': 'DogeLib/Block/Validate.lean',
     'ConnectBlockError': 'DogeLib/Block/Connect.lean',
     'CheckTxInputsError': 'DogeLib/Block/TxInputs.lean',
+    'HeaderRejection': 'DogeLib/Block/HeaderSequence.lean',
 }
 ROOTS = {'tx.check': 'CheckTransactionError', 'block.check': 'CheckBlockError',
          'block.contextual_check': 'ContextualHeaderError', 'block.contextual_check_body': 'ContextualBodyError',
-         'block.validate': 'ValidateError'}
+         'block.validate': 'ValidateError', 'block.header_sequence': 'HeaderRejection'}
 # A constructor whose doc comment says it is not a rejection of Core (section 9.2, condition 3).
 NOT_CORE = re.compile(r'Adapter error|Not a Core result')
 
@@ -138,6 +142,77 @@ def path_checks():
     check(cb.site_of('block.validate', 'bad-blk-sigops', 'checkBlock.sigOps') == 'bad-blk-sigops@2994')
     check(cb.site_of('block.validate', 'bad-version(0x00000002)', 'contextualHeader.badVersion') == 'bad-version@3115')
     check(cb.site_of('block.validate', 'bad-txns-nonfinal', None) == 'bad-txns-nonfinal@1958')
+    header = {
+        '{ position := 0, error := DogeLib.Block.HeaderStepError.rejection (DogeLib.Block.HeaderRejection.duplicate) }':
+            'duplicate',
+        '{ position := 0,\n  error := DogeLib.Block.HeaderStepError.rejection\n             '
+        '(DogeLib.Block.HeaderRejection.highHash (DogeLib.Block.CheckPowError.proofOfWorkFailed)) }': 'highHash',
+        '{ position := 1, error := DogeLib.Block.HeaderStepError.rejection (DogeLib.Block.HeaderRejection.contextual '
+        '(DogeLib.Block.ContextualHeaderError.badVersion 2)) }': 'contextual.badVersion',
+        '{ position := 0, error := DogeLib.Block.HeaderStepError.rejection (DogeLib.Block.HeaderRejection.failedAncestor '
+        '[96, 187, 108]) }': 'failedAncestor',
+    }
+    for text, path in header.items():
+        check(cb.path_of(text) == path, f'path of {text!r}: {cb.path_of(text)!r}')
+    for path, site in (('prevBlockNotFound', 'bad-prevblk@3231'), ('prevBlockInvalid', 'bad-prevblk@3234'),
+                       ('failedAncestor', 'bad-prevblk@3253'), (None, 'bad-prevblk@?')):
+        check(cb.site_of('block.header_sequence', 'bad-prevblk', path) == site, f'header site of {path}')
+    header_site_checks()
+
+
+def header_site_checks():
+    """Core's site of a header rejection comes from Core's own result: its marks, score and code. Every
+    other combination is ambiguous (campaign_headers.core_site). Each side's score and code must be those
+    of its site (section 6.1)."""
+    import campaign_headers as ch
+    mark = ('11' * 32,)
+
+    def core(reason, dos, code, marks):
+        record = dict(valid=False, failed_at=0, reject_reason=reason, dos=dos, reject_code=code)
+        if marks is not None:
+            record['marked_failed_child'] = list(marks)
+        return record
+    table = {('bad-prevblk', 10, 0, ()): 'bad-prevblk@3231', ('bad-prevblk', 100, 16, ()): 'bad-prevblk@3234',
+             ('bad-prevblk', 100, 16, mark): 'bad-prevblk@3253', ('bad-prevblk', 10, 16, mark): 'bad-prevblk@3253',
+             ('bad-prevblk', 10, 16, ()): ch.AMBIGUOUS, ('bad-prevblk', 100, 0, ()): ch.AMBIGUOUS,
+             ('bad-prevblk', 50, 16, ()): ch.AMBIGUOUS, ('bad-prevblk', 10, 0, None): ch.AMBIGUOUS,
+             ('duplicate', 0, 0, ()): 'duplicate@3220', ('bad-version(0x00000002)', 0, 17, ()): 'bad-version@3115',
+             ('no-such-reason', 0, 0, ()): ch.AMBIGUOUS}
+    for key, site in table.items():
+        check(ch.core_site(core(*key)) == site, f'Core site of {key}: {ch.core_site(core(*key))}')
+    check(ch.core_site(dict(valid=True)) is None, 'an accepted record names a site')
+    lean = dict(valid=False, reject_reason='bad-prevblk', dos=100, reject_code=16, diagnostic=
+                'DogeLib.Block.HeaderStepError.rejection (DogeLib.Block.HeaderRejection.failedAncestor [1])')
+    agreed = ({'ok': dict(lean)}, {'ok': core('bad-prevblk', 100, 16, mark)})
+    check(ch.text_fault(*agreed) is None, 'an agreed failed-ancestor rejection has a text fault')
+    k7 = ({'ok': dict(lean)}, {'ok': core('bad-prevblk', 10, 16, mark)})
+    check(ch.text_fault(*k7)[0] == 'core', f'the score 10 at line 3253: {ch.text_fault(*k7)}')
+    other = ({'ok': dict(lean, diagnostic='DogeLib.Block.HeaderStepError.rejection '
+                                         '(DogeLib.Block.HeaderRejection.prevBlockNotFound)')},
+             {'ok': core('bad-prevblk', 100, 16, mark)})
+    check(ch.text_fault(*other)[0] == 'lean', f'the oracle at line 3231 with the score 100: {ch.text_fault(*other)}')
+    unnamed = ({'ok': dict(lean)}, {'ok': core('bad-prevblk', 100, 16, None)})
+    check(ch.text_fault(*unnamed)[0] == 'core', 'a Core result without marks names a site')
+    # Step 2 of the reducer on a header plan: the headers after the failure, then each earlier header that
+    # no later header extends.
+    plan = ch.hplan(ch.aux(headers=(371331, 371332, 371334)), [], None, 'reducer step')
+    changes = [change for _, change in ch.step_headers(plan, 1)]
+    check(changes == ['remove 1 headers after the failure'], f'header removals at position 1: {changes}')
+    changes = [change for _, change in ch.step_headers(dict(plan, drop_headers=[1]), 1)]
+    check(changes == ['remove header 0'], f'header removals after a removal: {changes}')
+    check(ch.build(dict(plan, drop_headers=[2]))[0]['headers'] == ch.build(plan)[0]['headers'][:2], 'drop_headers')
+    # The generator keeps each request in the documented domain, and refuses a nonce change of an AuxPoW header.
+    for mutations in ([('flag', {'entry': 0, 'flag': 'failed_child'}), ('drop_top', None), ('drop_top', None)],
+                      [('nonce', {'header': 0, 'delta': 1})], [('shift', -371330)]):
+        seed = ch.aux(top=371336, headers=(371337,)) if mutations[0][0] == 'nonce' else ch.aux()
+        if mutations[0][0] == 'flag':
+            mutations = [('anchor', 5)] + mutations[1:]
+        try:
+            ch.build(ch.hplan(seed, mutations, None, ''))
+            refused = mutations[0][0] == 'anchor'
+        except ch.Skip:
+            refused = True
+        check(refused, f'the generator built {mutations}')
     check(cb.site_of('block.validate', 'bad-txns-fee-negative', None) == 'bad-txns-fee-negative@1454')
 
 
@@ -298,6 +373,31 @@ def trigger_k6(request: dict) -> bool:
     return False
 
 
+def trigger_k7(request: dict, position: int | None) -> bool:
+    """K7: the header at `position` has a predecessor in the index whose entry two below it, by the
+    predecessor links of the index, is a member of the failed list."""
+    import campaign_headers as ch
+    if request.get('op') != ch.OP or type(position) is not int or not 0 <= position < len(request['headers']):
+        return False
+    index = {ch.display(bytes.fromhex(e['header_hex'])): e for e in request['index']}
+    walk = ch.prev_display(bytes.fromhex(request['headers'][position]))
+    for _ in range(2):
+        entry = index.get(walk)
+        if entry is None or entry['anchor'] or entry['height'] == 0:
+            return False
+        walk = ch.prev_display(bytes.fromhex(entry['header_hex']))
+    return walk in index and walk in request['failed_blocks']
+
+
+def plant_k7(request: dict, response: dict) -> dict:
+    """K7 of section 10 on the Core side: report the score 10 for the rejection of a triggering header."""
+    ok = response.get('ok')
+    if (isinstance(ok, dict) and ok.get('valid') is False and ok.get('reject_reason') == 'bad-prevblk'
+            and trigger_k7(request, ok.get('failed_at'))):
+        ok['dos'] = 10
+    return response
+
+
 def plant_k5(response: dict) -> dict:
     """Report the digests of a set in which one spend of the rejected candidate took effect: one coin less."""
     ok = response['ok']
@@ -344,6 +444,8 @@ def wrap(mode: str, program: str, args: list[str]) -> int:
             response = dict(id=response['id'], error=error)
         if mode in ('K1', 'K2', 'K3', 'K4'):
             response = plant(mode, request, response)
+        if mode == 'K7':
+            response = plant_k7(request, response)
         if mode == 'K5' and trigger_k5(request, response):
             response = plant_k5(response)
         if mode == 'K6' and trigger_k6(request) and 'ok' in response and response['ok']['blocks']:
@@ -403,7 +505,7 @@ def replay(record_path, oracle, harness) -> dict:
     """Replay a saved failure in this process, as `campaign.py replay` does for a block plan. Each child
     process stops at the budget, and its whole process group is killed (`campaign.run_captured`)."""
     record = json.loads(pathlib.Path(record_path).read_text())
-    check(record['plan_kind'] == 'block', record_path)
+    check(record['plan_kind'] in ('block', 'header'), record_path)
     left()
     try:
         reproduced, result = cb.replay(record, oracle, harness, deadline=_deadline)
@@ -752,6 +854,7 @@ def exit_report():
     report = cb.new_report()
     for key in cb.REQUIRED_SITES:
         report['sites'][key]['directed_agreed'] = 1
+    report['header_sites'] = dict.fromkeys(cb.HEADER_SITES, 1)
     for key in report['conditions']:
         report['conditions'][key] = 1
     for paths in report['paths'].values():
@@ -798,6 +901,11 @@ def exit_checks():
         faults[f'no control of {seed}'] = (lambda r, s, key=seed: r['derived'].pop(key), 10)
     for site in exit_report()[0]['real_sites']:
         faults[f'no real-block case of {site}'] = (lambda r, s, key=site: r['real_sites'].pop(key), 10)
+    for site in cb.HEADER_SITES:
+        faults[f'no directed block.header_sequence case of {site}'] = (
+            lambda r, s, key=site: r['header_sites'].pop(key), 10)
+        faults[f'no agreed directed case of {site}'] = (
+            lambda r, s, key=site: r['sites'][key].update(directed_agreed=0), 10)
     for op, paths in cb.INVENTORY.items():
         for path in paths:
             faults[f'no case of the path {op} {path}'] = (lambda r, s, op=op, path=path: r['paths'][op].update({path: 0}), 10)
@@ -820,6 +928,8 @@ def kept_trigger(mode: str, record: dict) -> bool:
         return any(trigger_k6(r) for r in requests)
     if mode == 'K8':
         return any(trigger_k8(r) for r in requests)
+    if mode == 'K7':
+        return any(trigger_k7(r, (x.get('ok') or {}).get('failed_at')) for r, x in zip(requests, responses['core']))
     return any(p2sh_spent(r) for r in requests)
 
 
@@ -840,6 +950,46 @@ def reduction_check(mode: str, path: str, lean: str, core: str, oracle: str, har
     plan = result['plan']['inputs'][0]
     return (f"{label} after {result['reduction']['candidates']} candidates in {result['reduction']['runs']} runs, "
             f"{len(result['reduction']['steps'])} changes, {len(plan['mutations'])} mutations left")
+
+
+def header_cases() -> list[dict]:
+    """The directed header cases of the CI seed, built as `make_cases` builds them."""
+    cases = []
+    for p in cb.directed_plans():
+        if p['op'] == 'block.header_sequence':
+            requests = cb.build(p)
+            cb.check_plan(p, requests)
+            cases.append({'plan': p, 'requests': requests})
+    for i, case in enumerate(cases):
+        case['case_index'] = i
+        case['requests'][0]['id'] = f'rejection-{i}-0'
+    return cases
+
+
+def k7_checks(tmp: pathlib.Path, oracle: str, harness: str):
+    """Stage 3, exit condition 3: the search detects K7 on the directed header cases, each saved failure
+    keeps its trigger and replays with the planted program and not without it, and the reducer keeps
+    the trigger of the first."""
+    cases = header_cases()
+    triggered = [c for c in cases if c['plan']['expected'] and c['plan']['expected']['site'] == 'bad-prevblk@3253'
+                 and trigger_k7(c['requests'][0], c['plan']['expected']['position'])]
+    check(triggered, 'no directed header case meets the trigger of K7')
+    core = wrapper(tmp / 'K7-core', 'K7', harness)
+    summary = cb.run(options(tmp / 'K7', oracle, core, len(cases)), copy.deepcopy(cases))
+    counts = summary['counts']
+    check(summary['completed'] == len(cases) and not summary['exhausted'], summary['completed'])
+    check(counts['verdict'] == len(triggered), f'K7: {counts["verdict"]} verdicts for {len(triggered)} triggered cases')
+    check(sum(counts[k] for k in cb.CANDIDATES) == counts['verdict'] and not any(counts[k] for k in cb.EXCLUSIONS), counts)
+    saved = [(p, json.loads(pathlib.Path(p).read_text())) for p in summary['saved']]
+    check(all(r['failing_side'] == 'core' and r['plan_kind'] == 'header' and kept_trigger('K7', r) for _, r in saved),
+          'K7: a saved failure has another side or kind, or lost its trigger')
+    for path, _ in saved:
+        check(replay(path, oracle, core)['reproduced'] is True, f'K7 saved failure did not replay: {path}')
+    check(replay(saved[0][0], oracle, harness)['reproduced'] is False, 'K7 reproduces without the planted fault')
+    first = min(saved, key=lambda item: item[1]['case_index'])
+    print(f"ok K7: {counts['verdict']} verdict candidates on the core side, first at header case {first[1]['case_index']}, "
+          'each replays with the planted program and not without it')
+    print('ok K7 reduction: ' + reduction_check('K7', first[0], oracle, core, oracle, harness))
 
 
 def reducer_checks(tmp: pathlib.Path, oracle: str, harness: str):
@@ -873,9 +1023,23 @@ def reducer_checks(tmp: pathlib.Path, oracle: str, harness: str):
         check(False, "the reducer took a failure whose Core site is ambiguous")
     except reduce.Ambiguous:
         pass
-    check(all(reduce.core_site('block.validate', reason) == reduce.AMBIGUOUS
+    check(all(reduce.core_site('block.validate', {'reject_reason': reason}) == reduce.AMBIGUOUS
               for reason in ('bad-blk-sigops', 'bad-prevblk', 'bad-txns-nonfinal')), 'a reason of several sites')
-    check(reduce.core_site('block.validate', 'bad-txns-BIP30') == 'bad-txns-BIP30@1886', 'a reason of one site')
+    check(reduce.core_site('block.validate', {'reject_reason': 'bad-txns-BIP30'}) == 'bad-txns-BIP30@1886',
+          'a reason of one site')
+    # A header failure whose Core result does not name its site among the three of `bad-prevblk` is refused.
+    hplan = next(p for p in cb.directed_plans() if p['op'] == 'block.header_sequence')
+    unnamed = dict(property='R1', **{'class': 'verdict'}, failing_side='core', seed=CI_SEED, timeout=60,
+                   plan=dict(inputs=[hplan]),
+                   responses=dict(lean=dict(responses=[{'ok': dict(valid=True)}]),
+                                  core=dict(responses=[{'ok': dict(valid=False, failed_at=0, reject_reason='bad-prevblk',
+                                                                   dos=10, reject_code=16, marked_failed_child=[])}])))
+    check(reduce.reached(unnamed)[0][4] == reduce.AMBIGUOUS, f'ambiguous header site: {reduce.reached(unnamed)}')
+    try:
+        reduce.Reducer(unnamed, oracle, harness, SIGNER, tmp, 10)
+        check(False, 'the reducer took a header failure whose Core site is ambiguous')
+    except reduce.Ambiguous:
+        pass
     # A record of two plans holds no single candidate's failure, and the reducer refuses it as a target.
     pair = record(None, inputs=[plan, plan])
     check(not reducer.keeps(pair), 'a record of two plans keeps the failure')
@@ -1088,6 +1252,7 @@ def main():
                 check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')
+        k7_checks(tmp, oracle, harness)
         reducer_checks(tmp, oracle, harness)
         print('ok reducer: a candidate at another site, a record of two plans and a batch-only crash do not keep '
               'the failure, a Core site that its reason does not name is refused, and each flag is a candidate of its own')

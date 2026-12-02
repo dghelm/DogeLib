@@ -2,7 +2,8 @@
 
 `scripts/campaign.py run --campaign rejection` runs it, and `campaign.py replay` replays its saved
 failures. Stage 1 of the record has the block mutations: the classes of section 5.3 other than
-*Supplied state* and *Header index*, in the directed and the free mode (section 5.2).
+*Supplied state* and *Header index*, in the directed and the free mode (section 5.2). Stage 3 adds the
+header plans of `block.header_sequence`, which `scripts/campaign_headers.py` builds.
 
 A case is a plan, not a byte string (section 5.1). `build` makes the requests of a plan: it starts
 from a seed of section 4, applies the mutations in order, and then the fix-ups of section 5.4.
@@ -134,12 +135,15 @@ UNREACHABLE_CONDITIONS = {
         'a coin that an earlier transaction of the request creates passed CheckTransaction (lines 542 to 545)',
 }
 
-# The sites that stage 1 must reach with a directed case that agrees: the sites of CheckTransaction,
-# CheckBlockHeader, CheckBlock, ContextualCheckBlockHeader and ContextualCheckBlock (exit condition 1),
-# and those of ConnectBlock, CheckTxInputs and CheckInputs through made blocks (exit condition 2).
-STAGE1_FUNCTIONS = ('CheckTransaction', 'CheckBlockHeader', 'CheckBlock', 'ContextualCheckBlockHeader',
-                    'ContextualCheckBlock', 'ConnectBlock', 'CheckTxInputs', 'CheckInputs')
-REQUIRED_SITES = tuple(key for key, site in SITES.items() if site[0] in STAGE1_FUNCTIONS)
+# The sites that a run must reach with a directed case that agrees (section 9.2, condition 1): those of
+# stage 1 (exit conditions 1 and 2), and the four of AcceptBlockHeader of stage 3 (exit condition 1).
+REQUIRED_FUNCTIONS = ('CheckTransaction', 'CheckBlockHeader', 'CheckBlock', 'ContextualCheckBlockHeader',
+                      'ContextualCheckBlock', 'ConnectBlock', 'CheckTxInputs', 'CheckInputs', 'AcceptBlockHeader')
+REQUIRED_SITES = tuple(key for key, site in SITES.items() if site[0] in REQUIRED_FUNCTIONS)
+assert len(REQUIRED_SITES) == 40
+# Stage 3, exit condition 1: the sites that a directed block.header_sequence case must reach, and the oracle agree.
+HEADER_SITES = tuple(key for key, site in SITES.items() if site[0] in ('AcceptBlockHeader', 'ContextualCheckBlockHeader'))
+assert len(HEADER_SITES) == 11
 
 # ---------------------------------------------------------------------------
 # The inventory of constructor paths of section 9.2, condition 3
@@ -163,8 +167,10 @@ INVENTORY = {
                        + ('connect.bip30', 'connect.inputsMissingOrSpent', 'connect.sigOps', 'connect.coinbaseAmount',
                           'connect.script.true', 'connect.script.false')
                        + tuple('connect.txInputs.' + c for c in TX_INPUTS)),
+    'block.header_sequence': (('duplicate', 'highHash', 'prevBlockNotFound', 'prevBlockInvalid', 'failedAncestor')
+                              + tuple('contextual.' + c for c in CTX_HEADER)),
 }
-assert [len(v) for v in INVENTORY.values()] == [9, 15, 7, 4, 33]
+assert [len(v) for v in INVENTORY.values()] == [9, 15, 7, 4, 33, 12]
 # The table of paths that no request of their operation reaches (section 9.2). A case that names one fails the run.
 UNREACHABLE = {
     'block.check': ('transaction.oversize',),
@@ -172,10 +178,8 @@ UNREACHABLE = {
                        'contextualBody.badBlkWeight', 'connect.checkBlock', 'connect.txInputs.feeNegative',
                        'connect.txInputs.feeOutOfRange'),
 }
-# The inventory of section 9.2 has 80 paths. The 12 paths of HeaderRejection, of block.header_sequence,
-# belong to the class *Header index* of stage 3 (its exit condition 2), so INVENTORY leaves them out, and
-# a run requires each of the other 68 (condition 3 of section 9.2).
-LATER_STAGES = {'block.header_sequence': 'the 12 paths of HeaderRejection: stage 3, exit condition 2'}
+# The inventory of section 9.2 has 80 paths, and a run requires each of them (condition 3 of section 9.2).
+assert sum(len(v) for v in INVENTORY.values()) == 80
 STOP = {'header', 'script'}     # CheckPowError and ScriptError are not counted (section 9.2)
 CONSTRUCTOR = re.compile(r'DogeLib(?:\.\w+)*?\.([A-Z]\w*)\.([a-z]\w*)')
 
@@ -191,6 +195,8 @@ def path_of(diagnostic: str) -> str | None:
     for match in CONSTRUCTOR.finditer(diagnostic):
         if match.group(1) in ('CheckPowError', 'ScriptError'):
             break
+        if match.group(1) == 'HeaderStepError':
+            continue    # the step's wrapper of a HeaderRejection, where the paths of block.header_sequence start
         names.append(match.group(2))
         if match.group(2) == 'script':
             flag = re.search(r'ConnectBlockError\.script \d+ \d+ (true|false)', diagnostic)
@@ -218,6 +224,10 @@ def site_of(op: str, reason: str | None, path: str | None) -> str | None:
         return f'{name}@{OUT_OF_SCOPE.get(name, "?")}'
     if name == 'bad-blk-sigops':
         return 'bad-blk-sigops@1969' if (path or '').startswith('connect.') else 'bad-blk-sigops@2994'
+    if name == 'bad-prevblk' and op == 'block.header_sequence':
+        import campaign_headers
+        site = campaign_headers.LEAN_PREVBLK.get(path or '')
+        return site or 'bad-prevblk@?'
     if name == 'bad-txns-nonfinal' and op == 'block.validate' and path != 'contextualBody.nonFinal':
         return 'bad-txns-nonfinal@1958'
     matches = [key for key, site in SITES.items() if site[1] == name]
@@ -971,6 +981,12 @@ def fix_up(d: Draft, signatures: dict | None):
 def build(plan: dict, signatures: dict | None = None) -> list[dict]:
     """The requests of a plan. Raise `PayloadChanged` for a block that the generator must drop, and
     `NeedSignatures` for a plan whose made spends need signatures that `signatures` lacks."""
+    if plan['op'] == 'block.header_sequence':
+        import campaign_headers
+        try:
+            return campaign_headers.build(plan)
+        except campaign_headers.Skip as error:
+            raise Skip(str(error)) from None
     d = apply(plan)
     fix_up(d, signatures)
     if d.op == 'tx.check':
@@ -1197,7 +1213,9 @@ def directed_plans() -> list[dict]:
     # Accepted controls of each seed with its transactions.
     for height in MADE_HEIGHTS:
         add(plan(made(height), [], ACCEPTED, txs='spends', rule='the made block of the seed'))
-    return out
+    # Stage 3: the header plans of block.header_sequence.
+    import campaign_headers
+    return out + campaign_headers.directed_plans()
 
 
 def script_rejected(mandatory: bool, text: str) -> dict:
@@ -1426,6 +1444,12 @@ def free_plans(seed: int, count: int, start: int = 0):
 
 def check_plan(p: dict, requests: list[dict]):
     """Confirm the facts of a directed rule that the bytes alone decide."""
+    if p['op'] == 'block.header_sequence':
+        import campaign_headers
+        try:
+            return campaign_headers.check_plan(p, requests)
+        except campaign_headers.Skip as error:
+            raise Skip(str(error)) from None
     if any(m['op'] == 'nonce_delta' for m in p['mutations']):
         r = requests[0]
         header = bytes.fromhex(r['blocks_hex'][-1] if 'blocks_hex' in r else r.get('block_hex', r.get('bytes_hex')))[:80]
@@ -1750,6 +1774,8 @@ def meets(op: str, record: dict | None, expected) -> bool:
         return False
     if op == 'block.contextual_check':
         return True     # the operation reports no score and no code (section 3.1)
+    if op == 'block.header_sequence' and record.get('failed_at') != expected['position']:
+        return False    # the rejection must be at the header that the plan names
     return record.get('dos') == expected['dos'] and record.get('reject_code') == expected['code']
 
 
@@ -1824,6 +1850,11 @@ def classify(case: dict, ours: list[dict], core: list[dict]):
         kind = 'verdict' if verdicts or not any(word in failure[1] for word in ('digest', 'set_coins', 'set_value',
                                                                                   'spent', 'created')) else 'digest'
         return kind, side_of(p, op, a, b, target), failure[1], failure[0], 'R1'
+    if op == 'block.header_sequence':
+        import campaign_headers
+        fault = campaign_headers.text_fault(a, b)
+        if fault is not None:
+            return 'verdict', fault[0], f'R1 against the table of section 3.2: {fault[1]}', 'TEXT', 'R1'
     if p['mode'] == 'directed':
         ra, rb = records(op, a), records(op, b)
         ok_ours = meets(op, ra[target] if len(ra) > target else None, p['expected'])
@@ -1841,6 +1872,12 @@ def side_of(p: dict, op: str, a: dict, b: dict, target: int) -> str:
     """The failing side, by the table of design record 0009, section 7.2: the side that differs from the
     independent expectation, or `undetermined` when the case has none."""
     if p['mode'] != 'directed':
+        if op == 'block.header_sequence':
+            # A free header case has an independent expectation in the table of section 3.2: the score
+            # and the code of the site that each side's own result names.
+            import campaign_headers
+            fault = campaign_headers.text_fault(a, b)
+            return fault[0] if fault else 'undetermined'
         return 'undetermined'
     ra, rb = records(op, a), records(op, b)
     ok_a = meets(op, ra[target] if len(ra) > target else None, p['expected'])
@@ -2030,15 +2067,19 @@ def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
             return
         cases.append({'plan': p, 'requests': requests, 'signed': collect.hit})
 
+    import campaign_headers
     derived_directed, derived_free = derived_cases(args, stats, deadline)
     for p in directed_plans() + derived_directed:
         if len(cases) >= args.cases:
             break
         take(p)
+    # The free header plans take their slots of the budget after the directed plans (section 5.2).
+    room = max(0, args.cases - len(cases) - len(derived_free))
+    header_free = campaign_headers.free_plans(args.seed, campaign_headers.FREE_COUNT)[:room] if room else []
     free = free_plans(args.seed, 10 * args.cases)
-    while len(cases) < args.cases - len(derived_free):
+    while len(cases) < args.cases - len(derived_free) - len(header_free):
         take(next(free))
-    for p in derived_free:
+    for p in derived_free + header_free:
         take(p)
     if collect.requests:
         signer = getattr(args, 'signer', None)
@@ -2106,6 +2147,26 @@ def stop_children_on_signal():
         signal.signal(sig, campaign.kill_active)
 
 
+def kind_of(batch: list[dict]) -> str:
+    """The `plan_kind` of a saved failure: `header` for a plan of block.header_sequence, else `block`."""
+    import campaign_headers
+    kinds = {campaign_headers.PLAN_KIND if c['plan']['op'] == campaign_headers.OP else PLAN_KIND for c in batch}
+    assert len(kinds) == 1, 'a batch holds one kind of plan'
+    return kinds.pop()
+
+
+def batches(cases: list[dict], size: int):
+    """Consecutive batches of at most `size` cases, each of one kind of plan."""
+    batch = []
+    for case in cases:
+        if batch and (len(batch) == size or kind_of([case]) != kind_of(batch)):
+            yield batch
+            batch = []
+        batch.append(case)
+    if batch:
+        yield batch
+
+
 def run(args, cases=None, revisions=None) -> dict:
     """Run the cases, or make them from `args`. The reducer passes the revisions that it probed once."""
     import campaign
@@ -2146,7 +2207,7 @@ def run(args, cases=None, revisions=None) -> dict:
                              str(path.resolve()), args.oracle, args.harness])
         record = dict(format=campaign.FORMAT, campaign='rejection', seed=args.seed, case_index=batch[0]['case_index'],
                       budget=dict(cases=args.cases, seconds=args.seconds), property=prop, **{'class': kind},
-                      failing_side=side, plan_kind=PLAN_KIND,
+                      failing_side=side, plan_kind=kind_of(batch),
                       plan=dict(mode='rejection', inputs=[case['plan'] for case in batch]),
                       requests=requests, harness_requests=harness_requests, signer=[], responses=runs,
                       expected=[case['plan'].get('expected') for case in batch],
@@ -2293,9 +2354,7 @@ def run(args, cases=None, revisions=None) -> dict:
             offset += size
         return True
 
-    stream = iter(cases)
-    import itertools
-    while batch := list(itertools.islice(stream, args.batch_size)):
+    for batch in batches(cases, args.batch_size):
         if not visit(batch, []):
             break
     failures = sum(counts[k] for k in CANDIDATES) + sum(batch_counts.values())
@@ -2323,7 +2382,7 @@ def new_report() -> dict:
             'rejections_without_path': 0,
             'validate_cases': 0, 'whole_set_twin_timeouts': 0, 'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0},
             'r5': {'cases': 0, 'held': 0}, 'controls': {'cases': 0, 'held': 0},
-            'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': []}
+            'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': [], 'header_sites': {}}
 
 
 # The sites that exit condition 2 of stage 2 asks for with a real block and both flags true.
@@ -2393,7 +2452,13 @@ def record_case(report: dict, case: dict, ours, theirs, kind):
             continue
         lean = lean_records[index] if index < len(lean_records) else {}
         path = path_of(lean.get('diagnostic'))
-        site = site_of(op, record.get('reject_reason'), path)
+        if op == 'block.header_sequence':
+            # Core's site from Core's own result. An ambiguous one is a site outside section 3.2.
+            import campaign_headers
+            site = campaign_headers.core_site(record)
+            site = site if site in SITES else f"{record.get('reject_reason')}@?"
+        else:
+            site = site_of(op, record.get('reject_reason'), path)
         if path is None:
             report['rejections_without_path'] += 1
         elif path in INVENTORY.get(op, ()):
@@ -2407,6 +2472,8 @@ def record_case(report: dict, case: dict, ours, theirs, kind):
             entry[mode] += 1
             if kind is None:
                 entry[mode + '_agreed'] += 1
+                if op == 'block.header_sequence' and mode == 'directed':
+                    report['header_sites'][site] = report['header_sites'].get(site, 0) + 1
         else:
             report['other_sites'][site] = report['other_sites'].get(site, 0) + 1
         for cls in classes:
@@ -2424,7 +2491,6 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['unreached_sites'] = [k for k, v in report['sites'].items() if not (v['directed'] + v['free'])]
     report['unreached_paths'] = [f'{op} {p}' for op, paths in report['paths'].items() for p, n in paths.items() if not n]
     report['unreachable_conditions'] = UNREACHABLE_CONDITIONS
-    report['paths_of_later_stages'] = LATER_STAGES
     report['signed_cases'] = stats.get('signed', 0)
     report['sigops_1969_bound'] = stats.get('sigops_1969_bound', {})
     report['derived_seeds'] = stats.get('derived_seeds', [])
@@ -2439,6 +2505,9 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
                                    'below_limit': completed > 0 and exclusions < EXCLUSION_LIMIT * completed},
         'condition_6_candidates': sum(counts[k] for k in CANDIDATES),
         'condition_3_paths': report['unreached_paths'],
+        # Stage 3, exit condition 1: each site of AcceptBlockHeader and ContextualCheckBlockHeader has a
+        # directed block.header_sequence case that both programs give with the rule's reason, score and code.
+        'stage3_condition_1': [k for k in HEADER_SITES if not report['header_sites'].get(k)],
         # Each is also a `timeout` candidate. The count tells a slow runner from another candidate.
         'whole_set_twin_timeouts': report['whole_set_twin_timeouts'],
         'paths_outside_inventory': sorted(report['paths_outside_inventory']),
@@ -2476,7 +2545,7 @@ def finish_report(report: dict, counts: dict, completed: int, stats: dict):
     report['exit']['pass'] = (not e['condition_1_sites'] and not e['condition_2_conditions']
                               and not e['condition_4_out_of_scope'] and e['condition_5_exclusions']['below_limit']
                               and not e['condition_6_candidates'] and not e['paths_outside_inventory']
-                              and not e['condition_3_paths']
+                              and not e['condition_3_paths'] and not e['stage3_condition_1']
                               and not e['unreachable_paths'] and not e['rejections_without_path']
                               and e['r4_held'] and e.get('r3_held', True) and e.get('r5_held', True)
                               and not e.get('stage2_condition_1') and not e.get('stage2_condition_2')

@@ -1,6 +1,6 @@
 """The reducer for block plans of design record 0013, section 7 (stage 2, exit condition 5).
 
-`campaign.py reduce` calls it for a saved failure with `plan_kind` `block`. A candidate plan replaces the
+`campaign.py reduce` calls it for a saved failure with `plan_kind` `block` or `header` (stage 3). A candidate plan replaces the
 current one when the search's own run path, on that candidate alone, saves a failure with the same property,
 class, failing side and reached reject sites. The steps, in order, repeated until no change applies:
 
@@ -11,6 +11,9 @@ class, failing side and reached reject sites. The steps, in order, repeated unti
 4. Restrict the coins to the IDs that the blocks of the case name.
 5. Replace each number with the simplest value of its boundary class: 0, 1, or half of it.
 6. Clear `check_merkle_root`, or clear `check_pow`: each is a candidate of its own.
+
+For a header plan, step 2 removes headers (`campaign_headers.step_headers`), and steps 3, 4 and 6 are
+block-only: a header request has no made block, no coins and neither flag.
 
 `build` applies the fix-ups of the plan again for each candidate. A candidate whose block does not keep
 its seed's AuxPoW payload and AuxPoW bit raises `PayloadChanged`, so the reducer refuses it, as it
@@ -38,18 +41,24 @@ class Ambiguous(ValueError):
 
 
 STEPS = ('mutations', 'transactions', 'seed', 'coins', 'numbers', 'flags')
-INDEX_KEYS = ('tx', 'input')
+INDEX_KEYS = ('tx', 'input', 'header', 'index')
 
 
 AMBIGUOUS = 'ambiguous'
 
 
-def core_site(op: str, reason: str | None) -> str:
-    """Core's reject site from Core's own reason, or AMBIGUOUS when the reason alone does not name one.
+def core_site(op: str, record: dict) -> str:
+    """Core's reject site from Core's own result, or AMBIGUOUS when that result does not name one.
 
-    The oracle's path is no evidence of Core's site. So `bad-blk-sigops` (lines 1969 and 2994),
-    `bad-prevblk` (lines 3231, 3234 and 3253) and `bad-txns-nonfinal` of `block.validate` (lines 1958
-    and 3141) are ambiguous, as is any reason that names no site."""
+    The oracle's path is no evidence of Core's site. So `bad-blk-sigops` (lines 1969 and 2994) and
+    `bad-txns-nonfinal` of `block.validate` (lines 1958 and 3141) are ambiguous, as is any reason that
+    names no site. For `block.header_sequence`, `campaign_headers.core_site` names the site of
+    `bad-prevblk` (lines 3231, 3234 and 3253) from Core's marks, score and code, or none."""
+    if op == 'block.header_sequence':
+        import campaign_headers
+        site = campaign_headers.core_site(record)
+        return site if site in cb.SITES else AMBIGUOUS
+    reason = record.get('reject_reason')
     sites = {cb.site_of(op, reason, path) for path in (None, 'connect.sigOps', 'contextualBody.nonFinal')}
     site = sites.pop()
     return site if not sites and site is not None and not site.endswith('@?') else AMBIGUOUS
@@ -73,7 +82,7 @@ def reached(record: dict) -> tuple:
             b = theirs[k] if k < len(theirs) else {}
             path = cb.path_of(a.get('diagnostic')) if a.get('valid') is False else None
             lean_site = cb.site_of(op, a.get('reject_reason'), path) if a.get('valid') is False else None
-            core = core_site(op, b.get('reject_reason')) if b.get('valid') is False else None
+            core = core_site(op, b) if b.get('valid') is False else None
             if lean_site or core:
                 sites.append((j, k, lean_site, path, core))
     return tuple(sites)
@@ -111,7 +120,12 @@ def named_txs(plan: dict) -> set:
     return names
 
 
-def step_transactions(plan: dict):
+def step_transactions(plan: dict, failed_at: int | None = None):
+    if plan.get('op') == 'block.header_sequence':
+        # Step 2 of a header plan removes headers (campaign_headers.step_headers).
+        import campaign_headers
+        yield from campaign_headers.step_headers(plan, failed_at)
+        return
     seed = plan.get('seed') or {}
     if seed.get('kind') in ('real', 'derived'):
         d = cb.apply(dict(plan, mutations=[], drop_txs=[], trim=[], flags={}))
@@ -180,6 +194,8 @@ def step_numbers(plan: dict):
 def step_flags(plan: dict):
     # Two independent candidates from the current plan: a failure that needs one check can still lose
     # the other.
+    if plan.get('op') == 'block.header_sequence':
+        return      # a header request has neither flag: the step is block-only
     flags = plan.get('flags', {})
     for name in ('check_merkle_root', 'check_pow'):
         if flags.get(name) is not False:
@@ -281,8 +297,9 @@ class Reducer:
                 progress = True
                 while progress:
                     progress = False
-                    candidates = [(c, change) for c, change in STEP_FUNCTIONS[name](plan)
-                                  if campaign.canonical(c) not in held]
+                    header = name == 'transactions' and plan.get('op') == 'block.header_sequence'
+                    step = STEP_FUNCTIONS[name](plan, failed_at(current[0])) if header else STEP_FUNCTIONS[name](plan)
+                    candidates = [(c, change) for c, change in step if campaign.canonical(c) not in held]
                     if not candidates:
                         break
                     # Chunks of 1, 4, 16 and so on, in the order of the step, until a candidate keeps the
@@ -307,6 +324,16 @@ class Reducer:
                 return plan, current, trace, 'minimal'
 
 
+def failed_at(record: dict) -> int | None:
+    """The position of Core's rejection in the saved failure of a header plan, or None."""
+    if record['plan']['inputs'][0]['op'] != 'block.header_sequence':
+        return None
+    core = ((record.get('responses') or {}).get('core') or {}).get('responses') or []
+    ok = core[0].get('ok') if core and isinstance(core[0].get('ok'), dict) else {}
+    position = ok.get('failed_at')
+    return position if type(position) is int else None
+
+
 def keep_files(record: dict, directory: pathlib.Path, workdir: pathlib.Path) -> dict:
     """Copy the files of the twins that the work directory holds beside the reduced output, so it replays."""
     for twin in record.get('twins') or []:
@@ -326,8 +353,8 @@ def reduce_failure(path, oracle: str, harness: str, signer: str | None = None, l
     """Reduce one saved failure of a block plan, and write the result beside its run, under reduced/."""
     path = pathlib.Path(path).resolve()
     record = json.loads(path.read_text())
-    if record.get('format') != campaign.FORMAT or record.get('plan_kind') != 'block':
-        raise ValueError('the block reducer needs a saved failure of a block plan')
+    if record.get('format') != campaign.FORMAT or record.get('plan_kind') not in ('block', 'header'):
+        raise ValueError('the block reducer needs a saved failure of a block plan or a header plan')
     inputs = record['plan']['inputs']
     if len(inputs) != 1:
         raise ValueError('the block reducer needs a saved failure of one case')

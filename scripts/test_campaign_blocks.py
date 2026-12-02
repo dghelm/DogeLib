@@ -328,6 +328,9 @@ def wrap(mode: str, program: str, args: list[str]) -> int:
     if mode == 'K8' and any(trigger_k8(r) for r in requests):
         sys.stderr.write('planted K8 exit\n')
         return 3
+    if mode == 'batch-crash' and len({r['id'].split('-')[1] for r in requests if r['id'].startswith('rejection-')}) > 1:
+        sys.stderr.write('planted batch-only exit\n')
+        return 3
     run = subprocess.run([program], input=''.join(json.dumps(r) + '\n' for r in requests),
                          capture_output=True, text=True, check=True)
     for request, line in zip(requests, run.stdout.splitlines()):
@@ -379,6 +382,13 @@ def left() -> float:
 
 
 SIGNER = None     # core-signer, set by main
+# The mutants whose first saved failure the reducer reduces (stage 2, exit condition 5). CI reduces two:
+# a Core verdict on made blocks (K1) and a Lean verdict through a state mutation (K6). The recorded gate
+# `--reductions all` reduces all eight, which do not fit the ten minutes of section 9.3 with headroom.
+# It includes K5, the only reduction with the twins of R3 and R4, and the costliest in time.
+CI_REDUCTIONS = ('K1', 'K6')
+ALL_REDUCTIONS = ('K1', 'K2', 'K3', 'K4', 'K5', 'K6', 'K8', 'K9')
+REDUCTIONS = CI_REDUCTIONS
 
 
 def options(output, oracle, harness, cases=None, twins=False):
@@ -796,6 +806,121 @@ def exit_checks():
     return len(faults)
 
 
+def kept_trigger(mode: str, record: dict) -> bool:
+    """The trigger of a mutant on the requests of a saved failure, or on its responses for K4 and K5."""
+    requests = record['requests']
+    responses = {side: run.get('responses', []) for side, run in record['responses'].items()}
+    if mode in ('K1', 'K2', 'K3'):
+        return any({'K1': trigger_k1, 'K2': trigger_k2, 'K3': trigger_k3}[mode](r) for r in requests)
+    if mode == 'K4':
+        return any(b.get('reject_reason') == DER_TEXT for x in responses['core'] for b in (x.get('ok') or {}).get('blocks', []))
+    if mode == 'K5':
+        return any(trigger_k5(r, x) for r, x in zip(requests, responses['core']))
+    if mode == 'K6':
+        return any(trigger_k6(r) for r in requests)
+    if mode == 'K8':
+        return any(trigger_k8(r) for r in requests)
+    return any(p2sh_spent(r) for r in requests)
+
+
+def reduction_check(mode: str, path: str, lean: str, core: str, oracle: str, harness: str) -> str:
+    """Exit condition 5 of stage 2: the reducer keeps the trigger of the mutant, and a `minimal` output
+    replays with the planted program and not without it."""
+    import campaign_reduce_blocks as reduce
+    left()
+    try:
+        target, result = reduce.reduce_failure(path, lean, core, SIGNER, limit=300, deadline=_deadline)
+    except cb.DeadlineExpired as error:
+        check(False, f'the budget of section 9.3 expired: {error}')
+    label = result['reduction']['label']
+    check(kept_trigger(mode, result), f'{mode}: the reduced failure lost its trigger')
+    if label == 'minimal':
+        check(replay(target, lean, core)['reproduced'] is True, f'{mode}: the minimal output does not replay')
+        check(replay(target, oracle, harness)['reproduced'] is False, f'{mode}: the minimal output reproduces without the fault')
+    plan = result['plan']['inputs'][0]
+    return (f"{label} after {result['reduction']['candidates']} candidates in {result['reduction']['runs']} runs, "
+            f"{len(result['reduction']['steps'])} changes, {len(plan['mutations'])} mutations left")
+
+
+def reducer_checks(tmp: pathlib.Path, oracle: str, harness: str):
+    """The reducer's failure condition: the reached site, one case, and both flags apart (section 7)."""
+    import campaign_reduce_blocks as reduce
+    plan = copy.deepcopy(cb.directed_plans()[0])
+
+    def record(lean_diagnostic, prop='R1', inputs=None):
+        block = dict(valid=False, reject_reason='bad-blk-sigops', dos=100, reject_code=16)
+        return dict(property=prop, **{'class': 'verdict'}, failing_side='core', seed=CI_SEED, timeout=60,
+                    plan=dict(inputs=inputs or [dict(plan, op='block.validate')]),
+                    responses=dict(lean=dict(responses=[{'ok': {'blocks': [dict(block, diagnostic=lean_diagnostic)]}}]),
+                                   core=dict(responses=[{'ok': {'blocks': [dict(block, valid=True)]}}])))
+    # Only the site differs: the oracle's path puts the count in ConnectBlock (line 1969) or in CheckBlock
+    # (line 2994), with one reason, score and code.
+    connect = record('DogeLib.Block.ValidateError.connect DogeLib.Block.ConnectBlockError.sigops')
+    check_block = record('DogeLib.Block.ValidateError.check DogeLib.Block.CheckBlockError.sigops')
+    check(reduce.reached(connect)[0][2] == 'bad-blk-sigops@1969'
+          and reduce.reached(check_block)[0][2] == 'bad-blk-sigops@2994', 'the sites of the two sigops counts')
+    reducer = reduce.Reducer(connect, oracle, harness, SIGNER, tmp, 10)
+    check(reducer.keeps(connect) and not reducer.keeps(check_block), 'a candidate at another site keeps the failure')
+    # The oracle accepts and Core alone rejects with `bad-blk-sigops`: Core's reason does not name its
+    # site, and the oracle's missing path is no evidence of it, so the reducer refuses the failure.
+    core_only = dict(connect, failing_side='lean', responses=dict(
+        lean=dict(responses=[{'ok': {'blocks': [dict(valid=True)]}}]),
+        core=dict(responses=[{'ok': {'blocks': [dict(valid=False, reject_reason='bad-blk-sigops', dos=100,
+                                                      reject_code=16)]}}])))
+    check(reduce.reached(core_only)[0][4] == reduce.AMBIGUOUS, f'Core-only sigops site: {reduce.reached(core_only)}')
+    try:
+        reduce.Reducer(core_only, oracle, harness, SIGNER, tmp, 10)
+        check(False, "the reducer took a failure whose Core site is ambiguous")
+    except reduce.Ambiguous:
+        pass
+    check(all(reduce.core_site('block.validate', reason) == reduce.AMBIGUOUS
+              for reason in ('bad-blk-sigops', 'bad-prevblk', 'bad-txns-nonfinal')), 'a reason of several sites')
+    check(reduce.core_site('block.validate', 'bad-txns-BIP30') == 'bad-txns-BIP30@1886', 'a reason of one site')
+    # A record of two plans holds no single candidate's failure, and the reducer refuses it as a target.
+    pair = record(None, inputs=[plan, plan])
+    check(not reducer.keeps(pair), 'a record of two plans keeps the failure')
+    try:
+        reduce.Reducer(pair, oracle, harness, SIGNER, tmp, 10)
+        check(False, 'the reducer took a record of two plans as its target')
+    except ValueError:
+        pass
+    # A planted crash of the harness on any batch of two cases. The search saves the batch, with both
+    # plans, and each candidate alone passes, so the reducer attributes the failure to neither.
+    crash = wrapper(tmp / 'batch-crash-core', 'batch-crash', harness)
+    target = dict(property='R1', **{'class': 'crash'}, failing_side='core', seed=CI_SEED, timeout=60,
+                  plan=dict(inputs=[plan]), responses={})
+    batch = reduce.Reducer(target, oracle, crash, SIGNER, tmp / 'batch', 10, _deadline)
+    plans = [copy.deepcopy(p) for p in cb.directed_plans()[:2]]
+    found = batch.evaluate(plans)
+    saved = [json.loads(pathlib.Path(p).read_text()) for p in pathlib.Path(tmp / 'batch').glob('run-*/*/failures/*.json')]
+    check(any(len(x['plan']['inputs']) == 2 and x['class'] == 'crash' for x in saved), 'the batch-only crash was not saved')
+    check(found == [None, None], 'the reducer attributed a batch-only crash to a candidate')
+    # A failure that needs the Merkle check but not proof of work: both flags are candidates of the plan.
+    tried = []
+
+    class Flags(reduce.Reducer):
+        def evaluate(self, plans):
+            tried.extend(dict(p.get('flags', {})) for p in plans)
+            return [(None, None) if p.get('flags', {}).get('check_merkle_root') is not False else None for p in plans]
+    steps = dict(reduce.STEP_FUNCTIONS)
+    calls = {name: 0 for name in reduce.STEPS}
+
+    def counted(name, function):
+        def step(p):
+            calls[name] += 1
+            yield from (function(p) if name == 'flags' else ())
+        return step
+    try:
+        reduce.STEP_FUNCTIONS.update({name: counted(name, f) for name, f in steps.items()})
+        reduced, _, trace, label = Flags(connect, oracle, harness, SIGNER, tmp, 10).run(dict(plan, flags={}))
+    finally:
+        reduce.STEP_FUNCTIONS.update(steps)
+    check(reduced['flags'] == {'check_pow': False} and label == 'minimal', f'flags: {reduced.get("flags")}, {label}')
+    check({'check_merkle_root': False} in tried and {'check_pow': False} in tried, f'flags tried: {tried}')
+    # `minimal` follows a pass after the last change in which each step was asked for candidates.
+    check(all(n >= 2 for n in calls.values()), f'a step was not tried after the last change: {calls}')
+
+
 def state_checks(st):
     """The whole-set twin of a derived seed: an edit of the snapshot keeps a set in order, with the coins
     that the edit adds or removes, and the restricted coins of the real block are entries of the snapshot."""
@@ -858,6 +983,8 @@ def stage2_checks(tmp: pathlib.Path, oracle: str, harness: str, corpus: pathlib.
         for path, _ in records:
             check(replay(path, lean, core)['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
         check(replay(records[0][0], oracle, harness)['reproduced'] is False, f'{mode} reproduces without the planted fault')
+        if mode in REDUCTIONS:
+            print(f'ok {mode} reduction: ' + reduction_check(mode, records[0][0], lean, core, oracle, harness))
         print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, each replays with the planted '
               'program and not without it')
 
@@ -873,8 +1000,11 @@ def main():
     parser.add_argument('signer')
     parser.add_argument('--corpus', default=str(ROOT / 'build/conformance'),
                         help='the ranges of scripts/conformance.py fetch; K5 and K6 use the short range')
+    parser.add_argument('--reductions', choices=('ci', 'all'), default='ci',
+                        help='reduce the failures of K1 and K6 (ci), or of all eight mutants (all)')
     args = parser.parse_args()
-    global SIGNER
+    global SIGNER, REDUCTIONS
+    REDUCTIONS = ALL_REDUCTIONS if args.reductions == 'all' else CI_REDUCTIONS
     SIGNER = str(pathlib.Path(args.signer).resolve())
     oracle = str(pathlib.Path(args.oracle).resolve())
     harness = str(pathlib.Path(args.harness).resolve())
@@ -949,13 +1079,20 @@ def main():
                 check(again['reproduced'] is True, f'{mode} saved failure did not replay: {path}')
             clean = replay(summary['saved'][0], oracle, harness)
             check(clean['reproduced'] is False, f'{mode} reproduces without the planted fault')
+            if mode in REDUCTIONS:      # K9-adapter is a form of K9, which the reduction of K9 covers
+                first_saved = min(saved, key=lambda item: item[1]['case_index'])[0]
+                print(f'ok {mode} reduction: ' + reduction_check(mode, first_saved, lean, core, oracle, harness))
             if mode.startswith('K9'):
                 triggered = sum(p2sh_spent(r) for c in cb.make_cases(options(tmp, '', ''), _deadline)[0]
                                 for r in c['requests'])
                 check(counts['verdict'] == triggered, f'{mode}: {counts["verdict"]} verdicts for {triggered} triggered cases')
             print(f'ok {mode}: {counts[expected]} {expected} candidates on the {side} side, first at case {first}, '
                   f'each replays with the planted program and not without it')
+        reducer_checks(tmp, oracle, harness)
+        print('ok reducer: a candidate at another site, a record of two plans and a batch-only crash do not keep '
+              'the failure, a Core site that its reason does not name is refused, and each flag is a candidate of its own')
         stage2_checks(tmp, oracle, harness, pathlib.Path(args.corpus))
+    print(f"ok reductions: {', '.join(REDUCTIONS)}")
     print('0 failures')
     return 0
 

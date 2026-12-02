@@ -162,13 +162,15 @@ Its harness is the trap build `core-oracle-trap`, which ends on a signed overflo
 
 ```bash
 python3 -I scripts/conformance.py fetch short D
-python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 400 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 322 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
 python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer
 ```
 
-The CI run has 400 cases: every directed case, and as many free cases as the budget holds (section 9.3).
-The search takes about 73 seconds and the self-test about 142 seconds on a development machine.
-At `ce2cd35` the CI step took 473 seconds, 2.2 times as long, with 127 of its 600 seconds left.
+The CI run has 322 cases: the 314 directed cases and the 8 free cases of the derived states (section 9.3).
+The search takes about 68 seconds on a development machine. The self-test, with the reductions of K1 and K6, takes about 150 seconds.
+
+The CI step of stage 2a took 473 seconds, 2.2 times its local time.
+At that ratio the step of 218 seconds takes about 480 of its 600 seconds.
 A run with more cases, such as `--cases 3000`, runs more free cases outside CI.
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.
@@ -400,6 +402,52 @@ The self-test reduces its first three detections, and each reduced plan must kee
 The unmodified harness must also give the expected verdict on the reduced spend, so the template runs.
 A stand-in replay that answers every request with an error must fail all 200 cases of a corrected search.
 It writes the labels, candidate counts and plan sizes to `build/campaign/mutant-reduction.json`.
+
+#### Block plans
+
+A saved failure of the rejection search has `plan_kind` `block`, and `campaign.py reduce` gives it to `scripts/campaign_reduce_blocks.py` ([design record 0013](design/0013-rejection-paths.md), section 7).
+A plan with made spends needs the signer.
+
+A candidate replaces the plan when the run saves a failure of that candidate alone with the same property, class and failing side.
+Its block records must also reach the same reject sites in each program, with the same constructor path of the oracle.
+
+Two sites can share a reason, score and code, such as `bad-blk-sigops` of lines 1969 and 2994. For the oracle, only the path separates them.
+The oracle's path is no evidence of Core's site, so Core's own reason must name it.
+`bad-blk-sigops`, `bad-prevblk` and, in `block.validate`, `bad-txns-nonfinal` do not.
+The reducer refuses a failure whose Core rejection has such a reason, and `campaign.py reduce` reports the label `refused`.
+
+The search saves a failure of several plans only for a batch whose cases each passed alone.
+The reducer neither reduces such a failure nor accepts one for a candidate.
+
+The reducer tries these changes in order, and repeats them until no change applies:
+
+1. Remove one mutation, then two adjacent mutations, then halves.
+2. Remove the real transactions that no mutation names and no later transaction spends. Try all at once, then halves, then each one. A removal names each transaction by its ID, and applies after the mutations. Then remove the made spends of the seed, and each input and output of a made transaction.
+3. Replace a real seed with a made block on the same header.
+4. Restrict the coins to the IDs that the blocks of the case name.
+5. Replace each number of a mutation with 0, 1 or half of it, when that is simpler.
+6. Clear `check_merkle_root`, or clear `check_pow`. Each is a candidate of the current plan, so a failure that needs one check can lose the other.
+
+A removed real transaction changes the Merkle root, so that candidate has `check_pow` false.
+`build` applies the fix-ups again for each candidate.
+It refuses a candidate whose block does not keep its seed's AuxPoW payload and AuxPoW bit, and one that the plan's construction cannot build.
+The reducer never shortens the chain (section 5.5).
+
+With twins, the candidates of one step run in chunks of 1, 4, 16 and so on, until one keeps the failure condition. Without twins, they run in one chunk.
+Each chunk is one run of the search.
+The first such candidate is the one that a sequential search takes.
+The runs reuse the revisions of the first run.
+
+They run the twins of R3 and R4 only for a failure of R3 or R4, or a `digest` failure.
+Only then can a twin decide the condition.
+The output goes to `reduced/` beside the run, with the label `minimal` or `budget`.
+`minimal` follows a complete pass of the six steps in which no step had a candidate left to try.
+It holds the files of its twins, so it replays after the reducer's work directory is gone.
+
+The self-test reduces the first saved failure of K1 and K6.
+With `--reductions all` it also reduces K2, K3, K4, K5, K8 and K9, which do not fit the ten minutes of CI with headroom.
+K5 is the only one whose reduction runs the twins of R3 and R4, and the costliest, at about 22 seconds.
+Each reduction must keep the mutant's trigger, and a `minimal` output must replay with the planted program and not without it.
 
 ### Production replay
 

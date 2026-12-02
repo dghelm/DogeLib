@@ -341,12 +341,16 @@ class Reports(unittest.TestCase):
             'campaign-proposal-search': 'python3 -I scripts/campaign.py run --campaign proposal --variant corrected --seed 0 --cases 374480 --output build/campaign/proposal .lake/build/bin/dogelib-oracle .lake/build/bin/proposal-replay',
             'rejection-search': 'python3 -I scripts/conformance.py fetch short D && '
                                 'python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer '
-                                '--seed 20261130 --cases 400 --seconds 600 --timeout 180 --batch-size 64 --ranges short D '
+                                '--seed 20261130 --cases 322 --seconds 600 --timeout 180 --batch-size 64 --ranges short D '
                                 '--output build/campaign/rejection '
                                 '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
             'rejection-search-self-test': 'python3 -I scripts/conformance.py fetch short && '
                                           'python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle '
                                           'build/core-harness/core-oracle-trap build/core-harness/core-signer',
+            'rejection-reducer-on-every-mutant': 'python3 -I scripts/conformance.py fetch short && '
+                                                 'python3 -I scripts/test_campaign_blocks.py --reductions all '
+                                                 '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap '
+                                                 'build/core-harness/core-signer',
             'rejection-search-on-the-nine-ranges': 'python3 -I scripts/conformance.py fetch && '
                                                    'python3 -I scripts/campaign.py run --campaign rejection --signer '
                                                    'build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 2640 --timeout 300 '

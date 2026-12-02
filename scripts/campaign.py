@@ -652,6 +652,9 @@ def main():
         if args.command == 'replay':
             return replay(args)
         if args.command == 'reduce':
+            if json.loads(pathlib.Path(args.failure).read_text()).get('plan_kind') == 'block':
+                from campaign_reduce_blocks import reduce_command as reduce_blocks
+                return reduce_blocks(args)
             from campaign_reduce import reduce_command
             return reduce_command(args)
         output = pathlib.Path(args.output).resolve()

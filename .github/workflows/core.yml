@@ -89,10 +89,10 @@ jobs:
       # the inventory against the Lean source, the domain checks of the
       # exclusions, and the planted mutants K1 to K6, K8 and K9. Stage 2 adds
       # the derived states of short and D, and the twins of R3 and R4 on every
-      # case. The search has 400 cases: every directed case, and the free
-      # cases that fit (section 9.3). At ce2cd35 the step took 473 seconds in
-      # CI, 2.2 times its 215 seconds on a development machine, with 127
-      # seconds left of the 600.
+      # case. The search has 322 cases: the 314 directed cases and the 8 free
+      # cases of the derived states (section 9.3). The self-test reduces K1
+      # and K6. The step takes 218 seconds on a development machine, about
+      # 480 at the ratio of 2.2 of the CI run of #215 (473 seconds).
       # Section 9.3 gives both ten minutes together. Both commands read one
       # deadline from DOGELIB_REJECTION_DEADLINE: every run, replay and child
       # process stops at it, the child's process group is killed, and the
@@ -104,7 +104,7 @@ jobs:
         run: |
           export DOGELIB_REJECTION_DEADLINE=$(( $(date +%s) + 600 ))
           time timeout --kill-after=10s 630s bash -c '
-            python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 400 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap &&
+            python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 20261130 --cases 322 --seconds 600 --timeout 180 --batch-size 64 --ranges short D --output build/campaign/rejection .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap &&
             python3 -I scripts/test_campaign_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer'
 
       # The harness keeps no adjusted time between requests.

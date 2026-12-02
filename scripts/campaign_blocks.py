@@ -352,6 +352,7 @@ class Draft:
         self.nonce = int.from_bytes(self.ctx.header[76:80], 'little')
         self.root = None            # None: the fix-up of section 5.4, rule 1
         self.check_pow = plan['seed']['kind'] in ('real', 'derived')
+        self.check_merkle_root = True
         self.mode = 'base'
         self.sd = None              # the state of a derived seed (campaign_states.StateDraft)
         self.recompute_root = False
@@ -831,6 +832,24 @@ def apply(plan: dict) -> Draft:
             raise Skip(f"{m['op']} has no target") from None
         except campaign_states.Skip as error:
             raise Skip(str(error)) from None
+    # The reducer's changes of a plan (section 7, steps 2 and 6), after the mutations: the real
+    # transactions that it drops, by ID, and the inputs and outputs of made transactions that it trims.
+    drop = set(plan.get('drop_txs', ()))
+    if drop:
+        kept = [t for t in d.txs if not (isinstance(t, bytes) and read_tx(t, 0)[0]['txid'].hex() in drop)]
+        if len(kept) == len(d.txs) or not kept or kept[0] is not d.txs[0]:
+            raise Skip('nothing to drop, or the coinbase')
+        d.txs = kept
+        d.recompute_root = True
+    for trim in plan.get('trim', ()):
+        tx = d.txs[trim['tx']] if trim['tx'] < len(d.txs) else None
+        if not isinstance(tx, dict) or len(tx[trim['side']]) <= 1 or trim['index'] >= len(tx[trim['side']]):
+            raise Skip('nothing to trim')
+        d.txs[trim['tx']] = dict(tx, **{trim['side']: [x for i, x in enumerate(tx[trim['side']]) if i != trim['index']]})
+    if drop and d.real:
+        d.check_pow = False     # the dropped transactions change the root, so the header has no proof of work
+    for flag, value in plan.get('flags', {}).items():
+        setattr(d, flag, value)
     return d
 
 
@@ -966,7 +985,7 @@ def build(plan: dict, signatures: dict | None = None) -> list[dict]:
         raise PayloadChanged()
     if d.op == 'block.check':
         return [{'op': 'block.check', 'block_hex': data.hex(), 'mode': d.mode, 'check_pow': d.check_pow,
-                 'check_merkle_root': True}]
+                 'check_merkle_root': d.check_merkle_root}]
     if d.op == 'block.contextual_check_body':
         return [{'op': 'block.contextual_check_body', 'block_hex': data.hex(), 'mode': d.mode, 'chain': d.ctx.chain}]
     if d.op == 'block.contextual_check':
@@ -977,15 +996,18 @@ def build(plan: dict, signatures: dict | None = None) -> list[dict]:
     assert d.op == 'block.validate'
     if d.sd is not None:
         blocks = [data] + ([d.ctx.state.block] if d.then_real else [])
-        return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': True,
-                 'adjusted_time': d.sd.adjusted_time, 'chain': d.sd.request_chain(), 'bip34_ancestor_hex': d.sd.ancestor(),
+        return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow,
+                 'check_merkle_root': d.check_merkle_root, 'adjusted_time': d.sd.adjusted_time, 'chain': d.sd.request_chain(), 'bip34_ancestor_hex': d.sd.ancestor(),
                  'coins': d.sd.coins_for(blocks), 'blocks_hex': [b.hex() for b in blocks]}]
     # `header_chain` judges the block on the chain of another candidate height, as for block.contextual_check.
     chain_of = base(d.header_chain) if d.header_chain else d.ctx
-    return [{'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': True,
-             'adjusted_time': d.ctx.adjusted_time, 'chain': [] if d.ctx.prefix else chain_of.chain,
-             'bip34_ancestor_hex': None if chain_of.ancestor is None else chain_of.ancestor.hex(),
-             'coins': d.coins, 'blocks_hex': [b.hex() for b in d.ctx.prefix] + [data.hex()]}]
+    req = {'op': 'block.validate', 'mode': d.mode, 'check_pow': d.check_pow, 'check_merkle_root': d.check_merkle_root,
+           'adjusted_time': d.ctx.adjusted_time, 'chain': [] if d.ctx.prefix else chain_of.chain,
+           'bip34_ancestor_hex': None if chain_of.ancestor is None else chain_of.ancestor.hex(),
+           'coins': d.coins, 'blocks_hex': [b.hex() for b in d.ctx.prefix] + [data.hex()]}
+    if d.plan.get('restrict'):
+        req['coins'] = named_coins(req)     # section 7, step 4
+    return [req]
 
 
 # ---------------------------------------------------------------------------
@@ -2084,7 +2106,8 @@ def stop_children_on_signal():
         signal.signal(sig, campaign.kill_active)
 
 
-def run(args, cases=None) -> dict:
+def run(args, cases=None, revisions=None) -> dict:
+    """Run the cases, or make them from `args`. The reducer passes the revisions that it probed once."""
     import campaign
     import platform
     started = time.monotonic()
@@ -2096,10 +2119,11 @@ def run(args, cases=None) -> dict:
     stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     if cases is None:
         cases, stats = make_cases(args, deadline)
-    try:
-        revisions = campaign.metadata(args.oracle, args.harness, 0.25, deadline)
-    except (TimeoutError, subprocess.TimeoutExpired) as error:
-        raise DeadlineExpired(f'the deadline passed in the metadata: {error}') from error
+    if revisions is None:
+        try:
+            revisions = campaign.metadata(args.oracle, args.harness, 0.25, deadline)
+        except (TimeoutError, subprocess.TimeoutExpired) as error:
+            raise DeadlineExpired(f'the deadline passed in the metadata: {error}') from error
     output = pathlib.Path(args.output) / f'run-{args.seed}-{time.time_ns()}'
     output.mkdir(parents=True, exist_ok=False)
     (output / 'failures').mkdir()

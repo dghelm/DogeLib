@@ -51,4 +51,4 @@ runs:
     - if: ${{ inputs.harness == 'true' }}
       name: harness
       shell: bash
-      run: time JOBS=4 bash scripts/build_core_harness.sh --trap-overflow core-src build/core-harness
+      run: time JOBS=4 bash scripts/build_core_harness.sh --trap-overflow --planted-set-fault core-src build/core-harness

@@ -1433,6 +1433,11 @@ int main(int argc, char** argv)
         // validation.cpp or coins.cpp ends the program.
         v.pushKV("trap_overflow", true);
 #endif
+#ifdef CORE_PLANTED_SET_FAULT
+        // scripts/build_core_harness.sh --planted-set-fault: the map carrier has a
+        // planted fault, so no replay may count this build as Core.
+        v.pushKV("planted", "set-fault");
+#endif
         std::cout << v.write() << std::endl;
         return 0;
     }

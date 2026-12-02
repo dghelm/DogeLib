@@ -4,7 +4,7 @@
 # Core's server library, and harness/core/core_validation.cpp includes Core's
 # src/validation.cpp and src/timedata.cpp as text.
 #
-# Usage: scripts/build_core_harness.sh [--trap-overflow] [--coverage] [--revision COMMIT] <core-git-repo> <build-dir>
+# Usage: scripts/build_core_harness.sh [--trap-overflow [--planted-set-fault]] [--coverage] [--revision COMMIT] <core-git-repo> <build-dir>
 #
 # --trap-overflow also builds <build-dir>/core-oracle-trap, the harness of the
 # Core pass (design record 0011, section 3.2). It compiles Core's
@@ -13,6 +13,15 @@
 # -fsanitize=signed-integer-overflow -fno-sanitize-recover. A signed overflow
 # in those files then ends the program instead of being undefined behaviour.
 # The libraries and core-oracle are the same as without the option.
+#
+# --planted-set-fault, with --trap-overflow, also builds
+# <build-dir>/core-oracle-planted-set for the self-test of design record 0013,
+# stage 4, exit condition 1. It is core-oracle-trap with one more define,
+# CORE_PLANTED_SET_FAULT, in the harness unit: the map that carries the coin
+# set (harness/core/core_block_validate.inc) loses the coinbase flag of each
+# entry that it returns. Core's CCoinsViewDB, the other carrier, does not. Its
+# --version output has "planted": "set-fault", and no replay counts it as Core.
+# The other programs are the same as without the option.
 #
 # --coverage also builds <build-dir>/core-oracle-coverage, a measurement tool
 # outside CI (design record 0013, section 9.2, and decision 13). It compiles
@@ -51,11 +60,13 @@ PIN=e0a1c157791544e818c901bd9341896965afbf9d
 revision=
 trap=
 coverage=
-usage="usage: $0 [--trap-overflow] [--coverage] [--revision COMMIT] <core-git-repo> <build-dir>"
+planted=
+usage="usage: $0 [--trap-overflow [--planted-set-fault]] [--coverage] [--revision COMMIT] <core-git-repo> <build-dir>"
 while :; do
   case "${1:-}" in
     --trap-overflow) trap=1; shift ;;
     --coverage) coverage=1; shift ;;
+    --planted-set-fault) planted=1; shift ;;
     *) break ;;
   esac
 done
@@ -67,6 +78,10 @@ fi
 
 if [ "$#" -ne 2 ]; then
   echo "$usage" >&2
+  exit 2
+fi
+if [ -n "$planted" ] && [ -z "$trap" ]; then
+  echo "error: --planted-set-fault needs --trap-overflow" >&2
   exit 2
 fi
 
@@ -223,8 +238,25 @@ if [ -n "$trap" ]; then
     -L"$boost/lib" -lboost_system -lboost_filesystem -lboost_program_options -lboost_thread -lboost_chrono \
     -lssl -lcrypto -levent_pthreads -levent -pthread
   set +x
-  rm -f "$build/trap-core_oracle.o" "$build/trap-core_validation.o" "$build/trap-coins.o"
   echo "built $build/core-oracle-trap"
+  if [ -n "$planted" ]; then
+    # Only the harness unit changes. The objects of validation.cpp and coins.cpp
+    # are those of core-oracle-trap.
+    set -x
+    "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H -DCORE_TRAP_OVERFLOW -DCORE_PLANTED_SET_FAULT "${includes[@]}" \
+      "${revision_flags[@]}" -c "$here/harness/core/core_oracle.cpp" -o "$build/planted-core_oracle.o"
+    "$cxx" -std=c++11 "${trap_flags[@]}" -o "$build/core-oracle-planted-set" \
+      "$build/planted-core_oracle.o" "$build/trap-core_validation.o" "$build/trap-coins.o" \
+      "${oracle_libs[@]}" \
+      -L"$boost/lib" -lboost_system -lboost_filesystem -lboost_program_options -lboost_thread -lboost_chrono \
+      -lssl -lcrypto -levent_pthreads -levent -pthread
+    set +x
+    rm -f "$build/planted-core_oracle.o"
+    echo "built $build/core-oracle-planted-set"
+  else
+    rm -f "$build/core-oracle-planted-set"
+  fi
+  rm -f "$build/trap-core_oracle.o" "$build/trap-core_validation.o" "$build/trap-coins.o"
 fi
 
 if [ -n "$coverage" ]; then

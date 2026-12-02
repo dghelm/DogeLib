@@ -351,6 +351,10 @@ class Reports(unittest.TestCase):
                                                  'python3 -I scripts/test_campaign_blocks.py --reductions all '
                                                  '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap '
                                                  'build/core-harness/core-signer',
+            'rejection-triage-self-test': 'scripts/build_core_harness.sh --trap-overflow --planted-set-fault '
+                                          '<dogecoin-git-clone> build/core-harness && '
+                                          'python3 -I scripts/test_campaign_triage.py .lake/build/bin/dogelib-oracle '
+                                          'build/core-harness/core-oracle-trap build/core-harness/core-signer',
             'rejection-search-on-the-nine-ranges': 'python3 -I scripts/conformance.py fetch && '
                                                    'python3 -I scripts/campaign.py run --campaign rejection --signer '
                                                    'build/core-harness/core-signer --seed 20261130 --cases 3000 --seconds 2640 --timeout 300 '

@@ -70,7 +70,7 @@ A git source has its commit, and the wiki page has its revision number:
 | Reference | Source | Revision | Subject |
 | --- | --- | --- | --- |
 | I1 | [Merged mining specification](https://en.bitcoin.it/wiki/Merged_mining_specification), Bitcoin wiki | Revision `oldid=58250`, last edited on 2015-08-08 | The AuxPoW block, the Merkle branch, the coinbase data and the slot of a chain. |
-| I2 | [`namecoin/namecoin-legacy`](https://github.com/namecoin/namecoin-legacy), `src/auxpow.cpp` and `src/main.cpp` | Head `b043fba28018721b68c90edfc81b9eacb070b47d` (2015-01-22). The first merged-mining commit is `ffb5ff5595cbb7929bc33b7e49ca60778c8d1816` (2011-07-05). Commit `1c0c73d4fd2155529a86e9a993d7664c77cacc2a` (2014-11-22) is pull request 199 | The first implementation of merged mining. |
+| I2 | [`namecoin/namecoin-legacy`](https://github.com/namecoin/namecoin-legacy), `src/auxpow.cpp` and `src/main.cpp` | Head `b043fba28018721b68c90edfc81b9eacb070b47d` (2015-01-22). The first merged-mining commit is `ffb5ff5595cbb7929bc33b7e49ca60778c8d1816` (2011-07-05). Commit `9ed975bc44c9e5c60e1843f33ee174e25eea9449` (2011-08-06) adds the marker. Commit `1c0c73d4fd2155529a86e9a993d7664c77cacc2a` (2014-11-22) is pull request 199 | The first implementation of merged mining. |
 | I3 | [`namecoin/namecoin-core`](https://github.com/namecoin/namecoin-core), `src/auxpow.cpp`, `src/validation.cpp` and `src/primitives/pureheader.h` | `master` at `ba124bac741f6d7434339cb62ec563ad89b51518` (2026-11-30). Commit `9b7e14986655f914b2d0903ca1d79367c92c6c7e` (2014-11-13) adds the check | The code that Dogecoin 1.10 adapted. |
 | I4 | Dogecoin 1.8.0, `src/auxpow.cpp`, `src/main.cpp` and `src/core.h` | Tag `v1.8.0`, commit `65228644e10328172e9fa3ebe64251983e1153b3` (2014-08-24) | The release that activated AuxPoW on mainnet. |
 | I5 | Dogecoin commits "Merge AuxPoW support from Namecore" | `eabf633f13bef26d5775f00b9c5c59d72ad232cf` (2014-11-12) and `bc8cca48968dfa3f60b5eae6a2b92bdd2870eee3` (2017-08-13) | The adoption of I3 in Dogecoin 1.10 and 1.14. |
@@ -82,6 +82,7 @@ A git source has its commit, and the wiki page has its revision number:
 | I11 | The announcement of Dogecoin on bitcointalk.org, topic 361813, first post of 2013-12-08 | [Archive snapshot of 2013-12-08](https://web.archive.org/web/20131208202207/https://bitcointalk.org/index.php?topic=361813.0). The live page has later edits | The first reward schedule. |
 | I12 | [`DigiByte-Core/digibyte`](https://github.com/DigiByte-Core/digibyte), `src/main.cpp` | Commit `1428c2434f39b9535536547271cbe3c3bd10ea6e` (2014-02-23), the last of the commits of 18 to 23 February 2014 that changed the retarget. Commit `25060c43fc2adcd4ac4e23f45a37fbd4cdc6a7dc` sets the final limits, and `fb1a6019f168df755ced24064b356686541cbef3` sets the height 67,200 | The retarget that Dogecoin adapted. |
 | I13 | The page "What is DigiShield & How it Works to Retarget Difficulty" of digibyte.co | [Archive snapshot of 2014-06-25](https://web.archive.org/web/20140625090443/http://digibyte.co/digishield), the earliest one. The page has no date | The stated purpose of DigiShield. |
+| I14 | [Discussion 3404 of `dogecoin/dogecoin`](https://github.com/dogecoin/dogecoin/discussions/3404), "1.8.x post-mortem: undocumented hard-fork caused by Dogecoin Core 1.10.0", by `patricklodder` | First post of 2024-02-03. The GitHub API returned its text on 2026-12-03 with no edit time. Its SHA-256 is `c8754dff387c84956659636120df5552222abda5ec93a764a5550bedf3ec6dd2` | The history of the marker rule between Dogecoin 1.8 and 1.10. |
 
 Not every Dogecoin commit above is an ancestor of the pin, so each historical claim names its tag or branch:
 
@@ -434,6 +435,16 @@ So many rules below have the class *source silent* against W, and the code of Na
 - Sources: W conforms. It gives the same computation in C, with an `unsigned int`. W does not state the width of the chain ID. N and D1.8 conform.
 - A note on intent: Core's comment says that the slot prevents the use of the same work twice for one chain. It also says that the slot makes a clash of two chains less likely. W says of the nonce that two chains that clash for one nonce "still clash for all possible nonces". The two texts state different purposes for the nonce. The rule is the same in both.
 
+**IR-auxpow-16: the marker and the position of the chain root.**
+
+- Rule: if the marker `fa be 6d 6d` occurs in the script, no second marker follows it, and the root starts just after it. If no marker occurs, the root starts at an offset of at most 20 bytes.
+- Core: C3, lines 113 to 138. Items 21 to 23 of design record 0004.
+- DogeLib: `searchChainRoot` and `MarkerCondition`, with `searchChainRoot_eq_ok_iff`.
+- Sources: N conforms (I3, `auxpow.cpp`, lines 92 to 115). Its branch without a marker has the comment "For backward compatibility". W conforms, with the mark *source ambiguous* for one phrase. W tells the miner to insert "exactly one" header, and says that the marker is "only required if over 20 bytes past the start of the script". One reading requires the marker for a root at offset 20, and the other does not. Core does not require it there. D1.8 differs. D1.8 rejects a script without the marker (I4, `auxpow.cpp`, lines 51 to 52). The tag `v1.8.3` has the same rejection.
+- Dogecoin's history: I14 gives it. The code of 1.8 came from another project than Namecoin Core. The code of 1.10 came from Namecoin Core with the commit `eabf633f` of I5, which has no such rejection. The author of I14 found no document or announcement of the change. I14 names block 1,731,044 as the first mainnet block without the marker.
+- History: the verdict of `CAuxPow::check`, with D1.8's rejection added to Core's. Core wider: the rejection removes inputs and adds none. Used. I14 counts 6,918 mainnet blocks without the marker to height 5,040,000. Section 7.1 gives a scan that agrees. So Core's rule is part of history and is fixed.
+- Proposed: a known answer for the full header at height 1,731,044, from a pinned source. A stage 2 lane that commits the scan of section 7.1 as an exact independent test.
+
 The entries above do not cover every item of design record 0004.
 A later lane adds the others in the same form.
 
@@ -541,6 +552,20 @@ Each item below is a method, for the maintainer to approve or reject:
 | M3 | IR-subsidy-4 | Does block 100,000 pass the coinbase limit when Core's draw uses the first range at that height? | The experiment substitutes one value in Core's rule: `maxReward` 999,999 at height 100,000. A gives a range and no map from a seed to a reward. So the result is a statement about Core's draw with A's range, not about A. A script computes that draw from the previous hash in the committed subsidy fixture, by Boost's algorithm and without DogeLib code. The subsidy is `(1 + draw)` coins (C6, line 141). The limit is the fees plus the subsidy (C12), so the script also needs the fees of the block. They need each output that the block spends, or a fee total that an independent source checks. No committed fixture holds block 100,000 or those outputs. |
 
 M1 reads four bytes of each parent header, outside the transactions of the payload.
+
+### 7.1 A result for IR-auxpow-16
+
+One scan ran outside this lane, and its result came to the lane as a report.
+The lane did not run it, and the repository has no record of it yet.
+
+- Input: the full header of each mainnet block from height 371,337 to 6,483,459, read by read-only RPC from a node that runs the pin.
+- Method: `block.header.read` of `dogelib-oracle`, built at commit `6ef0e12`, decodes each header. The scan then searches the first input script of each AuxPoW payload for the four marker bytes.
+- Result: 6,918 blocks have no marker. Their heights lie from 1,731,044 to 2,269,478. In each one the root starts at offset 9. No later block to height 6,483,459 lacks the marker.
+
+The scan reads the header through DogeLib's reader, so it is not an exact independent test in the sense of section 3.5.
+I14 is the independent source: its author counts 6,918 blocks to height 5,040,000 and names the same first block.
+The two counts agree.
+The scan reads the script bytes of the first input alone, and it makes no statement about the transactions of a payload.
 
 ## 8. Stages and exit conditions
 

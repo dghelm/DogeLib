@@ -32,7 +32,6 @@ import socket
 import struct
 import subprocess
 import tempfile
-import threading
 import time
 
 import campaign
@@ -225,24 +224,33 @@ def terminate(signum, frame):
     raise Terminated(f'signal {signum}')
 
 
-class _Connection(http.client.HTTPConnection):
-    """An HTTP connection that keeps its socket in `raw` from the connect to the end of the exchange, also
-    after HTTPConnection detaches it for a response that closes the connection."""
-
-    raw = None
-
-    def connect(self):
-        super().connect()
-        self.raw = self.sock
-
-    def cancel(self):
-        """Shut the socket down and close it, which ends a blocked send or read of the exchange."""
-        raw = self.raw
-        if raw is not None:
-            with contextlib.suppress(OSError):
-                raw.shutdown(socket.SHUT_RDWR)
-            raw.close()
-        self.close()
+def http_body(data: bytes, closed: bool) -> bytes | None:
+    """The body of an HTTP response in `data`, or None while it is incomplete. With `closed` the server
+    has closed the connection, so a response without Content-Length is complete. A response whose
+    headers or body are incomplete at the close, a chunked response and one without a status line raise
+    OSError."""
+    head, separator, rest = data.partition(b'\r\n\r\n')
+    if not separator:
+        if closed:
+            raise OSError('the node closed the connection before the end of the headers')
+        return None
+    lines = head.decode('latin-1').split('\r\n')
+    if not re.fullmatch(r'HTTP/1\.[01] \d{3}( .*)?', lines[0]):
+        raise OSError(f'the node answered with no status line: {lines[0][:80]!r}')
+    fields = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(':')
+        fields[name.strip().lower()] = value.strip()
+    if 'chunked' in fields.get('transfer-encoding', '').lower():
+        raise OSError('the node answered with a chunked response')
+    if 'content-length' in fields:
+        length = int(fields['content-length'])
+        if len(rest) >= length:
+            return rest[:length]
+        if closed:
+            raise OSError('the node closed the connection before the end of the body')
+        return None
+    return rest if closed else None
 
 
 class Node:
@@ -283,46 +291,41 @@ class Node:
     def rpc(self, method, *params, end=None):
         """Call one method and return its result, or raise RPCError.
 
-        `end`, a value of time.monotonic(), bounds the whole exchange: the request, the headers and the
-        body. By default it is the time left of `timeout` and of the deadline. The exchange runs in a
-        thread, and at `end` the socket shuts down and the call raises TimeoutError, also while a
-        response still arrives byte by byte."""
+        `end`, a value of time.monotonic(), bounds the whole exchange: the connect, the request, the
+        headers and the body. By default it is the time left of `timeout` and of the deadline. The call
+        runs on the caller's thread over one socket. Before each connect, send and receive the socket
+        gets the time left as its timeout, so no step starts after `end` or outlasts it. The socket
+        closes on every exit. A response that is complete by its Content-Length, or by the end of the
+        connection when it has none, ends the call."""
         end = time.monotonic() + self.left(self.timeout) if end is None else end
-        left = end - time.monotonic()
-        if left <= 0:
-            raise TimeoutError(f'{method}: the end time of the call passed')
-        auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
-        connection = _Connection('127.0.0.1', self.port, timeout=left)
-        outcome = {}
 
-        def exchange():
-            try:
-                connection.request('POST', '/', json.dumps(dict(id=1, method=method, params=list(params))),
-                                   {'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json'})
-                response = connection.getresponse()
-                try:
-                    outcome['payload'] = json.loads(response.read())
-                finally:
-                    response.close()
-            except BaseException as error:  # noqa: BLE001 - raised again in the caller
-                outcome['error'] = error
-        thread = threading.Thread(target=exchange, name=f'node-rpc-{method}', daemon=True)
-        thread.start()
+        def left():
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f'{method}: no complete response before the end time of the call')
+            return remaining
+        auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
+        body = json.dumps(dict(id=1, method=method, params=list(params))).encode()
+        request = (f'POST / HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: Basic {auth}\r\n'
+                   f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n'
+                   ).encode() + body
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=left())
         try:
-            thread.join(max(0.0, end - time.monotonic()))
-            timed_out = thread.is_alive()
+            view = memoryview(request)
+            while view:
+                sock.settimeout(left())
+                view = view[sock.send(view):]
+            data = b''
+            while True:
+                sock.settimeout(left())
+                chunk = sock.recv(65536)
+                complete = http_body(data + chunk, closed=not chunk)
+                data += chunk
+                if complete is not None:
+                    break
         finally:
-            # On every exit, also on an exception of the caller's thread, the socket that the exchange
-            # opened shuts down and closes. The response of HTTP/1.0 or of `Connection: close` keeps
-            # that socket after HTTPConnection lets it go, so `connection.raw` holds it. The worker
-            # then ends at once, and the call returns only after it.
-            connection.cancel()
-            thread.join()
-        if timed_out:
-            raise TimeoutError(f'{method}: no complete response before the end time of the call')
-        if 'error' in outcome:
-            raise outcome['error']
-        payload = outcome['payload']
+            sock.close()
+        payload = json.loads(complete)
         if not isinstance(payload, dict):
             raise ValueError(f'{method}: the response is not an object')
         if payload.get('error'):

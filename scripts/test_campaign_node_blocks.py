@@ -26,6 +26,9 @@ It checks that:
   that arrives byte by byte ends at the deadline, and a stop response that does ends at the cleanup bound.
   So do both when the headers arrive at once and the body byte by byte. No node, worker thread or socket
   of a call survives.
+- A call works while no thread may start, and the module has no connection object to cancel. The parser of
+  the response gives the body of a complete response, and refuses a truncated, a chunked and a malformed
+  one.
 - SIGINT to the script, while a program and its helper run, stops the node, the program and the helper,
   and the script exits with a failure.
 - A complete report passes `check_report`. Each missing candidate, each missing control, each other reason
@@ -308,6 +311,52 @@ def drips():
         print(f'ok drip: a {mode} node, the call {call:.2f} s, the cleanup {cleanup:.2f} s, with no survivor')
 
 
+def threadless():
+    """A call runs on the caller's thread: it works while no thread may start, and the module has no
+    connection object to cancel. So no schedule of a worker against a cancel can occur. The parser of
+    the response accepts a complete body and refuses a truncated one."""
+    import threading
+    token = f'dogelib-standin-node-threadless-{os.getpid()}'
+    with tempfile.TemporaryDirectory() as directory:
+        directory = pathlib.Path(directory)
+        binary = standin(directory, token, STANDIN_NODE)
+        start = threading.Thread.start
+
+        def refuse(self):
+            raise RuntimeError('a thread started during a call')
+        with cp.Node(str(binary), directory, 0, 30, 'regtest', deadline=time.monotonic() + 30) as node:
+            threading.Thread.start = refuse
+            try:
+                count, proposal = node.rpc('getblockcount'), nb.propose(node, b'\x00' * 81)
+                outcome = (count, proposal)
+            except RuntimeError as error:
+                outcome = str(error)
+            finally:
+                threading.Thread.start = start
+        time.sleep(0.2)
+        left = alive(token)
+    check(outcome == (0, None) and not left, f'a call with no thread allowed: {outcome}, and survivors {left}')
+    check(not any(hasattr(cp, name) for name in ('_Connection', 'threading')),
+          'campaign_production still has a connection object to cancel or a thread')
+    head = b'HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\n'
+    good = {'by length': (head + b'abcd', False, b'abcd'), 'by length, more': (head + b'abcdef', False, b'abcd'),
+            'at the close': (b'HTTP/1.1 500 Error\r\n\r\nxyz', True, b'xyz'),
+            'incomplete': (head + b'ab', False, None), 'no headers yet': (b'HTTP/1.0 2', False, None)}
+    for name, (data, closed, expected) in good.items():
+        check(cp.http_body(data, closed) == expected, f'http_body {name}: {cp.http_body(data, closed)!r}')
+    bad = {'a truncated body': (head + b'ab', True), 'truncated headers': (b'HTTP/1.0 200 OK\r\n', True),
+           'a chunked body': (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n', False),
+           'no status line': (b'hello\r\n\r\n', True)}
+    for name, (data, closed) in bad.items():
+        try:
+            cp.http_body(data, closed)
+            check(False, f'http_body accepts {name}')
+        except OSError:
+            pass
+    print(f'ok threadless: a call works with no thread allowed, and http_body gives {len(good)} results and '
+          f'refuses {len(bad)} responses')
+
+
 def interrupt():
     """SIGINT while the harness runs: the node, the harness and its helper end, and the script fails."""
     token = f'dogelib-standin-interrupt-{os.getpid()}'
@@ -515,6 +564,7 @@ def main() -> int:
     responses()
     regtest = chains()
     deadlines(regtest)
+    threadless()
     interrupt()
     candidates(regtest)
     table(regtest)

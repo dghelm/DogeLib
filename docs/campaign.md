@@ -892,7 +892,9 @@ It writes `build/campaign/node-replay/report.json`, and a run takes about five s
 
 The run has one deadline, 600 seconds by default (`--seconds`).
 Each call to a node gets at most the time left, and no call or program starts after the deadline.
-A call ends at its end time, even while its response still arrives.
+A call runs on the script's own thread over one socket, which closes on every exit.
+Before each connect, send and receive, the socket gets the time left as its timeout.
+So a call ends at its end time, even while its response still arrives.
 
 The cleanup of a node also runs after the deadline, with its own end time of five seconds.
 It kills the node at that time, whether or not the node answered the stop call.
@@ -903,7 +905,7 @@ SIGINT, SIGTERM and SIGHUP kill the process group of each running program and st
 A stand-in node that answers slowly, and one that stalls and ignores SIGTERM, must each end the replay within the deadline and the cleanup bound.
 So must a stand-in that sends a response one byte at a time, to a proposal or to the stop call.
 So must one that sends the headers at once and the body one byte at a time.
-No worker thread or socket of a call may remain.
+No worker thread or socket of a call may remain, and a call must work while no thread may start.
 
 Each unit of the inventory removed in turn must fail the table check and the docs check.
 SIGINT during a program must stop the stand-in node, the program and its helper.

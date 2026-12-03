@@ -55,8 +55,11 @@ The line ranges identify the inspected source:
 | C7 | [dogecoin.cpp, lines 23–87](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/dogecoin.cpp#L23-L87) | `AllowDigishieldMinDifficultyForBlock` and `CalculateDogecoinNextWorkRequired`. |
 | C8 | [pow.cpp, lines 32–88](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/pow.cpp#L32-L88) | `GetNextWorkRequired`. |
 | C9 | [dogecoin_tests.cpp, lines 196–210](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/test/dogecoin_tests.cpp#L196-L210) | The test `get_next_work_digishield_rounding`. |
+| C10 | [pureheader.cpp, lines 25–30](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/primitives/pureheader.cpp#L25-L30) | `GetPoWHash`, the scrypt digest of the header. |
+| C11 | [auxpow.h, lines 36–38 and 80–84](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/auxpow.h#L36-L84) | The field `hashBlock` of `CMerkleTx` and its place in the serialization. |
+| C12 | [validation.cpp, lines 1996–2001](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/validation.cpp#L1996-L2001) | The coinbase limit of `ConnectBlock`: the fees plus the subsidy. |
 
-The registry records these files as D10, D6, D55, D33, D14, D17 and D7.
+The registry records these files as D10, D6, D55, D33, D14, D104, D17, D7, D40, D54 and D36.
 The findings come from source inspection, without a Core comparison run.
 
 ### 2.2 Intent sources
@@ -75,13 +78,24 @@ A git source has its commit, and the wiki page has its revision number:
 | I7 | Dogecoin commits on activation and versions | `00423e36adb08bea2370106719e936d0701081ad` (2014-08-18), `c453bcc9e5fd98ae4aebd1f2fc85192b5fd7410a` (2015-07-05), `248dbdd1218f7f31e719112573c15126269a5a60` (2015-08-23) and `e9c0ac7afbbba108554927cb270a74b88fba7bbb` (2017-11-19) | The height 371,337, scrypt for the parent, the check before activation and the legacy version 2. |
 | I8 | Dogecoin [`README.md`](https://github.com/dogecoin/dogecoin/blob/8bd7340773b86a0c6da23a79fe12d200c2b17c2e/README.md) | Commit `8bd7340773b86a0c6da23a79fe12d200c2b17c2e` (2014-04-24) | The reward schedule, and one paragraph on the change at height 145,000. |
 | I9 | Dogecoin commit "Dogecoin 1.6 Release Candidate" | `09fc779c79edc6175715e3807545266fbe7e0857` (2014-03-12), in the tag `1.6` | The fixed rewards and DigiShield from height 145,000. |
-
 | I10 | [Release note "Dogecoin 1.6 - Mandatory Update"](https://github.com/dogecoin/dogecoin/releases/tag/1.6) | Published on 2014-03-13. A release note has no commit | The reasons for the two changes at height 145,000. |
 | I11 | The announcement of Dogecoin on bitcointalk.org, topic 361813, first post of 2013-12-08 | [Archive snapshot of 2013-12-08](https://web.archive.org/web/20131208202207/https://bitcointalk.org/index.php?topic=361813.0). The live page has later edits | The first reward schedule. |
 | I12 | [`DigiByte-Core/digibyte`](https://github.com/DigiByte-Core/digibyte), `src/main.cpp` | Commit `1428c2434f39b9535536547271cbe3c3bd10ea6e` (2014-02-23), the last of the commits of 18 to 23 February 2014 that changed the retarget. Commit `25060c43fc2adcd4ac4e23f45a37fbd4cdc6a7dc` sets the final limits, and `fb1a6019f168df755ced24064b356686541cbef3` sets the height 67,200 | The retarget that Dogecoin adapted. |
 | I13 | The page "What is DigiShield & How it Works to Retarget Difficulty" of digibyte.co | [Archive snapshot of 2014-06-25](https://web.archive.org/web/20140625090443/http://digibyte.co/digishield), the earliest one. The page has no date | The stated purpose of DigiShield. |
 
-Every Dogecoin commit above is in the history of the pin.
+Not every Dogecoin commit above is an ancestor of the pin, so each historical claim names its tag or branch:
+
+| Commit | Ancestor of the pin | Release tags that contain it, of `1.6`, `v1.7.0`, `v1.8.0`, `v1.8.3`, `v1.10.0`, `v1.10.1-alpha-1` and `v1.14.0` |
+| --- | --- | --- |
+| `09fc779c` (I9) | No | `1.6`. It is on the branch `1.6-archive`. |
+| `8bd73407` (I8) | No | `v1.7.0`, `v1.8.0` and `v1.8.3`. It is on the branches `1.7-archive` and `1.8-archive`. |
+| `00423e36` (I7) | No | `v1.8.0` and `v1.8.3`. It is on the branch `1.8-archive`. |
+| `65228644` (I4) | No | It is the commit of the tag `v1.8.0`. |
+| `eabf633f` (I5), `35ed1cfc` (I6), `c453bcc9` and `248dbdd1` (I7) | Yes | `v1.10.0`, `v1.10.1-alpha-1` and `v1.14.0`. |
+| `f6c90d8c` and `227a0137` (I6) | No | `v1.10.1-alpha-1` alone. |
+| `bc8cca48` (I5) and `e9c0ac7a` (I7) | Yes | `v1.14.0`. |
+
+`git merge-base --is-ancestor` gave each answer of the table.
 The commits of I12 are in the old release tags of that repository, and not in its current development branch.
 No BIP states a rule of these three areas.
 
@@ -126,55 +140,88 @@ The classes are:
 - *Source silent*: the source says nothing about the condition, so Core's code defines the rule.
 - *Differs*: Core tests another condition than the source states.
 
-Two marks qualify a class:
+Two marks add to an entry. Each one describes a different object:
 
-- *Source ambiguous*: the wording of the source allows more than one reading, and the readings give different rules. The entry quotes the wording and gives the readings. It does not choose one.
-- *Closed era*: the rule applies only to heights below the present height of mainnet. Such a rule is part of history, and no proposed revision can change it.
+- *Source ambiguous* describes one statement of one source. The wording allows two readings, and the two readings give different rules. The entry quotes the wording and gives both readings, each with its evidence. It does not choose one. A source that states nothing for some inputs is *silent* for those inputs, not ambiguous.
+- *Closed era* describes a rule on a named network. The rule applies only to heights below the present height of that network. Such a rule is part of history, and no proposed revision can change it. The mark does not depend on a source, so a rule with the source *none* can have it.
 
 A rule with the source *none* has no class.
 
 ### 3.4 A difference
 
-An entry of the class *differs* states the direction of the difference:
+An entry of the class *differs* first states what it compares:
+
+- *Verdicts*: the two conditions accept different inputs.
+- *Outputs*: the two rules return different values, such as a chain ID, a subsidy or a target.
+- *State effects*: the two rules leave different state, such as another coin set.
+
+Two rules can return different outputs while both verdicts on a block agree.
+For example, a block can claim less than each of two different subsidies.
+So an entry on outputs answers two separate questions, and it never infers one answer from the other.
+
+For verdicts, the entry gives the direction:
 
 - *Core narrower*: Core rejects an input that the source accepts.
 - *Core wider*: Core accepts an input that the source rejects.
-- *Other*: the two conditions give another value, such as a subsidy, and neither contains the other.
+- *Neither*: each condition accepts an input that the other rejects.
 
-The entry then answers the history question: does mainnet have a block that only one of the two conditions accepts?
+The entry then answers the history question for what it compares:
 
-- *Used*: such a block exists. The difference is part of history, and Core's rule is fixed.
-- *Not used to height h*: no block to height `h` separates the two conditions. Core's rule is still consensus. A proposed revision could replace it with the source's rule, and no historical block would change.
+- For verdicts: does mainnet have a block that only one of the two conditions accepts?
+- For outputs: does mainnet have a height where the two rules return different values on the historical input?
+- For state effects: does mainnet have a block after which the two states differ?
+
+Each answer is one of three:
+
+- *Used*: such a block or height exists. The difference is part of history, and Core's rule is fixed.
+- *Not used to height h*: none exists to height `h`. Core's rule is still consensus. A proposed revision could replace it with the source's rule, and the compared quantity would not change on a historical block.
 - *Not measured*: the entry proposes a measurement.
+
+An answer names its input and its context.
+The input is the historical chain below the block, as Core accepts it.
+The context says at which heights the source's rule replaces Core's rule, and that every other rule is Core's.
+The comparison does not build the chain that other nodes would have built after the first change (design record 0011, section 10.2).
 
 The answer is a fact about blocks.
 It is not a statement about what a miner could do.
 
 ### 3.5 How to measure use
 
-**Core narrower.**
+**Verdicts, Core narrower.**
 The recorded Core pass answers this direction without a new run.
 The harness ran Core's own checks at the pin on every mainnet block to height 6,465,793, with proof of work.
 Core accepted each block ([recorded run](../comparison-evidence.md#the-recorded-core-pass)).
 So no block to that height fails Core's condition.
 An entry cites that run and its height.
 
-**Core wider, or other.**
-The tooling of design records 0011 and 0012 measures this direction ([historical impact tooling](../core-harness.md#historical-impact-tooling)).
-The steps follow the self-test of design record 0011, section 10.3:
+**Verdicts, Core wider or neither.**
+The measurement is an *exact independent test*: a script that computes both conditions on each block, without DogeLib code.
+Its count of the blocks that separate the two conditions is the answer.
+The script and the form of its output are committed before the run.
+
+The tooling of design records 0011 and 0012 gives a second, weaker instrument ([historical impact tooling](../core-harness.md#historical-impact-tooling)).
+Its steps follow the self-test of design record 0011, section 10.3:
 
 1. State the source's condition as a named revision in the `Proposals` library, with an activation height.
-2. Write a script that lists the *candidate blocks* without DogeLib code, in the pattern of `scripts/impact_candidates.py`. A candidate is a block that Core's condition accepts and the source's condition rejects.
+2. Write a script that lists the *candidate blocks* without DogeLib code, in the pattern of `scripts/impact_candidates.py`. A candidate list contains every block whose verdict can change, and it can contain more.
 3. Commit the candidate list before the run.
 4. Run `scripts/impact_run.py` with the revision. Every changed block must be a candidate.
 
-The tooling has three limits today.
+That tooling checks one direction only: each change of a verdict is on the candidate list.
+It does not check that each candidate changes.
+So a count of candidates is an upper bound, and it is not a measured count of changes.
+An entry reports it as a bound, unless the list comes from an exact independent test.
+An empty list is an exact answer for the blocks that the script read.
+
+The tooling has three more limits today.
 It revises the spend check alone (design record 0011, section 10.4), so a header rule or an AuxPoW rule needs an extension of `validateBlockWith`.
-The nine ranges of the conformance corpus are a sample, and an empty list on them is not an answer for the chain.
+It reports verdicts, so it does not measure outputs or state effects.
+The nine ranges of the conformance corpus are a sample.
 The whole chain needs option W2 of design record 0011, section 10.5, or a scan on a node.
 
-For many rules, step 2 alone answers the history question, because the candidate list is the count.
-The run of step 4 then checks the revision against the list.
+**Outputs and state effects.**
+The measurement is an exact independent test of the two values at each height.
+A measurement of the verdicts under the changed output is a separate item, with its own inputs.
 
 ### 3.6 What DogeLib states
 
@@ -220,7 +267,7 @@ Rule       the condition, in one sentence
 Core       file and lines at the pin
 DogeLib    the definition and its theorems
 Sources    one line for each source: identifier, what it states, class and marks
-History    for "differs": direction, and used, not used to a height, or not measured
+History    for "differs": what it compares, the direction, the input and context, and the answer
 Proposed   theorems, known answers, measurements
 ```
 
@@ -255,16 +302,16 @@ So many rules below have the class *source silent* against W, and the code of Na
 - Core: C1, lines 110 to 113.
 - DogeLib: `PureBlockHeader.chainId`, with the arithmetic shift. [The AuxPoW check](../soundness/headers.md#the-auxpow-check) records the compiler assumption.
 - Sources: N differs. It computes `nVersion / VERSION_CHAIN_START`, a division that rounds toward zero (I3, `pureheader.h`, lines 105 to 108). D1.8 differs in the same way (I4, `core.h`, lines 394 to 397). W is silent.
-- History: other. The two computations agree on every version that is not negative. For a negative version, neither gives a positive chain ID. On mainnet, `fStrictChainId` is true, and a header that is not legacy must have the chain ID `0x62` (C2, line 95). So no header that mainnet accepts has a negative version under either computation, and no mainnet block separates them. On testnet, where `fStrictChainId` is false, the chain ID of a negative version enters `getExpectedIndex`, and the two computations can give two indices.
-- Proposed: a theorem about a header that `checkAuxPowProofOfWork` accepts on mainnet. Its version is not negative, and the two computations agree on it. No measurement.
+- History: outputs, on every network. The two computations agree on every version that is not negative. For a negative version, neither gives a positive chain ID. On mainnet, `fStrictChainId` is true, and a header that is not legacy must have the chain ID `0x62` (C2, line 95). So no header that mainnet accepts has a negative version under either computation. The output is not used on mainnet, and no verdict changes there. On testnet, where `fStrictChainId` is false, the chain ID of a negative version enters `getExpectedIndex`, and the two computations can give two indices.
+- Proposed: a theorem about a header that `checkAuxPowProofOfWork` accepts with a mainnet parameter record, in which `fStrictChainId` is true and `nAuxpowChainId` is `0x62`. Its version is not negative, and the two computations agree on it. No measurement.
 
 **IR-auxpow-3: the legacy versions.**
 
 - Rule: a version is legacy when it is 1, or when it is 2 with chain ID 0.
 - Core: C1, lines 150 to 155.
 - DogeLib: `PureBlockHeader.isLegacy`, with `isLegacy_iff`.
-- Sources: N states version 1 alone (I3, `pureheader.h`, lines 144 to 147), so Core is wider than N by version 2. Dogecoin's commit `e9c0ac7a` of I7 has the subject "Handle legacy v2 block at #66064", and Core's comment says that the chain has "a random v2 block". So the source for version 2 is Dogecoin's own history, and Core conforms to it. W is silent.
-- History: used, by the statement of the commit. The lane did not read block 66,064.
+- Sources: N states version 1 alone (I3, `pureheader.h`, lines 144 to 147), so Core's test is true for one more version than N's test. Dogecoin's commit `e9c0ac7a` of I7 has the subject "Handle legacy v2 block at #66064", and Core's comment says that the chain has "a random v2 block". So the source for version 2 is Dogecoin's own history, and Core conforms to it. W is silent.
+- History: verdicts, against N's test in Core's place. Used, by the statement of the commit. The lane did not read block 66,064.
 - Proposed: a known answer for the header at height 66,064, from a pinned source.
 
 ### 4.2 Activation
@@ -282,7 +329,7 @@ So many rules below have the class *source silent* against W, and the code of Na
 - Core: C2, lines 95 to 99, and C5, lines 120 to 121 and 277.
 - DogeLib: `checkAuxPowProofOfWork`, with `checkAuxPowProofOfWork_iff`.
 - Sources: N conforms (I3, `validation.cpp`, lines 1886 to 1891). D1.8 differs below the activation height. D1.8 tests the chain ID from that height alone (I4, `main.cpp`, lines 2400 to 2407), and Core tests it at every height for a header that is not legacy. W is silent.
-- History: Core narrower than D1.8, below height 371,337. Not used to height 6,465,793, by the recorded Core pass (section 3.5). So each mainnet header below 371,337 has version 1 or 2, or the chain ID `0x62`.
+- History: verdicts, Core narrower than D1.8, below height 371,337. Not used to height 6,465,793, by the recorded Core pass (section 3.5). So each mainnet header below 371,337 has version 1 or 2, or the chain ID `0x62`.
 
 ### 4.3 The parent block
 
@@ -298,15 +345,16 @@ So many rules below have the class *source silent* against W, and the code of Na
 - Rule: Core has no test of the AuxPoW flag of the parent's version.
 - Core: C2, lines 113 to 122.
 - DogeLib: `checkAuxPowProofOfWork` has no such test, as `checkAuxPowProofOfWork_iff` shows.
-- Sources: N differs. N rejects a parent whose version has the flag (I3, `validation.cpp`, lines 1916 to 1922), and its comment calls the test a "Temporary check". The test comes from pull request 199 of I2, commit `1c0c73d4`. W is silent.
-- Dogecoin's history: the test arrived in the development branch with `eabf633f` of I5. The commit `35ed1cfc` of I6 removed it. On 2016-03-12, `f6c90d8c` reverted that commit, and `227a0137` removed the test again, with the message that the removal is repeated "for transparency". The error text of the test is in none of the release tags `v1.8.0`, `v1.8.3`, `v1.10.0` and `v1.14.0`. So no Dogecoin release carried the test.
-- History: Core wider than N. Not measured. N is the rule of another chain, so the measurement shows only whether Dogecoin's history has a block that N's rule would reject.
+- Sources: N differs. N rejects a parent whose version has the flag (I3, `validation.cpp`, lines 1916 to 1922), and its comment calls the test a "Temporary check". In I2, the commit `1c0c73d4` adds the test, and the commit `d34714aee2de11371212e772ccbc6d9f2bea038d` (2014-12-04) merges it as pull request 199. D1.8 is silent: its check has no such test (I4, `main.cpp`, lines 2409 to 2416). W is silent.
+- Dogecoin's history: the commit `eabf633f` of I5 has the test (`src/main.cpp`, line 1177, at that commit). The commit `35ed1cfc` of I6 removes it. Both are in the tag `v1.10.0`, so that tag does not have the test. On the line to the tag `v1.10.1-alpha-1`, `f6c90d8c` reverts `35ed1cfc`, and `227a0137` removes the test again. Its message says that the removal is repeated "for transparency". The pin has no such test (C2).
+- The release claim: the error text of the test is in none of the tags `v1.8.0`, `v1.8.3`, `v1.10.0` and `v1.14.0`. The claim covers those four tags. The lane did not test another tag.
+- History: verdicts, Core wider than N. Not measured. N is the rule of another chain, so the measurement shows only whether Dogecoin's history has a block that N's rule would reject.
 - Proposed: measurement M1 of section 7.
 
 **IR-auxpow-8: the parent's proof of work.**
 
 - Rule: the scrypt digest of the 80 parent bytes satisfies the `nBits` of the merge-mined header. No check reads the parent's own target, and no check validates the parent on its chain.
-- Core: C2, lines 118 to 119. Items 11 and 26 of design record 0004.
+- Core: C2, lines 118 to 119, and C10 for the digest. Items 11 and 26 of design record 0004.
 - DogeLib: `checkAuxPowProofOfWork`, with `checkAuxPowProofOfWork_iff`.
 - Sources: W conforms on the target. It says that the work "meets the difficulty level of the auxiliary blockchain", and its example parent does not meet the target of its own chain. W is silent on the hash function. N uses the double SHA-256 hash of the parent. The commit `c453bcc9` of I7 states the change to scrypt for Dogecoin, and Core conforms to it.
 
@@ -317,12 +365,13 @@ So many rules below have the class *source silent* against W, and the code of Na
 - Rule: `nIndex` is 0. That is the only test that the transaction is the coinbase of the parent.
 - Core: C3, lines 84 to 85. Item 14 of design record 0004.
 - DogeLib: `AuxPow.check`, with `AuxPow.check_ok_binding`.
-- Sources: W is silent on a test. It calls the transaction the coinbase of the parent block. For the coinbase branch it says that the side mask "is always going to be all zeroes". N at the commit `9b7e1498` conforms. N at `master` does not read the field into the check and uses the index 0.
+- Sources: W is silent on a test. It calls the transaction the coinbase of the parent block. For the coinbase branch it says that the side mask "is always going to be all zeroes". N at the commit `9b7e1498` conforms: it has the same test (`auxpow.cpp`, lines 20 to 23, at that commit). N at `master` differs. It folds the branch at the fixed index 0 (I3, `auxpow.cpp`, lines 60 to 65), and it reads the field into a local value that no check reads (I3, `auxpow.h`, lines 97 to 101). D1.8 conforms.
+- History: verdicts, Core narrower than N at `master`. Not used to height 6,465,793, by the recorded Core pass.
 
 **IR-auxpow-10: the field `hashBlock`.**
 
 - Rule: Core reads the field and never tests it.
-- Core: design record 0004, section 3.
+- Core: C11, lines 38 and 82. `CAuxPow::check` (C3) does not read the field. Design record 0004, section 3.
 - DogeLib: `BlockHeader.read` keeps the field, and `AuxPow.check` does not read it.
 - Sources: W is silent on a test. It describes the field as the hash of the parent header, says that it "is not needed", and says that the Namecoin client does not check it. N conforms: its comment says that the field is never verified.
 
@@ -379,8 +428,8 @@ Design record 0010, section 2, gives the behaviour of the pin.
 - Core: C6, lines 131 to 141.
 - DogeLib: `getDogecoinBlockSubsidy` and `uniformInt`, with `uniformInt_preimages`.
 - Sources: A and R differ. A gives "0-1,000,000 DogeCoin Reward" for the first range. R gives the same two ranges, and its text describes "a number between 0 and the maximum reward". D1.6 conforms: its code has the same two ranges as the pin.
-- History: other, closed era. Core's range lies in the range of A and of R, so no block can show a value that they exclude. The `block.subsidy` comparison covers each height from 1 to 145,000 on its real previous hash ([subsidy evidence](../comparison-evidence.md#block-subsidy-comparison-evidence)).
-- Proposed: a theorem that a successful draw gives a subsidy of at least 2 coins and at most `maxReward + 1` coins. [The block subsidy coverage](../coverage/blocks.md#block-subsidy) says that no theorem bounds a subsidy today.
+- History: outputs, closed era. Core's range lies in the range of A and of R, so no height can show a value that they exclude. A and R state a range and no map from a seed to a reward, so they give no second value to compare. The `block.subsidy` comparison covers each height from 1 to 145,000 on its real previous hash ([subsidy evidence](../comparison-evidence.md#block-subsidy-comparison-evidence)).
+- Proposed: a theorem for a mainnet height from 1 to 144,999 at which `getDogecoinBlockSubsidy` succeeds, that is, the draw ends within its fuel. The subsidy is then at least 2 coins and at most `maxReward + 1` coins. [The block subsidy coverage](../coverage/blocks.md#block-subsidy) says that no theorem bounds a subsidy today.
 
 **IR-subsidy-2: the seed.**
 
@@ -402,8 +451,8 @@ Design record 0010, section 2, gives the behaviour of the pin.
 - Rule: the range changes at height 100,000, and the random reward ends at height 145,000.
 - Core: C6, lines 129 to 142, and C5, lines 79 and 127 to 128.
 - DogeLib: `subsidyMaxReward` and `getDogecoinBlockSubsidy`.
-- Sources: A differs at one height. A gives the first range to "Block 1-100,000" and the second from block 100,001, and Core gives height 100,000 the second range. R conforms on 100,000 and 145,000, with the mark *source ambiguous* for one line. R gives the first range as "1–99,000" and the next as "100,000–144,999", so it states no reward for heights 99,001 to 99,999. Core gives those heights the first range. The commit of R says that it corrects "an off-by-one error in the documentation". D1.6 conforms, and its message says that the changes start "at block 145K". N1.6 conforms on 145,000.
-- History: other against A, closed era. Not measured. Height 100,000 is the only height where the two schedules give different ranges.
+- Sources: A differs at one height. A gives the first range to "Block 1-100,000" and the second from block 100,001, and Core gives height 100,000 the second range. R conforms on the two heights that it states: its second range starts at 100,000, and its fixed reward starts at 145,000. R is silent on heights 99,001 to 99,999, because it prints the first range as "1–99,000". Core gives those heights the first range. The message of R's commit says that it corrects "an off-by-one error in the documentation", and gives no reading for those heights. D1.6 conforms, and its message says that the changes start "at block 145K". N1.6 conforms on 145,000.
+- History: outputs against A, closed era. Used at one height: at height 100,000 the largest reward is 500,000 coins in Core and 1,000,000 coins in A. The verdict of block 100,000 under A's range is not measured.
 - Proposed: measurement M3 of section 7.
 
 **IR-subsidy-5: the fixed schedule.**
@@ -411,7 +460,7 @@ Design record 0010, section 2, gives the behaviour of the pin.
 - Rule: from height 145,000 the subsidy is 500,000 coins shifted right by `height / 100000`, and 10,000 coins from height 600,000.
 - Core: C6, lines 142 to 148.
 - DogeLib: `getDogecoinBlockSubsidy`.
-- Sources: R conforms. Its schedule gives 250,000 coins from 145,000, a half at each 100,000 blocks, and 10,000 coins from 600,000. D1.6 conforms. N1.6 conforms on the 250,000 coins and on the halves. A conforms on the 10,000 coins from block 600,000, with the mark *source ambiguous*. A also states "Max Coins: 100,000,000,000 DOGE", and a reward of 10,000 coins at every later block has no maximum. This rule has no *closed era* mark, because its last clause applies to every later height.
+- Sources: R conforms. Its schedule gives 250,000 coins from 145,000, a half at each 100,000 blocks, and 10,000 coins from 600,000. D1.6 conforms. N1.6 conforms on the 250,000 coins and on the halves. A has the mark *source ambiguous* in two separate places. First, A prints height 600,000 in two lines: its last random range ends with "600,000", and its fixed reward is for "Block 600,000+". One reading gives that height the random range, and the other gives it 10,000 coins. Core gives it 10,000 coins. Second, A states "Max Coins: 100,000,000,000 DOGE" and a reward of 10,000 coins at every block from 600,000. One reading ends the reward at the maximum, and the other has no maximum. Core has no maximum. Under the second reading of each place, A conforms. This rule has no *closed era* mark, because its last clause applies to every later height.
 
 ## 6. First entries: DigiShield
 
@@ -422,10 +471,11 @@ G is the rule of another chain. A difference from G shows what Dogecoin changed 
 
 **IR-retarget-1: a retarget at each block.**
 
-- Rule: from candidate height 145,000, each block has a new target. The timespan is the time of the previous block minus the time of the block before it.
-- Core: C8, lines 49 to 87, and C5, lines 127 to 130.
-- DogeLib: `nextWorkRequired`, with `retargetInterval_no_recovery` and `retargetInterval_eq_record_of_nonretarget` ([next-work selection](../soundness/work.md#next-work-selection-and-work-parameters)).
-- Sources: R conforms. It says that the retarget changed "from four hours to once per block". G conforms: its new interval is one block, from its own height 67,200. GP conforms. N1.6 says only that the new algorithm retargets "much faster". D1.6 conforms. D1.6 takes the new interval from the candidate height. Core takes its local interval from the previous height and the record from the candidate height. The two theorems above show that the two forms select the same branch.
+- Rule: from candidate height 145,000, Core computes the target again at each block. The timespan is the time of the previous block minus the time of the block before it. The computed target can equal the previous target.
+- Core: C8, lines 49 to 87, C4, lines 3068 to 3070 and 3089, and C5, lines 127 to 130.
+- DogeLib: `nextWorkRequired`. [Next-work selection](../soundness/work.md#next-work-selection-and-work-parameters) describes the two intervals.
+- Sources: R conforms. It says that the retarget changed "from four hours to once per block". G conforms: its new interval is one block, from its own height 67,200. GP conforms. N1.6 says only that the new algorithm retargets "much faster". D1.6 conforms, by the argument below.
+- The boundary: D1.6 takes the interval 1 when the candidate height is at least 145,000 (I9, `main.cpp`, the lines that set `fNewDifficultyProtocol`). Core has two sources for the interval. `ContextualCheckBlockHeader` selects the parameter record of the candidate height (C4, line 3070). Core's local flag reads the previous height (C8, line 50). At candidate height 145,000 the flag is false, so the interval comes from the record. That record is the DigiShield record, with a timespan and a spacing of 60 seconds, so its interval is 1 (C5, lines 127 to 130). From candidate height 145,001 the flag gives 1. So both programs compute a target at each block from candidate height 145,000. This argument is a reading of the two sources. `retargetInterval_no_recovery` and `retargetInterval_eq_record_of_nonretarget` describe Core's recovery branch, and no theorem compares Core's selection with that of D1.6.
 
 **IR-retarget-2: the damped timespan.**
 
@@ -433,28 +483,29 @@ G is the rule of another chain. A difference from G shows what Dogecoin changed 
 - Core: C7, lines 50 to 53.
 - DogeLib: `calculateDogecoinNextWorkRequired`, with `Int.tdiv`, `modulatedTimespan_mem` and `filteredTimespan_rounding`.
 - Sources: G differs. G has no such step: it applies its limits to the actual timespan (I12, `main.cpp`, lines 979 to 984). D1.6 conforms: it adds the expression, with the comment "amplitude filter". Core's comment credits the DigiShield code and the filter to named authors, and states no purpose for the divisor 8. R, N1.6 and GP are silent on the step. Core's test C9 says that the rounding "is not obvious from the code", and it pins one case.
-- History: other against G. The lane proposes no measurement, because D1.6 states the step for Dogecoin from the first DigiShield block.
+- History: outputs against G, the target of a block. Not measured. The lane proposes no measurement, because D1.6 states the step for Dogecoin from the first DigiShield block.
 
 **IR-retarget-3: the limits of one step.**
 
 - Rule: the modulated timespan is at least three quarters and at most one and a half times the target timespan.
 - Core: C7, lines 55 to 56 and 68 to 72.
 - DogeLib: `modulatedTimespan_mem`, and the theorems of the DigiShield bounds ([compact encoding and difficulty retarget](../soundness/work.md#compact-encoding-and-difficulty-retarget)).
-- Sources: G conforms on the two fractions, and applies them to the actual timespan. Core and D1.6 apply them to the modulated timespan. GP conforms in direction: it says that the difficulty can "decrease in larger movements" than it can increase. GP, R and N1.6 state no numbers.
+- Sources: G conforms on the two fractions, and applies them to the actual timespan. Core and D1.6 apply them to the modulated timespan. GP gets no class. It says that the difficulty can "decrease in larger movements" than it can increase, and it does not define a movement. Core's limits are on the timespan that scales the target, with the factors 3/4 and 3/2. If the difficulty is the inverse of the target, those factors give difficulty factors of 4/3 and 2/3. They are a rise and a fall of one third each. As differences of the target they are a quarter and a half. So the statement holds under one measure and not under the other. GP, R and N1.6 state no numbers.
 
 **IR-retarget-4: the limits before DigiShield.**
 
-- Rule: below DigiShield, the timespan is at most four times the target timespan. It is at least one sixteenth of it to candidate height 5,000, one eighth to 10,000, and one quarter above.
-- Core: C7, lines 57 to 66.
+- Rule: when Core retargets below DigiShield, every 240 blocks, the timespan is at most four times the target timespan. It is at least one sixteenth of it to candidate height 5,000, one eighth to 10,000, and one quarter above.
+- Core: C7, lines 57 to 66, and C8, lines 49 to 73 for the interval.
 - DogeLib: `calculateDogecoinNextWorkRequired`, with the four bound theorems.
-- Sources: none found. The mark *closed era* applies.
+- Sources: D1.6 conforms. It has the same three height ranges and the same limits (I9, `main.cpp`, lines 1236 to 1254). The lane found no statement of the purpose of the three ranges. The mark *closed era* applies.
 
 **IR-retarget-5: the cap and the product.**
 
 - Rule: the new target is the old target times the modulated timespan, divided by the target timespan, in 256-bit arithmetic that wraps. A result above `powLimit` becomes `powLimit`.
 - Core: C7, lines 74 to 86.
 - DogeLib: `retarget_decoded_le_powLimit`, `retarget_eq_of_no_wrap` and `no_wrap_of_le_powLimit`.
-- Sources: G and D1.6 conform in form. R is silent.
+- Sources: G and D1.6 conform on the formula: a product, a quotient and a cap at the limit (I9, `main.cpp`, lines 1257 to 1263, and I12, `main.cpp`, lines 976 to 992). They differ in the arithmetic. G and D1.6 compute in `CBigNum`, and Core computes in `arith_uint256`, whose product wraps at `2^256`. R is silent.
+- History: outputs, the target of a block. The two forms give one value when the product does not wrap. `no_wrap_of_le_powLimit` and `mainnet_limit` show that it does not wrap for the mainnet parameters when the old target is at most `powLimit`. Core's target check gives that bound for a block that passed it (`validProofOfWorkTarget_iff`). So the output is not used on a chain whose blocks passed that check. The statement holds under that hypothesis, and no theorem states it for a whole chain.
 
 ## 7. Proposed measurements
 
@@ -465,7 +516,7 @@ Each item below is a method, for the maintainer to approve or reject:
 | --- | --- | --- | --- |
 | M1 | IR-auxpow-7 | Does a mainnet AuxPoW block have a parent version with bit 8 set? | A script reads the parent header of each AuxPoW payload and tests one bit. It uses no DogeLib code. On the ranges B, C, D, E1, E2, F and H of the conformance corpus it gives a sample. The whole chain from 371,337 needs a scan on a node. |
 | M2 | IR-auxpow-3 | Which mainnet headers below 371,337 have version 2? | A script reads the version of each header. Headers suffice, from the Electrum source of the existing header fixtures. |
-| M3 | IR-subsidy-4 | Does the coinbase of block 100,000 claim more than the first range would allow on its seed? | A script computes the draw of the range to 999,999 from the previous hash in the committed subsidy fixture. It follows Boost's algorithm and uses no DogeLib code. The claim of the coinbase needs block 100,000, which no committed fixture holds. |
+| M3 | IR-subsidy-4 | Does block 100,000 pass the coinbase limit when Core's draw uses the first range at that height? | The experiment substitutes one value in Core's rule: `maxReward` 999,999 at height 100,000. A gives a range and no map from a seed to a reward. So the result is a statement about Core's draw with A's range, not about A. A script computes that draw from the previous hash in the committed subsidy fixture, by Boost's algorithm and without DogeLib code. The subsidy is `(1 + draw)` coins (C6, line 141). The limit is the fees plus the subsidy (C12), so the script also needs the fees of the block. They need each output that the block spends, or a fee total that an independent source checks. No committed fixture holds block 100,000 or those outputs. |
 
 M1 reads four bytes of each parent header, outside the transactions of the payload.
 

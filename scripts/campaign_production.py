@@ -232,20 +232,38 @@ class Node:
     peers. The RPC password is new for each node, and only the node's own
     configuration file in the data directory holds it. `mempool_flags` applies
     on regtest only, and a mainnet node needs None.
+
+    `deadline`, a value of time.monotonic(), bounds the startup and each call:
+    a call gets at most the time left, and no call starts after the deadline.
+    The cleanup runs after the deadline too, and takes at most STOP_BOUND
+    seconds before it kills the node.
     """
 
-    def __init__(self, binary, directory, mempool_flags, timeout, network='regtest'):
+    STOP_BOUND = 5
+
+    def __init__(self, binary, directory, mempool_flags, timeout, network='regtest', deadline=None):
         if network not in ('regtest', 'mainnet') or (network == 'mainnet' and mempool_flags is not None):
             raise ValueError('a node is regtest, or mainnet without mempool flags')
         self.binary, self.directory, self.timeout = str(binary), pathlib.Path(directory), timeout
-        self.mempool_flags, self.network = mempool_flags, network
+        self.mempool_flags, self.network, self.deadline = mempool_flags, network, deadline
         self.user, self.password = 'replay', secrets.token_hex(24)
         self.process = self.port = self.log = None
 
-    def rpc(self, method, *params):
+    def left(self, limit):
+        """At most `limit` seconds, and at most the time left before the deadline. Raise TimeoutError
+        after the deadline."""
+        if self.deadline is None:
+            return limit
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError(f'the deadline of the {self.network} node passed')
+        return min(limit, left)
+
+    def rpc(self, method, *params, timeout=None):
         """Call one method and return its result, or raise RPCError."""
+        timeout = self.left(self.timeout) if timeout is None else timeout
         auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=self.timeout)
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=timeout)
         try:
             connection.request('POST', '/', json.dumps(dict(id=1, method=method, params=list(params))),
                                {'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json'})
@@ -282,29 +300,38 @@ class Node:
         try:
             self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT,
                                             stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
-            deadline = time.monotonic() + self.timeout
+            startup_end = time.monotonic() + self.timeout
             while True:
                 if self.process.poll() is not None:
                     raise OSError(f'{self.network} node exited during startup with status {self.process.returncode}')
+                timeout = self.left(self.timeout)     # raises TimeoutError after the deadline
                 try:
-                    self.rpc('getblockcount')
+                    self.rpc('getblockcount', timeout=timeout)
                     return self
-                except (OSError, RPCError, http.client.HTTPException):
-                    if time.monotonic() > deadline:
+                except (OSError, RPCError, http.client.HTTPException) as error:
+                    if isinstance(error, TimeoutError) and self.deadline is not None \
+                            and time.monotonic() >= self.deadline:
+                        raise
+                    if time.monotonic() > startup_end:
                         raise OSError(f'{self.network} node did not answer RPC before the timeout')
-                    time.sleep(0.2)
+                    time.sleep(min(0.2, self.left(0.2)))
         except BaseException:
             self.__exit__(None, None, None)
             raise
 
     def __exit__(self, *_):
+        """Stop the node within STOP_BOUND seconds, also after the deadline: ask it to stop, else
+        terminate it, and kill it when it has not ended by then."""
         if self.process is not None and self.process.poll() is None:
+            end = time.monotonic() + self.STOP_BOUND
             try:
-                self.rpc('stop')
-            except (OSError, ValueError, http.client.HTTPException):
+                if self.port is None:
+                    raise OSError('no RPC port')
+                self.rpc('stop', timeout=1)
+            except (OSError, ValueError, RPCError, http.client.HTTPException):
                 self.process.terminate()
             try:
-                self.process.wait(timeout=30)
+                self.process.wait(timeout=max(0.1, end - time.monotonic()))
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()

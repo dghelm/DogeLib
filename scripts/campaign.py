@@ -89,6 +89,15 @@ def run_captured(program, args, data, timeout, capture):
         timed_out = True
         os.killpg(proc.pid, signal.SIGKILL)
         out, err = proc.communicate()
+    except BaseException:
+        # Any other exit of the wait, such as KeyboardInterrupt or an exception of a signal handler,
+        # ends the child's whole process group before it leaves ACTIVE.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+        raise
     finally:
         ACTIVE.discard(proc)
     capture.update(stdout=out.decode('utf-8', errors='surrogateescape'),

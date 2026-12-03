@@ -225,6 +225,26 @@ def terminate(signum, frame):
     raise Terminated(f'signal {signum}')
 
 
+class _Connection(http.client.HTTPConnection):
+    """An HTTP connection that keeps its socket in `raw` from the connect to the end of the exchange, also
+    after HTTPConnection detaches it for a response that closes the connection."""
+
+    raw = None
+
+    def connect(self):
+        super().connect()
+        self.raw = self.sock
+
+    def cancel(self):
+        """Shut the socket down and close it, which ends a blocked send or read of the exchange."""
+        raw = self.raw
+        if raw is not None:
+            with contextlib.suppress(OSError):
+                raw.shutdown(socket.SHUT_RDWR)
+            raw.close()
+        self.close()
+
+
 class Node:
     """An isolated dogecoind that stops on every exit path, on regtest or on mainnet.
 
@@ -272,26 +292,34 @@ class Node:
         if left <= 0:
             raise TimeoutError(f'{method}: the end time of the call passed')
         auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=left)
+        connection = _Connection('127.0.0.1', self.port, timeout=left)
         outcome = {}
 
         def exchange():
             try:
                 connection.request('POST', '/', json.dumps(dict(id=1, method=method, params=list(params))),
                                    {'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json'})
-                outcome['payload'] = json.loads(connection.getresponse().read())
+                response = connection.getresponse()
+                try:
+                    outcome['payload'] = json.loads(response.read())
+                finally:
+                    response.close()
             except BaseException as error:  # noqa: BLE001 - raised again in the caller
                 outcome['error'] = error
-        thread = threading.Thread(target=exchange, daemon=True)
+        thread = threading.Thread(target=exchange, name=f'node-rpc-{method}', daemon=True)
         thread.start()
-        thread.join(max(0.0, end - time.monotonic()))
-        if thread.is_alive():
-            with contextlib.suppress(OSError, AttributeError):
-                connection.sock.shutdown(socket.SHUT_RDWR)
-            connection.close()
-            thread.join(1)
+        try:
+            thread.join(max(0.0, end - time.monotonic()))
+            timed_out = thread.is_alive()
+        finally:
+            # On every exit, also on an exception of the caller's thread, the socket that the exchange
+            # opened shuts down and closes. The response of HTTP/1.0 or of `Connection: close` keeps
+            # that socket after HTTPConnection lets it go, so `connection.raw` holds it. The worker
+            # then ends at once, and the call returns only after it.
+            connection.cancel()
+            thread.join()
+        if timed_out:
             raise TimeoutError(f'{method}: no complete response before the end time of the call')
-        connection.close()
         if 'error' in outcome:
             raise outcome['error']
         payload = outcome['payload']

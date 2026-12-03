@@ -809,7 +809,10 @@ Exit condition 2 asks for a candidate of four classes on each chain, and for a c
 Exit condition 3 asks which sites of the classes of [section 5.3](design/0013-rejection-paths.md#53-mutation-classes) each chain can hold.
 
 The inventory of the script does not come from the table.
-It has a unit for each reject site of sections [3.2](design/0013-rejection-paths.md#32-reject-sites) and 3.3, with its line, from `scripts/campaign_blocks.py`.
+It has a unit for each reject site of the tables of sections [3.2](design/0013-rejection-paths.md#32-reject-sites) and 3.3, with its line.
+The run requires the 47 sites that the record declares, and the same sites in `scripts/campaign_blocks.py`.
+Two of them have an empty reason, at lines 1420 and 2004.
+
 A site with two conditions that a request reaches alone has a unit for each condition.
 It also has the four contexts of section 5.3 that no site names.
 `SITE_TABLE` of the script must have exactly one entry for each unit and each chain.
@@ -868,6 +871,9 @@ The run checks that the table below has a row for each unit of the inventory, an
 | `bad-prevblk@3253` | Header index | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) |
 | `bad-witness-nonce-size@3173` | Witness data | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains |
 | `bad-witness-merkle-match@3177` | Witness data | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains |
+| `(empty reason)@1420` | Coins and inputs | Unavailable: ConnectBlock makes the same test first, and rejects with bad-txns-inputs-missingorspent (src/validation.cpp:1419-1420 and 1944-1946) | Unavailable: ConnectBlock makes the same test first, and rejects with bad-txns-inputs-missingorspent (src/validation.cpp:1419-1420 and 1944-1946) |
+| `bad-txns-nonfinal@1958` | Time and finality | Unavailable: without LOCKTIME_VERIFY_SEQUENCE the sequence locks constrain nothing (src/validation.cpp:322-331). ConnectBlock sets it only for an active CSV state (lines 1905-1911). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains | Unavailable: without LOCKTIME_VERIFY_SEQUENCE the sequence locks constrain nothing (src/validation.cpp:322-331). ConnectBlock sets it only for an active CSV state (lines 1905-1911). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains |
+| `(empty reason)@2004` | Scripts | Unavailable: it follows a queued script check (src/validation.cpp:2003-2004). The node runs with -par=1, so it has no check thread (src/init.cpp:975-979), the queue is null (src/validation.cpp:1924), and CheckInputs runs each check itself (line 1492) | Unavailable: it follows a queued script check (src/validation.cpp:2003-2004). The node runs with -par=1, so it has no check thread (src/init.cpp:975-979), the queue is null (src/validation.cpp:1924), and CheckInputs runs each check itself (line 1492) |
 | `bad-txns-fee-negative@1454` | Coins and inputs | Unavailable: line 1447 returns first when the inputs are below the outputs, so the fee of line 1452 is never negative (src/validation.cpp:1447-1454) | Unavailable: line 1447 returns first when the inputs are below the outputs, so the fee of line 1452 is never negative (src/validation.cpp:1447-1454) |
 | `bad-txns-fee-outofrange@1457` | Coins and inputs | Unavailable: the fee is at most the sum of the inputs, which line 1442 bounds by MAX_MONEY, and it is not negative (src/validation.cpp:1441-1457) | Unavailable: the fee is at most the sum of the inputs, which line 1442 bounds by MAX_MONEY, and it is not negative (src/validation.cpp:1441-1457) |
 | `bad-txns-premature-spend-of-coinbase@1436 at depth 239 and 240` | Coins and inputs | Unavailable: the maturity of 240 applies to coins from height 145,000 (src/chainparams.cpp:127 and 131) | Unavailable: the regtest maturity is 60 (src/chainparams.cpp:423) |
@@ -896,6 +902,9 @@ SIGINT, SIGTERM and SIGHUP kill the process group of each running program and st
 `scripts/test_campaign_node_blocks.py` checks the chains, the candidates, the table, each changed report and each malformed program response, without a node.
 A stand-in node that answers slowly, and one that stalls and ignores SIGTERM, must each end the replay within the deadline and the cleanup bound.
 So must a stand-in that sends a response one byte at a time, to a proposal or to the stop call.
+So must one that sends the headers at once and the body one byte at a time.
+No worker thread or socket of a call may remain.
+
 Each unit of the inventory removed in turn must fail the table check and the docs check.
 SIGINT during a program must stop the stand-in node, the program and its helper.
 CI runs it.

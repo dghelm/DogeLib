@@ -23,8 +23,9 @@ of their responses in full before it reads the reason. The harness and the oracl
 so the regtest candidates have the node and Core's text only.
 
 `REQUIRED` lists the candidates of exit condition 2. For exit condition 3, `inventory()` lists each reject
-site of sections 3.2 and 3.3 of the design record, from scripts/campaign_blocks.py, and the contexts of
-section 5.3 that no site names. `SITE_TABLE` must have exactly one entry for each unit of the inventory and
+site of the tables of sections 3.2 and 3.3 of the design record, and the contexts of section 5.3 that no
+site names. `check_sites` requires the 47 sites that the record declares, and the same sites in
+scripts/campaign_blocks.py. `SITE_TABLE` must have exactly one entry for each unit of the inventory and
 each chain: the candidate that reaches it, or the lines of Core that make it unavailable. `--table` prints
 it as the table of docs/campaign.md, and the run checks that table against the inventory.
 
@@ -422,15 +423,78 @@ CONTEXTS = {
 }
 
 
-def inventory() -> dict[str, dict]:
-    """Each unit of exit condition 3 with its reason, its line of src/validation.cpp and its classes."""
+# The sites with an empty reason have their classes by site.
+UNIT_CLASSES = {'(empty reason)@1420': ('Coins and inputs',), '(empty reason)@2004': ('Scripts',)}
+REASON = re.compile(r'`([a-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+)`')
+CODE = re.compile(r'`([^`]+)`')
+NUMBERS = {'seven': 7, 'forty': 40}
+
+
+def site_key(reason: str, line: int) -> str:
+    return f'{reason or "(empty reason)"}@{line}'
+
+
+def record_sites(text: str | None = None) -> tuple[dict[str, tuple[str, int]], list[str]]:
+    """The reject sites of the tables of sections 3.2 and 3.3 of the design record, each as key ->
+    (reason, line), and the faults of the tables against the counts that the record declares."""
+    text = RECORD.read_text() if text is None else text
+    faults = []
+    targeted = text.split('### 3.2 Reject sites', 1)[1].split('\n### ', 1)[0]
+    scope = text.split('### 3.3 Sites out of scope', 1)[1].split('\n### ', 1)[0]
+    sites = {}
+    for line in targeted.splitlines():
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cells) == 5 and cells[2].isdigit():
+            # The reason cell is one code span. A reason with a variable part ends at its parenthesis.
+            code = CODE.findall(cells[1])
+            reason = code[0].split('(')[0].strip() if code else ''
+            sites[site_key(reason, int(cells[2]))] = (reason, int(cells[2]))
+    count = len(sites)
+    for line in scope.splitlines():
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cells) == 3 and re.fullmatch(r'\d+(, \d+)*', cells[1]):
+            numbers = [int(n) for n in cells[1].split(', ')]
+            reasons = REASON.findall(cells[0]) or [''] * len(numbers)
+            if len(reasons) != len(numbers):
+                faults.append(f'section 3.3: the row {cells[0]!r} has {len(reasons)} reasons and {len(numbers)} lines')
+            for reason, number in zip(reasons, numbers):
+                sites[site_key(reason, number)] = (reason, number)
+    declared = re.search(r'Together they have (\d+) reject sites', targeted)
+    target = re.search(r'The search targets (\d+) of them', targeted)
+    skipped = re.search(r'does not target (\w+) sites', scope)
+    if not (declared and target and skipped):
+        return sites, faults + ['the record does not declare its counts of sites']
+    total, aimed, out = int(declared.group(1)), int(target.group(1)), NUMBERS.get(skipped.group(1), -1)
+    if count != aimed:
+        faults.append(f'section 3.2 has {count} rows, and the record declares {aimed}')
+    if len(sites) - count != out:
+        faults.append(f'section 3.3 has {len(sites) - count} sites, and the record declares {out}')
+    if len(sites) != total or aimed + out != total:
+        faults.append(f'the tables have {len(sites)} sites, and the record declares {total}')
+    return sites, faults
+
+
+def check_sites(text: str | None = None, scripted: dict | None = None) -> list[str]:
+    """The sites of the record's tables are the sites of campaign_blocks.SITES and OUT_OF_SCOPE_SITES, by
+    reason and line, and their number is the number that the record declares."""
+    sites, faults = record_sites(text)
+    scripted = scripted if scripted is not None else {**{k: (s[1], s[2]) for k, s in cb.SITES.items()},
+                                                      **{k: (s[1], s[2]) for k, s in cb.OUT_OF_SCOPE_SITES.items()}}
+    mine = {site_key(r, n) for r, n in scripted.values()}
+    faults += [f'the record has the site {k}, and campaign_blocks does not' for k in sites if k not in mine]
+    faults += [f'campaign_blocks has the site {k}, and the record does not' for k in mine if k not in sites]
+    return faults
+
+
+def inventory(text: str | None = None) -> dict[str, dict]:
+    """Each unit of exit condition 3 with its reason, its line of src/validation.cpp and its classes. The
+    sites come from the tables of sections 3.2 and 3.3 of the design record, not from the table below."""
     units = {}
-    sites = {key: (site[1], site[2]) for key, site in cb.SITES.items()}
-    sites.update({f'{reason}@{line}': (reason, line) for reason, line in cb.OUT_OF_SCOPE.items()})
+    sites, _ = record_sites(text)
     for key, (reason, line) in sites.items():
         for unit in [f'{key}: {c}' for c in cb.CONDITIONS.get(key, ())] or [key]:
             units[unit] = dict(reason=reason, line=line,
-                               classes=CONDITION_CLASSES.get(unit) or SITE_CLASSES[reason])
+                               classes=CONDITION_CLASSES.get(unit) or UNIT_CLASSES.get(key) or SITE_CLASSES[reason])
     for unit, classes in CONTEXTS.items():
         reason, line = re.match(r'([a-z][\w-]*)@(\d+)', unit).groups() if '@' in unit else (None, None)
         units[unit] = dict(reason=reason, line=int(line) if line else None, classes=classes)
@@ -525,6 +589,18 @@ SITE_TABLE = {
     'bad-prevblk@3253': _both(NO_INDEX),
     'bad-witness-nonce-size@3173': _both(NO_SEGWIT),
     'bad-witness-merkle-match@3177': _both(NO_SEGWIT),
+    '(empty reason)@1420': _both(_unavailable(
+        'ConnectBlock makes the same test first, and rejects with bad-txns-inputs-missingorspent '
+        '(src/validation.cpp:1419-1420 and 1944-1946)')),
+    'bad-txns-nonfinal@1958': _both(_unavailable(
+        'without LOCKTIME_VERIFY_SEQUENCE the sequence locks constrain nothing (src/validation.cpp:322-331). '
+        'ConnectBlock sets it only for an active CSV state (lines 1905-1911). A deployment changes state at the '
+        'end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest '
+        '(src/chainparams.cpp:97 and 399), above both chains')),
+    '(empty reason)@2004': _both(_unavailable(
+        'it follows a queued script check (src/validation.cpp:2003-2004). The node runs with -par=1, so it has '
+        'no check thread (src/init.cpp:975-979), the queue is null (src/validation.cpp:1924), and CheckInputs '
+        'runs each check itself (line 1492)')),
     'bad-txns-fee-negative@1454': _both(_unavailable(
         'line 1447 returns first when the inputs are below the outputs, so the fee of line 1452 is never '
         'negative (src/validation.cpp:1447-1454)')),
@@ -797,7 +873,7 @@ def main() -> int:
     names = {n: {c['name'] for c in candidates(n, mainnet_chain() if n == 'mainnet' else regtest_chain()[:-1])}
              for n in ('mainnet', 'regtest')}
     units = inventory()
-    failures = check_inventory(record_classes(), units) + check_table(units, SITE_TABLE, names)
+    failures = check_sites() + check_inventory(record_classes(), units) + check_table(units, SITE_TABLE, names)
     failures += check_docs(DOCS.read_text(), units)
     report = {}
     try:

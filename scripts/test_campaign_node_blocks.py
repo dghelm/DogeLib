@@ -10,7 +10,9 @@ It checks that:
 - The committed made mainnet chain passes `made_chain.py --check`. A changed nonce, a changed block, a
   missing height and another genesis block fail it.
 - Each chain has the candidates of exit condition 2 and a control, and each candidate names its site.
-- The inventory holds each reject site of sections 3.2 and 3.3, and each class of section 5.3 has a unit.
+- The inventory holds each reject site of the tables of sections 3.2 and 3.3, 47 as the record declares,
+  and they are the sites of scripts/campaign_blocks.py. A record without a row, another declared count and
+  campaign_blocks without a site fail. Each class of section 5.3 has a unit.
   The table has exactly one entry for each unit and chain. Each unit removed in turn fails the table check,
   also with its candidates removed from the report. A docs table printed without it fails the docs check.
   An added unit, a missing chain, an unknown candidate, a reason without a citation and a candidate of
@@ -22,7 +24,8 @@ It checks that:
 - With a stand-in node whose calls are slow, the replay stops at the deadline. With a stand-in node that
   stalls and ignores SIGTERM, it stops within the deadline and the bounded cleanup. A proposal response
   that arrives byte by byte ends at the deadline, and a stop response that does ends at the cleanup bound.
-  No node survives.
+  So do both when the headers arrive at once and the body byte by byte. No node, worker thread or socket
+  of a call survives.
 - SIGINT to the script, while a program and its helper run, stops the node, the program and the helper,
   and the script exits with a failure.
 - A complete report passes `check_report`. Each missing candidate, each missing control, each other reason
@@ -63,11 +66,12 @@ def alive(token: str) -> list[str]:
 # each proposal, and stops on `stop`. STANDIN_MODE `slow` waits 0.1 seconds on each call. `stall` never
 # answers a proposal and ignores SIGTERM, so only SIGKILL ends it. `drip` sends the response to a proposal
 # one byte every 0.04 seconds. `dripstop` sends the response to `stop` one byte every 0.16 seconds, does not
-# stop, and ignores SIGTERM.
+# stop, and ignores SIGTERM. `bodydrip` and `bodydripstop` do the same, but send the headers at once, with
+# `Connection: close`, and drip the body alone.
 STANDIN_NODE = r'''
 import hashlib, http.server, json, os, signal, sys, time
 mode = os.environ.get('STANDIN_MODE', 'normal')
-if mode in ('stall', 'dripstop'):
+if mode in ('stall', 'dripstop', 'bodydripstop'):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 port = int(next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-rpcport=')))
 blocks = []
@@ -92,19 +96,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             header = blocks[-1][:80]
             result = hashlib.sha256(hashlib.sha256(header).digest()).digest()[::-1].hex()
         body = json.dumps(dict(id=call['id'], result=result, error=None)).encode() + b' ' * 400
-        raw = b'HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n' % len(body) + body
-        delay = (0.04 if mode == 'drip' and method == 'getblocktemplate'
-                 else 0.16 if mode == 'dripstop' and method == 'stop' else 0)
+        head = b'HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Length: %d\r\n\r\n' % len(body)
+        delay = (0.04 if mode in ('drip', 'bodydrip') and method == 'getblocktemplate'
+                 else 0.16 if mode in ('dripstop', 'bodydripstop') and method == 'stop' else 0)
         try:
+            if delay and mode.startswith('body'):
+                self.wfile.write(head)
+                drip = body
+            else:
+                drip = head + body
             if delay:
-                for byte in raw:
+                for byte in drip:
                     self.wfile.write(bytes([byte]))
                     time.sleep(delay)
             else:
-                self.wfile.write(raw)
+                self.wfile.write(drip)
         except OSError:
             return
-        if method == 'stop' and mode != 'dripstop':
+        if method == 'stop' and mode not in ('dripstop', 'bodydripstop'):
             os._exit(0)
 
 http.server.HTTPServer(('127.0.0.1', port), Handler).serve_forever()
@@ -241,22 +250,37 @@ def deadlines(chain: list[bytes]):
     drips()
 
 
+def sockets() -> int:
+    """The number of open sockets of this process."""
+    return sum(os.readlink(f'/proc/self/fd/{fd}').startswith('socket:') for fd in os.listdir('/proc/self/fd')
+               if os.path.exists(f'/proc/self/fd/{fd}'))
+
+
+def workers() -> list[str]:
+    import threading
+    return [t.name for t in threading.enumerate() if t.name.startswith('node-rpc-')]
+
+
 def drips():
     """A response that arrives byte by byte, before each socket timeout. The call must end at the deadline,
-    and the cleanup at its own bound, also when the stop response is still arriving."""
-    for mode in ('drip', 'dripstop'):
+    and the cleanup at its own bound, also when the stop response is still arriving. In `bodydrip` and
+    `bodydripstop` the headers arrive at once and HTTPConnection lets the socket go before the body. After
+    the call and after the cleanup, no worker thread and no socket of the call remains."""
+    for mode in ('drip', 'dripstop', 'bodydrip', 'bodydripstop'):
         token = f'dogelib-standin-node-{mode}-{os.getpid()}'
         with tempfile.TemporaryDirectory() as directory:
             directory = pathlib.Path(directory)
             binary = standin(directory, token, STANDIN_NODE)
             os.environ['STANDIN_MODE'] = mode
             outcome, call, cleanup = 'returned', 0.0, 0.0
+            baseline = sockets()
+            after_call = after_cleanup = None
             try:
                 started = time.monotonic()
                 node = cp.Node(str(binary), directory, 0, 30, 'regtest', deadline=started + 30)
                 node.__enter__()
                 try:
-                    if mode == 'drip':
+                    if mode in ('drip', 'bodydrip'):
                         node.deadline = time.monotonic() + 0.6
                         began = time.monotonic()
                         try:
@@ -264,17 +288,21 @@ def drips():
                         except TimeoutError as error:
                             outcome = f'TimeoutError: {error}'
                         call = time.monotonic() - began
+                        after_call = (workers(), sockets() - baseline)
                 finally:
                     began = time.monotonic()
                     node.__exit__(None, None, None)
                     cleanup = time.monotonic() - began
+                    after_cleanup = (workers(), sockets() - baseline)
             finally:
                 del os.environ['STANDIN_MODE']
             time.sleep(0.2)
             left = alive(token)
-        if mode == 'drip':
+        if mode in ('drip', 'bodydrip'):
             check(outcome.startswith('TimeoutError') and call < 0.6 + 0.3,
-                  f'a proposal response that drips: {outcome} after {call:.2f} s of 0.6 s')
+                  f'{mode}: a proposal response that drips: {outcome} after {call:.2f} s of 0.6 s')
+            check(after_call == ([], 0), f'{mode}: after the call, workers and sockets {after_call}')
+        check(after_cleanup == ([], 0), f'{mode}: after the cleanup, workers and sockets {after_cleanup}')
         check(cleanup < cp.Node.STOP_BOUND + 0.5 and not left,
               f'{mode}: the cleanup took {cleanup:.2f} s of {cp.Node.STOP_BOUND} s, and survivors {left}')
         print(f'ok drip: a {mode} node, the call {call:.2f} s, the cleanup {cleanup:.2f} s, with no survivor')
@@ -367,8 +395,23 @@ def table(regtest):
              for n in ('mainnet', 'regtest')}
     check(len(classes) == 13 and nb.check_inventory(classes, units) == [],
           f'the inventory does not cover section 5.3: {nb.check_inventory(classes, units)}')
-    check(len(units) == 52 and all(cb_key in units for cb_key in nb.cb.SITES if cb_key not in nb.cb.CONDITIONS),
-          f'the inventory does not hold each site of section 3.2: {len(units)} units')
+    sites = {**nb.cb.SITES, **nb.cb.OUT_OF_SCOPE_SITES}
+    check(len(units) == 55 and all(key in units for key in sites if key not in nb.cb.CONDITIONS),
+          f'the inventory does not hold each site of sections 3.2 and 3.3: {len(units)} units')
+    check(nb.check_sites() == [], f'the sites differ from the record: {nb.check_sites()}')
+    record = nb.RECORD.read_text()
+    rows = {'a 3.3 row': '| The rejection without a reason | 2004 |',
+            'a 3.2 row': '| | `bad-txns-vout-empty` | 533 | 10 | 16 |'}
+    for name, row in rows.items():
+        line = next(x for x in record.splitlines() if x.startswith(row))
+        check(nb.check_sites(record.replace(line + '\n', '')) != [], f'the record without {name} passes the site check')
+    check(nb.check_sites(record.replace('Together they have 47 reject sites', 'Together they have 46 reject sites'))
+          != [], 'another declared count passes the site check')
+    for key in sites:
+        scripted = {k: (s[1], s[2]) for k, s in sites.items() if k != key}
+        check(nb.check_sites(None, scripted) != [], f'campaign_blocks without {key} passes the site check')
+    for key in ('(empty reason)@1420', 'bad-txns-nonfinal@1958', '(empty reason)@2004'):
+        check(key in units, f'the inventory has no unit {key}')
     check(nb.check_table(units, nb.SITE_TABLE, names) == [], f'the table fails: {nb.check_table(units, nb.SITE_TABLE, names)}')
     docs = nb.DOCS.read_text()
     check(nb.check_docs(docs, units) == [], f'docs/campaign.md fails: {nb.check_docs(docs, units)}')

@@ -10,15 +10,19 @@ It checks that:
 - The committed made mainnet chain passes `made_chain.py --check`. A changed nonce, a changed block, a
   missing height and another genesis block fail it.
 - Each chain has the candidates of exit condition 2 and a control, and each candidate names its site.
-- The class table has each class of section 5.3 and each site that the record names. A missing class, an
-  added class, an empty row, a missing site, a missing chain, an unknown candidate and a reason without a
-  citation fail. docs/campaign.md has the table that `--table` prints.
+- The inventory holds each reject site of sections 3.2 and 3.3, and each class of section 5.3 has a unit.
+  The table has exactly one entry for each unit and chain. Each unit removed in turn fails the table check,
+  also with its candidates removed from the report. A docs table printed without it fails the docs check.
+  An added unit, a missing chain, an unknown candidate, a reason without a citation and a candidate of
+  another site fail.
 - `program_reason` reads a reason only from a response of the documented form. A null or a string verdict,
   a missing field, a wrong height, a wrong hash, a missing record, an added key, an error object and a
   rejected block below the candidate each give an error.
 - A program that starts a helper and waits gives an error at the deadline, and neither survives.
 - With a stand-in node whose calls are slow, the replay stops at the deadline. With a stand-in node that
-  stalls and ignores SIGTERM, it stops within the deadline and the bounded cleanup. Neither node survives.
+  stalls and ignores SIGTERM, it stops within the deadline and the bounded cleanup. A proposal response
+  that arrives byte by byte ends at the deadline, and a stop response that does ends at the cleanup bound.
+  No node survives.
 - SIGINT to the script, while a program and its helper run, stops the node, the program and the helper,
   and the script exits with a failure.
 - A complete report passes `check_report`. Each missing candidate, each missing control, each other reason
@@ -57,11 +61,13 @@ def alive(token: str) -> list[str]:
 
 # A stand-in dogecoind: a JSON-RPC server on the port of `-rpcport`. It keeps the submitted blocks, accepts
 # each proposal, and stops on `stop`. STANDIN_MODE `slow` waits 0.1 seconds on each call. `stall` never
-# answers a proposal and ignores SIGTERM, so only SIGKILL ends it.
+# answers a proposal and ignores SIGTERM, so only SIGKILL ends it. `drip` sends the response to a proposal
+# one byte every 0.04 seconds. `dripstop` sends the response to `stop` one byte every 0.16 seconds, does not
+# stop, and ignores SIGTERM.
 STANDIN_NODE = r'''
 import hashlib, http.server, json, os, signal, sys, time
 mode = os.environ.get('STANDIN_MODE', 'normal')
-if mode == 'stall':
+if mode in ('stall', 'dripstop'):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 port = int(next(a.split('=', 1)[1] for a in sys.argv if a.startswith('-rpcport=')))
 blocks = []
@@ -85,13 +91,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif method == 'getbestblockhash':
             header = blocks[-1][:80]
             result = hashlib.sha256(hashlib.sha256(header).digest()).digest()[::-1].hex()
-        body = json.dumps(dict(id=call['id'], result=result, error=None)).encode()
-        self.send_response(200)
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-        if method == 'stop':
-            self.wfile.flush()
+        body = json.dumps(dict(id=call['id'], result=result, error=None)).encode() + b' ' * 400
+        raw = b'HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n' % len(body) + body
+        delay = (0.04 if mode == 'drip' and method == 'getblocktemplate'
+                 else 0.16 if mode == 'dripstop' and method == 'stop' else 0)
+        try:
+            if delay:
+                for byte in raw:
+                    self.wfile.write(bytes([byte]))
+                    time.sleep(delay)
+            else:
+                self.wfile.write(raw)
+        except OSError:
+            return
+        if method == 'stop' and mode != 'dripstop':
             os._exit(0)
 
 http.server.HTTPServer(('127.0.0.1', port), Handler).serve_forever()
@@ -225,6 +238,46 @@ def deadlines(chain: list[bytes]):
               and elapsed < budget + cp.Node.STOP_BOUND + 1,
               f'a {mode} node with {budget} s: {outcome} after {elapsed:.2f} s, and survivors {left}')
         print(f'ok deadline: a {mode} node stops the replay after {elapsed:.2f} s of {budget} s, with no survivor')
+    drips()
+
+
+def drips():
+    """A response that arrives byte by byte, before each socket timeout. The call must end at the deadline,
+    and the cleanup at its own bound, also when the stop response is still arriving."""
+    for mode in ('drip', 'dripstop'):
+        token = f'dogelib-standin-node-{mode}-{os.getpid()}'
+        with tempfile.TemporaryDirectory() as directory:
+            directory = pathlib.Path(directory)
+            binary = standin(directory, token, STANDIN_NODE)
+            os.environ['STANDIN_MODE'] = mode
+            outcome, call, cleanup = 'returned', 0.0, 0.0
+            try:
+                started = time.monotonic()
+                node = cp.Node(str(binary), directory, 0, 30, 'regtest', deadline=started + 30)
+                node.__enter__()
+                try:
+                    if mode == 'drip':
+                        node.deadline = time.monotonic() + 0.6
+                        began = time.monotonic()
+                        try:
+                            nb.propose(node, b'\x00' * 81)
+                        except TimeoutError as error:
+                            outcome = f'TimeoutError: {error}'
+                        call = time.monotonic() - began
+                finally:
+                    began = time.monotonic()
+                    node.__exit__(None, None, None)
+                    cleanup = time.monotonic() - began
+            finally:
+                del os.environ['STANDIN_MODE']
+            time.sleep(0.2)
+            left = alive(token)
+        if mode == 'drip':
+            check(outcome.startswith('TimeoutError') and call < 0.6 + 0.3,
+                  f'a proposal response that drips: {outcome} after {call:.2f} s of 0.6 s')
+        check(cleanup < cp.Node.STOP_BOUND + 0.5 and not left,
+              f'{mode}: the cleanup took {cleanup:.2f} s of {cp.Node.STOP_BOUND} s, and survivors {left}')
+        print(f'ok drip: a {mode} node, the call {call:.2f} s, the cleanup {cleanup:.2f} s, with no survivor')
 
 
 def interrupt():
@@ -306,36 +359,61 @@ def candidates(regtest):
 
 
 def table(regtest):
+    """The inventory, the table and the docs. Each unit of the inventory removed in turn fails the table
+    check, also when its candidate leaves the report and the docs have the table that --table prints."""
     classes = nb.record_classes()
+    units = nb.inventory()
     names = {n: {c['name'] for c in nb.candidates(n, nb.mainnet_chain() if n == 'mainnet' else regtest[:-1])}
              for n in ('mainnet', 'regtest')}
-    check(len(classes) == 13 and nb.check_table(classes, nb.CLASS_TABLE, names) == [],
-          f'the class table is not the table of section 5.3: {nb.check_table(classes, nb.CLASS_TABLE, names)}')
-    header = dict(nb.CLASS_TABLE['Header fields'])
-    del header['high-hash']
-    no_chain = copy.deepcopy(nb.CLASS_TABLE)
-    del no_chain['Sizes']['bad-blk-weight']['regtest']
-    unknown = copy.deepcopy(nb.CLASS_TABLE)
-    unknown['Witness data']['unexpected-witness']['mainnet'] = ('case', 'no-such-candidate')
-    uncited = copy.deepcopy(nb.CLASS_TABLE)
-    uncited['BIP30 and BIP34']['bad-cb-height']['regtest'] = ('unavailable', 'BIP34 is not active')
+    check(len(classes) == 13 and nb.check_inventory(classes, units) == [],
+          f'the inventory does not cover section 5.3: {nb.check_inventory(classes, units)}')
+    check(len(units) == 52 and all(cb_key in units for cb_key in nb.cb.SITES if cb_key not in nb.cb.CONDITIONS),
+          f'the inventory does not hold each site of section 3.2: {len(units)} units')
+    check(nb.check_table(units, nb.SITE_TABLE, names) == [], f'the table fails: {nb.check_table(units, nb.SITE_TABLE, names)}')
+    docs = nb.DOCS.read_text()
+    check(nb.check_docs(docs, units) == [], f'docs/campaign.md fails: {nb.check_docs(docs, units)}')
+    report = complete_report(regtest)
+    count = 0
+    for unit in units:
+        table = {k: v for k, v in nb.SITE_TABLE.items() if k != unit}
+        dropped = {v for k, v in nb.SITE_TABLE[unit].values() if k == 'case'}
+        still = {v for e in table.values() for k, v in e.values() if k == 'case'}
+        changed = {n: [r for r in report[n] if r['name'] not in dropped - still or r['required']] for n in report
+                   if n in ('mainnet', 'regtest')}
+        changed.update({k: v for k, v in report.items() if k not in ('mainnet', 'regtest')})
+        regenerated = docs.replace(nb.table_markdown(), nb.table_markdown(table))
+        reduced = {n: {r['name'] for r in changed[n]} for n in ('mainnet', 'regtest')}
+        check(nb.check_table(units, table, reduced) + nb.check_report(changed, table, units) != [],
+              f'the table and the report without {unit} and its candidates pass')
+        check(nb.check_docs(regenerated, units) != [], f'docs regenerated without {unit} pass')
+        count += 1
+    for unit in ('bad-blk-sigops@1969', 'bad-txns-vin-empty@531', 'mandatory-script-verify-flag-failed@1512'):
+        check(unit in units, f'the inventory has no unit {unit}')
+    no_chain = copy.deepcopy(nb.SITE_TABLE)
+    del no_chain['bad-blk-weight@3199']['regtest']
+    unknown = copy.deepcopy(nb.SITE_TABLE)
+    unknown['unexpected-witness@3187']['mainnet'] = ('case', 'no-such-candidate')
+    uncited = copy.deepcopy(nb.SITE_TABLE)
+    uncited['bad-cb-height@3151: scriptSig shorter than the height push']['regtest'] = ('unavailable', 'not active')
     faults = {
-        'a missing class': {k: v for k, v in nb.CLASS_TABLE.items() if k != 'Sizes'},
-        'an added class': dict(nb.CLASS_TABLE, Other={'x': nb._both('witness')}),
-        'an empty row': dict(nb.CLASS_TABLE, Sizes={}),
-        'a missing site': dict(nb.CLASS_TABLE, **{'Header fields': header}),
+        'an added unit': dict(nb.SITE_TABLE, **{'bad-other@1': nb._both('witness')}),
         'a missing chain': no_chain,
         'an unknown candidate': unknown,
         'a reason without a citation': uncited,
     }
     for name, changed in faults.items():
-        check(nb.check_table(classes, changed, names) != [], f'{name} passes the table check')
-    markdown = nb.table_markdown()
-    check(markdown.count('\n') + 1 == 2 + sum(len(s) for s in nb.CLASS_TABLE.values()),
-          'the printed table does not have one row for each site')
-    docs = (pathlib.Path(__file__).resolve().parent.parent / 'docs/campaign.md').read_text()
-    check(markdown in docs, 'docs/campaign.md does not have the table that --table prints')
-    print(f'ok table: the 13 classes of section 5.3, docs/campaign.md has it, and {len(faults)} changed tables fail')
+        check(nb.check_table(units, changed, names) != [], f'{name} passes the table check')
+    other = copy.deepcopy(nb.SITE_TABLE)
+    other['bad-txns-vin-empty@531'] = nb._both('vout-empty')
+    check(nb.check_report(report, other, units) != [], 'a candidate of another site passes the report check')
+    for c in classes:
+        thin = {k: v for k, v in units.items() if c not in v['classes']}
+        check(nb.check_inventory(classes, thin) != [], f'an inventory without the class {c!r} passes')
+    sigops = {k: v for k, v in units.items() if v['reason'] != 'bad-blk-sigops'}
+    check(nb.check_inventory(classes, sigops) != [], 'an inventory without bad-blk-sigops passes')
+    print(f'ok table: {len(units)} units cover the 13 classes of section 5.3, the docs have the table, '
+          f'{count} units removed in turn fail the table and the docs, and {len(faults) + 1 + len(classes) + 1} '
+          'other faults fail')
 
 
 def complete_report(regtest) -> dict:
@@ -358,7 +436,7 @@ def reports(regtest):
     check(nb.check_report(report) == [], f'a complete report fails: {nb.check_report(report)}')
     count = 0
     for network in ('mainnet', 'regtest'):
-        named = {v for sites in nb.CLASS_TABLE.values() for e in sites.values() for k, v in [e[network]] if k == 'case'}
+        named = {e[network][1] for e in nb.SITE_TABLE.values() if e[network][0] == 'case'}
         for i, row in enumerate(report[network]):
             if row['required'] or row['name'] in named:
                 changed = copy.deepcopy(report)

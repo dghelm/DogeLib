@@ -32,6 +32,7 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 
 import campaign
@@ -259,17 +260,43 @@ class Node:
             raise TimeoutError(f'the deadline of the {self.network} node passed')
         return min(limit, left)
 
-    def rpc(self, method, *params, timeout=None):
-        """Call one method and return its result, or raise RPCError."""
-        timeout = self.left(self.timeout) if timeout is None else timeout
+    def rpc(self, method, *params, end=None):
+        """Call one method and return its result, or raise RPCError.
+
+        `end`, a value of time.monotonic(), bounds the whole exchange: the request, the headers and the
+        body. By default it is the time left of `timeout` and of the deadline. The exchange runs in a
+        thread, and at `end` the socket shuts down and the call raises TimeoutError, also while a
+        response still arrives byte by byte."""
+        end = time.monotonic() + self.left(self.timeout) if end is None else end
+        left = end - time.monotonic()
+        if left <= 0:
+            raise TimeoutError(f'{method}: the end time of the call passed')
         auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=timeout)
-        try:
-            connection.request('POST', '/', json.dumps(dict(id=1, method=method, params=list(params))),
-                               {'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json'})
-            payload = json.loads(connection.getresponse().read())
-        finally:
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=left)
+        outcome = {}
+
+        def exchange():
+            try:
+                connection.request('POST', '/', json.dumps(dict(id=1, method=method, params=list(params))),
+                                   {'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json'})
+                outcome['payload'] = json.loads(connection.getresponse().read())
+            except BaseException as error:  # noqa: BLE001 - raised again in the caller
+                outcome['error'] = error
+        thread = threading.Thread(target=exchange, daemon=True)
+        thread.start()
+        thread.join(max(0.0, end - time.monotonic()))
+        if thread.is_alive():
+            with contextlib.suppress(OSError, AttributeError):
+                connection.sock.shutdown(socket.SHUT_RDWR)
             connection.close()
+            thread.join(1)
+            raise TimeoutError(f'{method}: no complete response before the end time of the call')
+        connection.close()
+        if 'error' in outcome:
+            raise outcome['error']
+        payload = outcome['payload']
+        if not isinstance(payload, dict):
+            raise ValueError(f'{method}: the response is not an object')
         if payload.get('error'):
             raise RPCError(payload['error'])
         return payload['result']
@@ -304,9 +331,10 @@ class Node:
             while True:
                 if self.process.poll() is not None:
                     raise OSError(f'{self.network} node exited during startup with status {self.process.returncode}')
-                timeout = self.left(self.timeout)     # raises TimeoutError after the deadline
+                # self.left raises TimeoutError after the deadline.
+                end = time.monotonic() + self.left(max(0.1, min(self.timeout, startup_end - time.monotonic())))
                 try:
-                    self.rpc('getblockcount', timeout=timeout)
+                    self.rpc('getblockcount', end=end)
                     return self
                 except (OSError, RPCError, http.client.HTTPException) as error:
                     if isinstance(error, TimeoutError) and self.deadline is not None \
@@ -320,18 +348,19 @@ class Node:
             raise
 
     def __exit__(self, *_):
-        """Stop the node within STOP_BOUND seconds, also after the deadline: ask it to stop, else
-        terminate it, and kill it when it has not ended by then."""
+        """Stop the node within STOP_BOUND seconds, also after the deadline. The cleanup has its own end
+        time: it asks the node to stop, in a call that ends at most 1 second later, and else terminates
+        it. It kills the node at the end time, whether or not the stop call completed."""
         if self.process is not None and self.process.poll() is None:
             end = time.monotonic() + self.STOP_BOUND
             try:
                 if self.port is None:
                     raise OSError('no RPC port')
-                self.rpc('stop', timeout=1)
+                self.rpc('stop', end=min(end, time.monotonic() + 1))
             except (OSError, ValueError, RPCError, http.client.HTTPException):
                 self.process.terminate()
             try:
-                self.process.wait(timeout=max(0.1, end - time.monotonic()))
+                self.process.wait(timeout=max(0.0, end - time.monotonic()))
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()

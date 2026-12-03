@@ -807,60 +807,73 @@ Exit condition 2 asks for a candidate of four classes on each chain, and for a c
 | Regtest | Control | The made block of height 19 | Accepted | |
 
 Exit condition 3 asks which sites of the classes of [section 5.3](design/0013-rejection-paths.md#53-mutation-classes) each chain can hold.
-`CLASS_TABLE` of the script gives the answer for each site and each chain.
+
+The inventory of the script does not come from the table.
+It has a unit for each reject site of sections [3.2](design/0013-rejection-paths.md#32-reject-sites) and 3.3, with its line, from `scripts/campaign_blocks.py`.
+A site with two conditions that a request reaches alone has a unit for each condition.
+It also has the four contexts of section 5.3 that no site names.
+`SITE_TABLE` of the script must have exactly one entry for each unit and each chain.
+
 A site that the chain can reach names its candidate, and the run requires the reason of Core's text for it.
 A site that the chain cannot reach gives the lines of Core's text that make it unavailable.
 All citations refer to `src/` of Dogecoin Core at `e0a1c157`.
-`python3 -I scripts/campaign_node_blocks.py --table` prints the table:
+`python3 -I scripts/campaign_node_blocks.py --table` prints the table.
+The run checks that the table below has a row for each unit of the inventory, and that it is the printed table:
 
-| Class | Site | Made mainnet chain | Regtest chain |
+| Site | Classes | Made mainnet chain | Regtest chain |
 | --- | --- | --- | --- |
-| Header fields | late-legacy-block | Unavailable: src/validation.cpp:3073-3077. The chain holds legacy blocks only | Case `late-legacy` |
-| Header fields | early-auxpow-block | Unavailable: src/validation.cpp:3082-3086. The chain holds legacy blocks only | Unavailable: src/validation.cpp:3082-3086. The chain holds legacy blocks only |
-| Header fields | bad-diffbits | Case `diffbits` | Case `diffbits` |
-| Header fields | time-too-old | Case `time-too-old` | Case `time-too-old` |
-| Header fields | time-too-new | Case `time-too-new` | Case `time-too-new` |
-| Header fields | bad-version | Unavailable: BIP66 starts at height 1,034,383 and BIP65 at 3,464,751 (src/chainparams.cpp:86-87) | Unavailable: BIP66 starts at height 1,251 and BIP65 at 1,351 (src/chainparams.cpp:390-391) |
-| Header fields | bad-txnmrklroot | Case `merkle-root` | Case `merkle-root` |
-| Header fields | high-hash | Unavailable: the proposal calls TestBlockValidity with fCheckPOW false (src/rpc/mining.cpp:480) | Unavailable: the proposal calls TestBlockValidity with fCheckPOW false (src/rpc/mining.cpp:480) |
-| Transaction form | bad-txns-vin-empty | Case `vin-empty` | Case `vin-empty` |
-| Transaction form | bad-txns-vout-empty | Case `vout-empty` | Case `vout-empty` |
-| Transaction form | bad-txns-oversize | Unavailable: a transaction above 1,000,000 base bytes makes its block larger, and CheckBlock rejects the block with bad-blk-length (src/validation.cpp:2972-2973) before CheckTransaction (line 2984) | Unavailable: a transaction above 1,000,000 base bytes makes its block larger, and CheckBlock rejects the block with bad-blk-length (src/validation.cpp:2972-2973) before CheckTransaction (line 2984) |
-| Transaction form | bad-txns-vout-negative | Case `vout-negative` | Case `vout-negative` |
-| Transaction form | bad-txns-vout-toolarge | Case `vout-toolarge` | Case `vout-toolarge` |
-| Transaction form | bad-txns-txouttotal-toolarge | Case `txouttotal-toolarge` | Case `txouttotal-toolarge` |
-| Transaction form | bad-txns-inputs-duplicate | Case `inputs-duplicate` | Case `inputs-duplicate` |
-| Transaction form | bad-cb-length | Case `cb-length-1` | Case `cb-length-1` |
-| Transaction form | bad-txns-prevout-null | Case `prevout-null` | Case `prevout-null` |
-| Block structure and order | bad-blk-length | Case `no-transaction` | Case `no-transaction` |
-| Block structure and order | bad-cb-missing | Case `cb-missing` | Case `cb-missing` |
-| Block structure and order | bad-cb-multiple | Case `cb-multiple` | Case `cb-multiple` |
-| Block structure and order | bad-txns-inputs-missingorspent | Case `spend-before-funder` | Case `spend-before-funder` |
-| Block structure and order | bad-txns-duplicate | Case `duplicate-tail` | Case `duplicate-tail` |
-| Block structure and order | bad-txnmrklroot | Case `merkle-root` | Case `merkle-root` |
-| Sizes | bad-blk-length | Case `size-1000001` | Case `size-1000001` |
-| Sizes | bad-blk-weight | Unavailable: without witness data the weight is 4 times the base size, which CheckBlock bounds by 1,000,000 (src/validation.cpp:2972-2973). Witness data gives unexpected-witness first (lines 3184-3187 before 3198-3199), because SegWit is not active | Unavailable: without witness data the weight is 4 times the base size, which CheckBlock bounds by 1,000,000 (src/validation.cpp:2972-2973). Witness data gives unexpected-witness first (lines 3184-3187 before 3198-3199), because SegWit is not active |
-| Signature operations | bad-blk-sigops of CheckBlock | Case `sigops-checkblock` | Case `sigops-checkblock` |
-| Signature operations | bad-blk-sigops of ConnectBlock | Case `sigops-p2sh` | Case `sigops-p2sh` |
-| Coins and inputs | bad-txns-inputs-missingorspent | Case `missing-coin` | Case `missing-coin` |
-| Coins and inputs | bad-txns-premature-spend-of-coinbase | Case `premature-spend` | Case `premature-spend` |
-| Coins and inputs | bad-txns-inputvalues-outofrange | Unavailable: each made coin holds 1 DOGE (scripts/made_chain.py). A coin of the candidate's coinbase is immature, and CheckTxInputs rejects its spend (src/validation.cpp:1433-1436) before it adds the value (lines 1441-1443). Any other coin of the candidate holds at most the made coins that it spends, far below MAX_MONEY (src/amount.h:32) | Unavailable: each coin that a candidate can spend is a coinbase coin below depth 60 (src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs rejects such a spend at src/validation.cpp:1433-1436, before this test |
-| Coins and inputs | bad-txns-in-belowout | Case `in-belowout` | Unavailable: each coin that a candidate can spend is a coinbase coin below depth 60 (src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs rejects such a spend at src/validation.cpp:1433-1436, before this test |
-| Coins and inputs | coinbase coins at depth 239 and 240 | Unavailable: the maturity of 240 applies to coins from height 145,000 (src/chainparams.cpp:127 and 131) | Unavailable: the regtest maturity is 60 (src/chainparams.cpp:423) |
-| Subsidy and coinbase amount | bad-cb-amount | Case `cb-amount` | Case `cb-amount` |
-| Subsidy and coinbase amount | bad-cb-amount at the heights around 145,000 and 600,000 | Unavailable: the subsidy changes at those heights (src/chainparams.cpp:127-128, src/dogecoin.cpp:129-148), and the chains end below them | Unavailable: the subsidy changes at those heights (src/chainparams.cpp:127-128, src/dogecoin.cpp:129-148), and the chains end below them |
-| Scripts | mandatory-script-verify-flag-failed | Case `script-op-return` | Unavailable: each coin that a candidate can spend is a coinbase coin below depth 60 (src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs rejects such a spend at src/validation.cpp:1433-1436, before this test |
-| Scripts | non-mandatory-script-verify-flag | Unavailable: the block flags are P2SH alone below the BIP66 and BIP65 heights (src/validation.cpp:1892-1904). The retry of lines 1493-1503 needs a flag of STANDARD_NOT_MANDATORY_VERIFY_FLAGS, so it never runs | Unavailable: the block flags are P2SH alone below the BIP66 and BIP65 heights (src/validation.cpp:1892-1904). The retry of lines 1493-1503 needs a flag of STANDARD_NOT_MANDATORY_VERIFY_FLAGS, so it never runs |
-| BIP30 and BIP34 | bad-txns-BIP30 | Case `bip30` | Case `bip30` |
-| BIP30 and BIP34 | bad-cb-height | Unavailable: BIP34 starts at height 1,034,383 (src/chainparams.cpp:84) | Unavailable: BIP34 starts at height 100,000,000 (src/chainparams.cpp:388) |
-| BIP30 and BIP34 | the skip of BIP30 under BIP34Hash | Unavailable: the skip needs the ancestor at the BIP34 height (src/validation.cpp:1869-1879), above the end of the chain | Unavailable: the skip needs the ancestor at the BIP34 height (src/validation.cpp:1869-1879), above the end of the chain |
-| Time and finality | bad-txns-nonfinal | Case `nonfinal-height-coinbase` | Case `nonfinal-height-coinbase` |
-| Time and finality | time-too-old | Case `time-too-old` | Case `time-too-old` |
-| Time and finality | time-too-new | Case `time-too-new` | Case `time-too-new` |
-| Witness data | unexpected-witness | Case `witness` | Case `witness` |
-| Supplied state | the sites of ConnectBlock and ContextualCheckBlockHeader on a supplied state | Unavailable: TestBlockValidity judges a candidate on the node's own tip and coins (src/validation.cpp:3412-3419), so no request supplies a chain or a coin set | Unavailable: TestBlockValidity judges a candidate on the node's own tip and coins (src/validation.cpp:3412-3419), so no request supplies a chain or a coin set |
-| Header index | the four sites of AcceptBlockHeader | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) |
-| Header index | bad-fork-prior-to-checkpoint | Unavailable: the last checkpoint in the index is the genesis block, because the next is at height 104,679 (src/chainparams.cpp:182-183 and src/validation.cpp:3093-3099) | Unavailable: the regtest checkpoint is the genesis block alone (src/chainparams.cpp:461-463 and src/validation.cpp:3093-3099) |
+| `bad-txns-vin-empty@531` | Transaction form | Case `vin-empty` | Case `vin-empty` |
+| `bad-txns-vout-empty@533` | Transaction form | Case `vout-empty` | Case `vout-empty` |
+| `bad-txns-oversize@536` | Transaction form | Unavailable: a transaction above 1,000,000 base bytes makes its block larger, and CheckBlock rejects the block with bad-blk-length (src/validation.cpp:2972-2973) before CheckTransaction (line 2984) | Unavailable: a transaction above 1,000,000 base bytes makes its block larger, and CheckBlock rejects the block with bad-blk-length (src/validation.cpp:2972-2973) before CheckTransaction (line 2984) |
+| `bad-txns-vout-negative@543` | Transaction form | Case `vout-negative` | Case `vout-negative` |
+| `bad-txns-vout-toolarge@545` | Transaction form | Case `vout-toolarge` | Case `vout-toolarge` |
+| `bad-txns-txouttotal-toolarge@548` | Transaction form | Case `txouttotal-toolarge` | Case `txouttotal-toolarge` |
+| `bad-txns-inputs-duplicate@557` | Transaction form | Case `inputs-duplicate` | Case `inputs-duplicate` |
+| `bad-cb-length@564: script below 2 bytes` | Transaction form | Case `cb-length-1` | Case `cb-length-1` |
+| `bad-cb-length@564: script above 100 bytes` | Transaction form | Case `cb-length-101` | Case `cb-length-101` |
+| `bad-txns-prevout-null@570` | Transaction form | Case `prevout-null` | Case `prevout-null` |
+| `high-hash@2934` | Header fields | Unavailable: the proposal calls TestBlockValidity with fCheckPOW false (src/rpc/mining.cpp:480) | Unavailable: the proposal calls TestBlockValidity with fCheckPOW false (src/rpc/mining.cpp:480) |
+| `bad-txnmrklroot@2956` | Header fields, Block structure and order | Case `merkle-root` | Case `merkle-root` |
+| `bad-txns-duplicate@2962` | Block structure and order | Case `duplicate-tail` | Case `duplicate-tail` |
+| `bad-blk-length@2973: no transaction` | Block structure and order | Case `no-transaction` | Case `no-transaction` |
+| `bad-blk-length@2973: base size above 1,000,000 bytes` | Sizes | Case `size-1000001` | Case `size-1000001` |
+| `bad-cb-missing@2977` | Block structure and order | Case `cb-missing` | Case `cb-missing` |
+| `bad-cb-multiple@2980` | Block structure and order | Case `cb-multiple` | Case `cb-multiple` |
+| `bad-blk-sigops@2994` | Signature operations | Case `sigops-checkblock` | Case `sigops-checkblock` |
+| `late-legacy-block@3077` | Header fields | Unavailable: src/validation.cpp:3073-3077. The chain holds legacy blocks only | Case `late-legacy` |
+| `early-auxpow-block@3086` | Header fields | Unavailable: src/validation.cpp:3082-3086. The chain holds legacy blocks only | Unavailable: src/validation.cpp:3082-3086. The chain holds legacy blocks only |
+| `bad-diffbits@3090` | Header fields | Case `diffbits` | Case `diffbits` |
+| `bad-fork-prior-to-checkpoint@3099` | Header index | Unavailable: the last checkpoint in the index is the genesis block, because the next is at height 104,679 (src/chainparams.cpp:182-183 and src/validation.cpp:3093-3099) | Unavailable: the regtest checkpoint is the genesis block alone (src/chainparams.cpp:461-463 and src/validation.cpp:3093-3099) |
+| `time-too-old@3104` | Header fields, Time and finality | Case `time-too-old` | Case `time-too-old` |
+| `time-too-new@3108` | Header fields, Time and finality | Case `time-too-new` | Case `time-too-new` |
+| `bad-version@3115: base version below 3 from BIP66Height` | Header fields | Unavailable: BIP66 starts at height 1,034,383 (src/chainparams.cpp:87) | Unavailable: BIP66 starts at height 1,251 (src/chainparams.cpp:391) |
+| `bad-version@3115: base version below 4 from BIP65Height` | Header fields | Unavailable: BIP65 starts at height 3,464,751 (src/chainparams.cpp:86) | Unavailable: BIP65 starts at height 1,351 (src/chainparams.cpp:390) |
+| `bad-txns-nonfinal@3141` | Time and finality | Case `nonfinal-height-coinbase` | Case `nonfinal-height-coinbase` |
+| `bad-cb-height@3151: scriptSig shorter than the height push` | BIP30 and BIP34 | Unavailable: BIP34 starts at height 1,034,383 (src/chainparams.cpp:84) | Unavailable: BIP34 starts at height 100,000,000 (src/chainparams.cpp:388) |
+| `bad-cb-height@3151: scriptSig without the height push as its prefix` | BIP30 and BIP34 | Unavailable: BIP34 starts at height 1,034,383 (src/chainparams.cpp:84) | Unavailable: BIP34 starts at height 100,000,000 (src/chainparams.cpp:388) |
+| `unexpected-witness@3187` | Witness data | Case `witness` | Case `witness` |
+| `bad-blk-weight@3199` | Sizes | Unavailable: without witness data the weight is 4 times the base size, which CheckBlock bounds by 1,000,000 (src/validation.cpp:2972-2973). Witness data gives unexpected-witness first (lines 3184-3187 before 3198-3199), because SegWit is not active | Unavailable: without witness data the weight is 4 times the base size, which CheckBlock bounds by 1,000,000 (src/validation.cpp:2972-2973). Witness data gives unexpected-witness first (lines 3184-3187 before 3198-3199), because SegWit is not active |
+| `bad-txns-BIP30@1886` | BIP30 and BIP34 | Case `bip30` | Case `bip30` |
+| `bad-txns-inputs-missingorspent@1946` | Block structure and order, Coins and inputs | Case `missing-coin` | Case `missing-coin` |
+| `bad-blk-sigops@1969` | Signature operations | Case `sigops-p2sh` | Case `sigops-p2sh` |
+| `bad-cb-amount@2001` | Subsidy and coinbase amount | Case `cb-amount` | Case `cb-amount` |
+| `bad-txns-premature-spend-of-coinbase@1436` | Coins and inputs | Case `premature-spend` | Case `premature-spend` |
+| `bad-txns-inputvalues-outofrange@1443: sum of the inputs outside MoneyRange` | Coins and inputs | Unavailable: each made coin holds 1 DOGE (scripts/made_chain.py). A coin of the candidate's coinbase is immature, and CheckTxInputs rejects its spend (src/validation.cpp:1433-1436) before it adds the value (lines 1441-1443). Any other coin of the candidate holds at most the made coins that it spends, far below MAX_MONEY (src/amount.h:32) | Unavailable: each coin that a candidate can spend is a coinbase coin below depth 60 (src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs rejects such a spend at src/validation.cpp:1433-1436, before this test |
+| `bad-txns-in-belowout@1448` | Coins and inputs | Case `in-belowout` | Unavailable: each coin that a candidate can spend is a coinbase coin below depth 60 (src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs rejects such a spend at src/validation.cpp:1433-1436, before this test |
+| `non-mandatory-script-verify-flag@1503` | Scripts | Unavailable: the block flags are P2SH alone below the BIP66 and BIP65 heights (src/validation.cpp:1892-1904). The retry of lines 1493-1503 needs a flag of STANDARD_NOT_MANDATORY_VERIFY_FLAGS, so it never runs | Unavailable: the block flags are P2SH alone below the BIP66 and BIP65 heights (src/validation.cpp:1892-1904). The retry of lines 1493-1503 needs a flag of STANDARD_NOT_MANDATORY_VERIFY_FLAGS, so it never runs |
+| `mandatory-script-verify-flag-failed@1512` | Scripts | Case `script-op-return` | Unavailable: each coin that a candidate can spend is a coinbase coin below depth 60 (src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs rejects such a spend at src/validation.cpp:1433-1436, before this test |
+| `duplicate@3220` | Header index | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) |
+| `bad-prevblk@3231` | Header index | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) |
+| `bad-prevblk@3234` | Header index | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) |
+| `bad-prevblk@3253` | Header index | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) | Unavailable: the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433) |
+| `bad-witness-nonce-size@3173` | Witness data | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains |
+| `bad-witness-merkle-match@3177` | Witness data | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains | Unavailable: these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains |
+| `bad-txns-fee-negative@1454` | Coins and inputs | Unavailable: line 1447 returns first when the inputs are below the outputs, so the fee of line 1452 is never negative (src/validation.cpp:1447-1454) | Unavailable: line 1447 returns first when the inputs are below the outputs, so the fee of line 1452 is never negative (src/validation.cpp:1447-1454) |
+| `bad-txns-fee-outofrange@1457` | Coins and inputs | Unavailable: the fee is at most the sum of the inputs, which line 1442 bounds by MAX_MONEY, and it is not negative (src/validation.cpp:1441-1457) | Unavailable: the fee is at most the sum of the inputs, which line 1442 bounds by MAX_MONEY, and it is not negative (src/validation.cpp:1441-1457) |
+| `bad-txns-premature-spend-of-coinbase@1436 at depth 239 and 240` | Coins and inputs | Unavailable: the maturity of 240 applies to coins from height 145,000 (src/chainparams.cpp:127 and 131) | Unavailable: the regtest maturity is 60 (src/chainparams.cpp:423) |
+| `bad-cb-amount@2001 at the heights on each side of 145,000 and 600,000` | Subsidy and coinbase amount | Unavailable: the subsidy changes at those heights (src/chainparams.cpp:127-128, src/dogecoin.cpp:129-148), and the chains end below them | Unavailable: the subsidy changes at those heights (src/chainparams.cpp:127-128, src/dogecoin.cpp:129-148), and the chains end below them |
+| `bad-txns-BIP30@1886 under the ancestor BIP34Hash` | BIP30 and BIP34 | Unavailable: the skip needs the ancestor at the BIP34 height (src/validation.cpp:1869-1879), above the end of the chain | Unavailable: the skip needs the ancestor at the BIP34 height (src/validation.cpp:1869-1879), above the end of the chain |
+| `the sites of ConnectBlock and ContextualCheckBlockHeader on a supplied state` | Supplied state | Unavailable: TestBlockValidity judges a candidate on the node's own tip and coins (src/validation.cpp:3412-3419), so no request supplies a chain or a coin set | Unavailable: TestBlockValidity judges a candidate on the node's own tip and coins (src/validation.cpp:3412-3419), so no request supplies a chain or a coin set |
 
 Some sites also have a control that each chain accepts.
 The controls are a block of exactly 1,000,000 base bytes and a block of 20,000 legacy operations.
@@ -873,12 +886,17 @@ It writes `build/campaign/node-replay/report.json`, and a run takes about five s
 
 The run has one deadline, 600 seconds by default (`--seconds`).
 Each call to a node gets at most the time left, and no call or program starts after the deadline.
-The cleanup of a node also runs after the deadline, and it kills the node when the node does not stop within five seconds.
+A call ends at its end time, even while its response still arrives.
+
+The cleanup of a node also runs after the deadline, with its own end time of five seconds.
+It kills the node at that time, whether or not the node answered the stop call.
 A run that ends after its deadline fails.
 SIGINT, SIGTERM and SIGHUP kill the process group of each running program and stop each node, and the run fails.
 
 `scripts/test_campaign_node_blocks.py` checks the chains, the candidates, the table, each changed report and each malformed program response, without a node.
 A stand-in node that answers slowly, and one that stalls and ignores SIGTERM, must each end the replay within the deadline and the cleanup bound.
+So must a stand-in that sends a response one byte at a time, to a proposal or to the stop call.
+Each unit of the inventory removed in turn must fail the table check and the docs check.
 SIGINT during a program must stop the stand-in node, the program and its helper.
 CI runs it.
 

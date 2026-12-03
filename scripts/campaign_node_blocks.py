@@ -22,9 +22,11 @@ mainnet chain, the oracle and the Core harness also get the whole chain and the 
 of their responses in full before it reads the reason. The harness and the oracle are mainnet programs,
 so the regtest candidates have the node and Core's text only.
 
-`REQUIRED` lists the candidates of exit condition 2. `CLASS_TABLE` gives, for each site of each class of
-section 5.3 and for each chain, the candidate that reaches it or the lines of Core that make it
-unavailable (exit condition 3). `--table` prints it as the table of docs/campaign.md.
+`REQUIRED` lists the candidates of exit condition 2. For exit condition 3, `inventory()` lists each reject
+site of sections 3.2 and 3.3 of the design record, from scripts/campaign_blocks.py, and the contexts of
+section 5.3 that no site names. `SITE_TABLE` must have exactly one entry for each unit of the inventory and
+each chain: the candidate that reaches it, or the lines of Core that make it unavailable. `--table` prints
+it as the table of docs/campaign.md, and the run checks that table against the inventory.
 
 The run has one deadline. Each node call gets at most the time left, no call or program starts after it,
 and a run that ends after it fails. SIGINT, SIGTERM and SIGHUP kill each active program group and stop
@@ -45,6 +47,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import campaign  # noqa: E402
+import campaign_blocks as cb  # noqa: E402
 import campaign_production as cp  # noqa: E402
 import made_chain as mc  # noqa: E402
 import oracle_block_validate as obv  # noqa: E402
@@ -370,137 +373,180 @@ REQUIRED = {
 CONTROLS = {'mainnet': 'mature-spend', 'regtest': 'next-block'}
 
 
-def _both(case):
-    return dict(mainnet=('case', case), regtest=('case', case))
+def _both(entry):
+    """One entry for both chains: a candidate name, or an ('unavailable', reason) pair."""
+    entry = ('case', entry) if isinstance(entry, str) else entry
+    return dict(mainnet=entry, regtest=entry)
 
 
-IMMATURE = ('unavailable', 'each coin that a candidate can spend is a coinbase coin below depth 60 '
-            '(src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs '
-            'rejects such a spend at src/validation.cpp:1433-1436, before this test')
-LATE_LEGACY = ('unavailable', 'src/validation.cpp:3073-3077. The chain holds legacy blocks only')
-EARLY_AUXPOW = ('unavailable', 'src/validation.cpp:3082-3086. The chain holds legacy blocks only')
-NODE_STATE = ('unavailable', 'TestBlockValidity judges a candidate on the node\'s own tip and coins '
-              '(src/validation.cpp:3412-3419), so no request supplies a chain or a coin set')
+def _unavailable(reason):
+    return ('unavailable', reason)
 
-# Exit condition 3: for each class of section 5.3, each site and each chain, the candidate that reaches it
-# or the reason, with Core's lines, why the chain cannot reach it through the proposal.
-CLASS_TABLE = {
-    'Header fields': {
-        'late-legacy-block': dict(
-            mainnet=LATE_LEGACY, regtest=('case', 'late-legacy')),
-        'early-auxpow-block': dict(mainnet=EARLY_AUXPOW, regtest=EARLY_AUXPOW),
-        'bad-diffbits': _both('diffbits'),
-        'time-too-old': _both('time-too-old'),
-        'time-too-new': _both('time-too-new'),
-        'bad-version': dict(
-            mainnet=('unavailable', 'BIP66 starts at height 1,034,383 and BIP65 at 3,464,751 '
-                                    '(src/chainparams.cpp:86-87)'),
-            regtest=('unavailable', 'BIP66 starts at height 1,251 and BIP65 at 1,351 (src/chainparams.cpp:390-391)')),
-        'bad-txnmrklroot': _both('merkle-root'),
-        'high-hash': dict(mainnet=('unavailable', 'the proposal calls TestBlockValidity with fCheckPOW false '
-                                                  '(src/rpc/mining.cpp:480)'),
-                          regtest=('unavailable', 'the proposal calls TestBlockValidity with fCheckPOW false '
-                                                  '(src/rpc/mining.cpp:480)')),
-    },
-    'Transaction form': {
-        'bad-txns-vin-empty': _both('vin-empty'),
-        'bad-txns-vout-empty': _both('vout-empty'),
-        'bad-txns-oversize': dict(**{n: ('unavailable', 'a transaction above 1,000,000 base bytes makes its block '
-                                                         'larger, and CheckBlock rejects the block with bad-blk-length '
-                                                         '(src/validation.cpp:2972-2973) before CheckTransaction '
-                                                         '(line 2984)') for n in ('mainnet', 'regtest')}),
-        'bad-txns-vout-negative': _both('vout-negative'),
-        'bad-txns-vout-toolarge': _both('vout-toolarge'),
-        'bad-txns-txouttotal-toolarge': _both('txouttotal-toolarge'),
-        'bad-txns-inputs-duplicate': _both('inputs-duplicate'),
-        'bad-cb-length': _both('cb-length-1'),
-        'bad-txns-prevout-null': _both('prevout-null'),
-    },
-    'Block structure and order': {
-        'bad-blk-length': _both('no-transaction'),
-        'bad-cb-missing': _both('cb-missing'),
-        'bad-cb-multiple': _both('cb-multiple'),
-        'bad-txns-inputs-missingorspent': _both('spend-before-funder'),
-        'bad-txns-duplicate': _both('duplicate-tail'),
-        'bad-txnmrklroot': _both('merkle-root'),
-    },
-    'Sizes': {
-        'bad-blk-length': _both('size-1000001'),
-        'bad-blk-weight': dict(**{n: ('unavailable', 'without witness data the weight is 4 times the base size, '
-                                                     'which CheckBlock bounds by 1,000,000 '
-                                                     '(src/validation.cpp:2972-2973). Witness data gives '
-                                                     'unexpected-witness first (lines 3184-3187 before 3198-3199), '
-                                                     'because SegWit is not active') for n in ('mainnet', 'regtest')}),
-    },
-    'Signature operations': {
-        'bad-blk-sigops of CheckBlock': _both('sigops-checkblock'),
-        'bad-blk-sigops of ConnectBlock': _both('sigops-p2sh'),
-    },
-    'Coins and inputs': {
-        'bad-txns-inputs-missingorspent': _both('missing-coin'),
-        'bad-txns-premature-spend-of-coinbase': _both('premature-spend'),
-        'bad-txns-inputvalues-outofrange': dict(
-            mainnet=('unavailable', 'each made coin holds 1 DOGE (scripts/made_chain.py). A coin of the '
-                                    'candidate\'s coinbase is immature, and CheckTxInputs rejects its spend '
-                                    '(src/validation.cpp:1433-1436) before it adds the value (lines 1441-1443). '
-                                    'Any other coin of the candidate holds at most the made coins that it spends, '
-                                    'far below MAX_MONEY (src/amount.h:32)'),
-            regtest=IMMATURE),
-        'bad-txns-in-belowout': dict(mainnet=('case', 'in-belowout'), regtest=IMMATURE),
-        'coinbase coins at depth 239 and 240': dict(
-            mainnet=('unavailable', 'the maturity of 240 applies to coins from height 145,000 '
-                                    '(src/chainparams.cpp:127 and 131)'),
-            regtest=('unavailable', 'the regtest maturity is 60 (src/chainparams.cpp:423)')),
-    },
-    'Subsidy and coinbase amount': {
-        'bad-cb-amount': _both('cb-amount'),
-        'bad-cb-amount at the heights around 145,000 and 600,000': dict(**{n: (
-            'unavailable', 'the subsidy changes at those heights (src/chainparams.cpp:127-128, '
-                           'src/dogecoin.cpp:129-148), and the chains end below them') for n in ('mainnet', 'regtest')}),
-    },
-    'Scripts': {
-        'mandatory-script-verify-flag-failed': dict(mainnet=('case', 'script-op-return'), regtest=IMMATURE),
-        'non-mandatory-script-verify-flag': dict(**{n: (
-            'unavailable', 'the block flags are P2SH alone below the BIP66 and BIP65 heights '
-                           '(src/validation.cpp:1892-1904). The retry of lines 1493-1503 needs a flag of '
-                           'STANDARD_NOT_MANDATORY_VERIFY_FLAGS, so it never runs')
-            for n in ('mainnet', 'regtest')}),
-    },
-    'BIP30 and BIP34': {
-        'bad-txns-BIP30': _both('bip30'),
-        'bad-cb-height': dict(
-            mainnet=('unavailable', 'BIP34 starts at height 1,034,383 (src/chainparams.cpp:84)'),
-            regtest=('unavailable', 'BIP34 starts at height 100,000,000 (src/chainparams.cpp:388)')),
-        'the skip of BIP30 under BIP34Hash': dict(**{n: (
-            'unavailable', 'the skip needs the ancestor at the BIP34 height (src/validation.cpp:1869-1879), '
-                           'above the end of the chain') for n in ('mainnet', 'regtest')}),
-    },
-    'Time and finality': {
-        'bad-txns-nonfinal': _both('nonfinal-height-coinbase'),
-        'time-too-old': _both('time-too-old'),
-        'time-too-new': _both('time-too-new'),
-    },
-    'Witness data': {
-        'unexpected-witness': _both('witness'),
-    },
-    'Supplied state': {
-        'the sites of ConnectBlock and ContextualCheckBlockHeader on a supplied state':
-            dict(mainnet=NODE_STATE, regtest=NODE_STATE),
-    },
-    'Header index': {
-        'the four sites of AcceptBlockHeader': dict(**{n: (
-            'unavailable', 'the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and '
-                           'TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433)')
-            for n in ('mainnet', 'regtest')}),
-        'bad-fork-prior-to-checkpoint': dict(
-            mainnet=('unavailable', 'the last checkpoint in the index is the genesis block, because the next is '
-                                    'at height 104,679 (src/chainparams.cpp:182-183 and src/validation.cpp:3093-3099)'),
-            regtest=('unavailable', 'the regtest checkpoint is the genesis block alone (src/chainparams.cpp:461-463 '
-                                    'and src/validation.cpp:3093-3099)')),
-    },
+
+# The inventory of exit condition 3, independent of the table below. It holds a unit for each reject site of
+# sections 3.2 and 3.3 of the design record, as campaign_blocks.SITES and campaign_blocks.OUT_OF_SCOPE give
+# them with their lines of src/validation.cpp. A site with conditions that a request reaches alone
+# (campaign_blocks.CONDITIONS) has a unit for each condition instead. The units of CONTEXTS are the contexts
+# of section 5.3 that no site names. SITE_CLASSES gives the classes of section 5.3 of each site.
+SITE_CLASSES = {
+    'bad-txns-vin-empty': ('Transaction form',), 'bad-txns-vout-empty': ('Transaction form',),
+    'bad-txns-oversize': ('Transaction form',), 'bad-txns-vout-negative': ('Transaction form',),
+    'bad-txns-vout-toolarge': ('Transaction form',), 'bad-txns-txouttotal-toolarge': ('Transaction form',),
+    'bad-txns-inputs-duplicate': ('Transaction form',), 'bad-cb-length': ('Transaction form',),
+    'bad-txns-prevout-null': ('Transaction form',), 'high-hash': ('Header fields',),
+    'bad-txnmrklroot': ('Header fields', 'Block structure and order'),
+    'bad-txns-duplicate': ('Block structure and order',), 'bad-cb-missing': ('Block structure and order',),
+    'bad-cb-multiple': ('Block structure and order',), 'bad-blk-sigops': ('Signature operations',),
+    'late-legacy-block': ('Header fields',), 'early-auxpow-block': ('Header fields',),
+    'bad-diffbits': ('Header fields',), 'bad-fork-prior-to-checkpoint': ('Header index',),
+    'time-too-old': ('Header fields', 'Time and finality'), 'time-too-new': ('Header fields', 'Time and finality'),
+    'bad-version': ('Header fields',), 'bad-txns-nonfinal': ('Time and finality',),
+    'bad-cb-height': ('BIP30 and BIP34',), 'unexpected-witness': ('Witness data',),
+    'bad-blk-weight': ('Sizes',), 'bad-txns-BIP30': ('BIP30 and BIP34',),
+    'bad-txns-inputs-missingorspent': ('Block structure and order', 'Coins and inputs'),
+    'bad-cb-amount': ('Subsidy and coinbase amount',), 'bad-txns-premature-spend-of-coinbase': ('Coins and inputs',),
+    'bad-txns-inputvalues-outofrange': ('Coins and inputs',), 'bad-txns-in-belowout': ('Coins and inputs',),
+    'non-mandatory-script-verify-flag': ('Scripts',), 'mandatory-script-verify-flag-failed': ('Scripts',),
+    'duplicate': ('Header index',), 'bad-prevblk': ('Header index',),
+    'bad-witness-nonce-size': ('Witness data',), 'bad-witness-merkle-match': ('Witness data',),
+    'bad-txns-fee-negative': ('Coins and inputs',), 'bad-txns-fee-outofrange': ('Coins and inputs',),
+}
+# bad-blk-length tests two conditions, and section 5.3 puts each in its own class.
+CONDITION_CLASSES = {'bad-blk-length@2973: no transaction': ('Block structure and order',),
+                     'bad-blk-length@2973: base size above 1,000,000 bytes': ('Sizes',)}
+CONTEXTS = {
+    'bad-txns-premature-spend-of-coinbase@1436 at depth 239 and 240': ('Coins and inputs',),
+    'bad-cb-amount@2001 at the heights on each side of 145,000 and 600,000': ('Subsidy and coinbase amount',),
+    'bad-txns-BIP30@1886 under the ancestor BIP34Hash': ('BIP30 and BIP34',),
+    'the sites of ConnectBlock and ContextualCheckBlockHeader on a supplied state': ('Supplied state',),
+}
+
+
+def inventory() -> dict[str, dict]:
+    """Each unit of exit condition 3 with its reason, its line of src/validation.cpp and its classes."""
+    units = {}
+    sites = {key: (site[1], site[2]) for key, site in cb.SITES.items()}
+    sites.update({f'{reason}@{line}': (reason, line) for reason, line in cb.OUT_OF_SCOPE.items()})
+    for key, (reason, line) in sites.items():
+        for unit in [f'{key}: {c}' for c in cb.CONDITIONS.get(key, ())] or [key]:
+            units[unit] = dict(reason=reason, line=line,
+                               classes=CONDITION_CLASSES.get(unit) or SITE_CLASSES[reason])
+    for unit, classes in CONTEXTS.items():
+        reason, line = re.match(r'([a-z][\w-]*)@(\d+)', unit).groups() if '@' in unit else (None, None)
+        units[unit] = dict(reason=reason, line=int(line) if line else None, classes=classes)
+    return units
+
+
+IMMATURE = _unavailable('each coin that a candidate can spend is a coinbase coin below depth 60 '
+                        '(src/chainparams.cpp:423), or comes from a spend of one. CheckTxInputs '
+                        'rejects such a spend at src/validation.cpp:1433-1436, before this test')
+LATE_LEGACY = _unavailable('src/validation.cpp:3073-3077. The chain holds legacy blocks only')
+EARLY_AUXPOW = _unavailable('src/validation.cpp:3082-3086. The chain holds legacy blocks only')
+NODE_STATE = _unavailable('TestBlockValidity judges a candidate on the node\'s own tip and coins '
+                          '(src/validation.cpp:3412-3419), so no request supplies a chain or a coin set')
+NO_INDEX = _unavailable('the proposal takes a candidate on the tip (src/rpc/mining.cpp:475-478), and '
+                        'TestBlockValidity calls no AcceptBlockHeader (src/validation.cpp:3412-3433)')
+NO_SEGWIT = _unavailable('these checks run only when SegWit is ACTIVE (src/validation.cpp:3164). A deployment '
+                         'changes state at the end of a period (src/versionbits.cpp:30-33), of 10,080 blocks on '
+                         'mainnet and 720 on regtest (src/chainparams.cpp:97 and 399), above both chains')
+
+# Exit condition 3: for each unit of the inventory and each chain, the candidate that reaches it, or the
+# reason, with Core's lines, why the chain cannot reach it through the proposal.
+SITE_TABLE = {
+    'bad-txns-vin-empty@531': _both('vin-empty'),
+    'bad-txns-vout-empty@533': _both('vout-empty'),
+    'bad-txns-oversize@536': _both(_unavailable(
+        'a transaction above 1,000,000 base bytes makes its block larger, and CheckBlock rejects the block '
+        'with bad-blk-length (src/validation.cpp:2972-2973) before CheckTransaction (line 2984)')),
+    'bad-txns-vout-negative@543': _both('vout-negative'),
+    'bad-txns-vout-toolarge@545': _both('vout-toolarge'),
+    'bad-txns-txouttotal-toolarge@548': _both('txouttotal-toolarge'),
+    'bad-txns-inputs-duplicate@557': _both('inputs-duplicate'),
+    'bad-cb-length@564: script below 2 bytes': _both('cb-length-1'),
+    'bad-cb-length@564: script above 100 bytes': _both('cb-length-101'),
+    'bad-txns-prevout-null@570': _both('prevout-null'),
+    'high-hash@2934': _both(_unavailable('the proposal calls TestBlockValidity with fCheckPOW false '
+                                         '(src/rpc/mining.cpp:480)')),
+    'bad-txnmrklroot@2956': _both('merkle-root'),
+    'bad-txns-duplicate@2962': _both('duplicate-tail'),
+    'bad-blk-length@2973: no transaction': _both('no-transaction'),
+    'bad-blk-length@2973: base size above 1,000,000 bytes': _both('size-1000001'),
+    'bad-cb-missing@2977': _both('cb-missing'),
+    'bad-cb-multiple@2980': _both('cb-multiple'),
+    'bad-blk-sigops@2994': _both('sigops-checkblock'),
+    'late-legacy-block@3077': dict(mainnet=LATE_LEGACY, regtest=('case', 'late-legacy')),
+    'early-auxpow-block@3086': _both(EARLY_AUXPOW),
+    'bad-diffbits@3090': _both('diffbits'),
+    'bad-fork-prior-to-checkpoint@3099': dict(
+        mainnet=_unavailable('the last checkpoint in the index is the genesis block, because the next is at '
+                             'height 104,679 (src/chainparams.cpp:182-183 and src/validation.cpp:3093-3099)'),
+        regtest=_unavailable('the regtest checkpoint is the genesis block alone (src/chainparams.cpp:461-463 '
+                             'and src/validation.cpp:3093-3099)')),
+    'time-too-old@3104': _both('time-too-old'),
+    'time-too-new@3108': _both('time-too-new'),
+    'bad-version@3115: base version below 3 from BIP66Height': dict(
+        mainnet=_unavailable('BIP66 starts at height 1,034,383 (src/chainparams.cpp:87)'),
+        regtest=_unavailable('BIP66 starts at height 1,251 (src/chainparams.cpp:391)')),
+    'bad-version@3115: base version below 4 from BIP65Height': dict(
+        mainnet=_unavailable('BIP65 starts at height 3,464,751 (src/chainparams.cpp:86)'),
+        regtest=_unavailable('BIP65 starts at height 1,351 (src/chainparams.cpp:390)')),
+    'bad-txns-nonfinal@3141': _both('nonfinal-height-coinbase'),
+    'bad-cb-height@3151: scriptSig shorter than the height push': dict(
+        mainnet=_unavailable('BIP34 starts at height 1,034,383 (src/chainparams.cpp:84)'),
+        regtest=_unavailable('BIP34 starts at height 100,000,000 (src/chainparams.cpp:388)')),
+    'bad-cb-height@3151: scriptSig without the height push as its prefix': dict(
+        mainnet=_unavailable('BIP34 starts at height 1,034,383 (src/chainparams.cpp:84)'),
+        regtest=_unavailable('BIP34 starts at height 100,000,000 (src/chainparams.cpp:388)')),
+    'unexpected-witness@3187': _both('witness'),
+    'bad-blk-weight@3199': _both(_unavailable(
+        'without witness data the weight is 4 times the base size, which CheckBlock bounds by 1,000,000 '
+        '(src/validation.cpp:2972-2973). Witness data gives unexpected-witness first (lines 3184-3187 before '
+        '3198-3199), because SegWit is not active')),
+    'bad-txns-BIP30@1886': _both('bip30'),
+    'bad-txns-inputs-missingorspent@1946': _both('missing-coin'),
+    'bad-blk-sigops@1969': _both('sigops-p2sh'),
+    'bad-cb-amount@2001': _both('cb-amount'),
+    'bad-txns-premature-spend-of-coinbase@1436': _both('premature-spend'),
+    'bad-txns-inputvalues-outofrange@1443: sum of the inputs outside MoneyRange': dict(
+        mainnet=_unavailable('each made coin holds 1 DOGE (scripts/made_chain.py). A coin of the candidate\'s '
+                             'coinbase is immature, and CheckTxInputs rejects its spend (src/validation.cpp:'
+                             '1433-1436) before it adds the value (lines 1441-1443). Any other coin of the '
+                             'candidate holds at most the made coins that it spends, far below MAX_MONEY '
+                             '(src/amount.h:32)'),
+        regtest=IMMATURE),
+    'bad-txns-in-belowout@1448': dict(mainnet=('case', 'in-belowout'), regtest=IMMATURE),
+    'non-mandatory-script-verify-flag@1503': _both(_unavailable(
+        'the block flags are P2SH alone below the BIP66 and BIP65 heights (src/validation.cpp:1892-1904). The '
+        'retry of lines 1493-1503 needs a flag of STANDARD_NOT_MANDATORY_VERIFY_FLAGS, so it never runs')),
+    'mandatory-script-verify-flag-failed@1512': dict(mainnet=('case', 'script-op-return'), regtest=IMMATURE),
+    'duplicate@3220': _both(NO_INDEX),
+    'bad-prevblk@3231': _both(NO_INDEX),
+    'bad-prevblk@3234': _both(NO_INDEX),
+    'bad-prevblk@3253': _both(NO_INDEX),
+    'bad-witness-nonce-size@3173': _both(NO_SEGWIT),
+    'bad-witness-merkle-match@3177': _both(NO_SEGWIT),
+    'bad-txns-fee-negative@1454': _both(_unavailable(
+        'line 1447 returns first when the inputs are below the outputs, so the fee of line 1452 is never '
+        'negative (src/validation.cpp:1447-1454)')),
+    'bad-txns-fee-outofrange@1457': _both(_unavailable(
+        'the fee is at most the sum of the inputs, which line 1442 bounds by MAX_MONEY, and it is not '
+        'negative (src/validation.cpp:1441-1457)')),
+    'bad-txns-premature-spend-of-coinbase@1436 at depth 239 and 240': dict(
+        mainnet=_unavailable('the maturity of 240 applies to coins from height 145,000 '
+                             '(src/chainparams.cpp:127 and 131)'),
+        regtest=_unavailable('the regtest maturity is 60 (src/chainparams.cpp:423)')),
+    'bad-cb-amount@2001 at the heights on each side of 145,000 and 600,000': _both(_unavailable(
+        'the subsidy changes at those heights (src/chainparams.cpp:127-128, src/dogecoin.cpp:129-148), and the '
+        'chains end below them')),
+    'bad-txns-BIP30@1886 under the ancestor BIP34Hash': _both(_unavailable(
+        'the skip needs the ancestor at the BIP34 height (src/validation.cpp:1869-1879), above the end of the '
+        'chain')),
+    'the sites of ConnectBlock and ContextualCheckBlockHeader on a supplied state': _both(NODE_STATE),
 }
 CITATION = re.compile(r'src/[\w/.]+:\d+(-\d+)?|scripts/made_chain\.py')
 RECORD_SITE = re.compile(r'`((?:bad|time|late|early|high|unexpected)-[a-z0-9-]+)`')
+DOCS = ROOT / 'docs/campaign.md'
+TABLE_HEADER = '| Site | Classes | Made mainnet chain | Regtest chain |'
 
 
 def record_classes(text: str | None = None) -> dict[str, list[str]]:
@@ -515,58 +561,105 @@ def record_classes(text: str | None = None) -> dict[str, list[str]]:
     return out
 
 
-def check_table(classes: dict[str, list[str]], table: dict, cases: dict[str, set[str]]) -> list[str]:
-    """Each class of the record has a row, each site that the record names has an entry, and each entry
-    names a candidate of its chain, or a reason with a citation."""
-    failures = [f'the class table misses {c!r}' for c in classes if c not in table]
-    failures += [f'the class table names {c!r}, which section 5.3 does not have' for c in table if c not in classes]
-    for c, sites in table.items():
-        if not sites:
-            failures.append(f'the row {c!r} is empty')
-        for site in classes.get(c, []):
-            if not any(site in key for key in sites):
-                failures.append(f'the row {c!r} has no entry for the site {site} of the record')
-        for site, entry in sites.items():
-            if set(entry) != {'mainnet', 'regtest'}:
-                failures.append(f'{c} / {site}: not one entry for each chain')
-                continue
-            for network, (kind, value) in entry.items():
-                if kind == 'case' and value not in cases.get(network, set()):
-                    failures.append(f'{c} / {site} / {network}: no candidate {value!r}')
-                elif kind == 'unavailable' and not CITATION.search(value):
-                    failures.append(f'{c} / {site} / {network}: the reason cites no line')
-                elif kind not in ('case', 'unavailable'):
-                    failures.append(f'{c} / {site} / {network}: {kind!r} is no entry')
+def check_inventory(classes: dict[str, list[str]], units: dict[str, dict]) -> list[str]:
+    """Each class of section 5.3 has a unit, each reason that it names is the reason of one of its units,
+    and each unit's classes are classes of the record."""
+    failures = []
+    for c, named in classes.items():
+        mine = [u for u in units.values() if c in u['classes']]
+        if not mine:
+            failures.append(f'the inventory has no unit of the class {c!r}')
+        for reason in named:
+            if not any(u['reason'] == reason for u in mine):
+                failures.append(f'the inventory has no unit of {reason} in the class {c!r}')
+    for name, u in units.items():
+        for c in u['classes']:
+            if c not in classes:
+                failures.append(f'{name}: the class {c!r} is not in section 5.3')
     return failures
 
 
-def table_markdown(table: dict = CLASS_TABLE) -> str:
+def check_table(units: dict[str, dict], table: dict, cases: dict[str, set[str]]) -> list[str]:
+    """The table has exactly one entry for each unit of the inventory and each chain, and no other. Each
+    entry names a candidate of its chain, or a reason with a citation."""
+    failures = [f'the table has no entry for {u}' for u in units if u not in table]
+    failures += [f'the table has an entry for {u}, which the inventory does not have' for u in table if u not in units]
+    for unit, entry in table.items():
+        if not isinstance(entry, dict) or set(entry) != {'mainnet', 'regtest'}:
+            failures.append(f'{unit}: not exactly one entry for each chain')
+            continue
+        for network, value in entry.items():
+            if not (isinstance(value, tuple) and len(value) == 2):
+                failures.append(f'{unit} / {network}: {value!r} is no entry')
+                continue
+            kind, text = value
+            if kind == 'case' and text not in cases.get(network, set()):
+                failures.append(f'{unit} / {network}: no candidate {text!r}')
+            elif kind == 'unavailable' and not CITATION.search(text):
+                failures.append(f'{unit} / {network}: the reason cites no line')
+            elif kind not in ('case', 'unavailable'):
+                failures.append(f'{unit} / {network}: {kind!r} is no entry')
+    return failures
+
+
+def table_markdown(table: dict | None = None, units: dict | None = None) -> str:
     """The table of exit condition 3, as docs/campaign.md and the pull request show it."""
-    rows = ['| Class | Site | Made mainnet chain | Regtest chain |', '| --- | --- | --- | --- |']
-    for c, sites in table.items():
-        for site, entry in sites.items():
-            cells = [f'Case `{v}`' if k == 'case' else f'Unavailable: {v}' for k, v in
-                     (entry['mainnet'], entry['regtest'])]
-            rows.append(f'| {c} | {site} | {cells[0]} | {cells[1]} |')
+    table = SITE_TABLE if table is None else table
+    units = inventory() if units is None else units
+    rows = [TABLE_HEADER, '| --- | --- | --- | --- |']
+    for unit, entry in table.items():
+        cells = [f'Case `{v}`' if k == 'case' else f'Unavailable: {v}' for k, v in (entry['mainnet'], entry['regtest'])]
+        classes = ', '.join(units[unit]['classes']) if unit in units else '?'
+        rows.append(f'| `{unit}` | {classes} | {cells[0]} | {cells[1]} |')
     return '\n'.join(rows)
 
 
-def check_report(report: dict) -> list[str]:
-    """The conditions of exit conditions 2 and 3 on a report. None of the outcomes but agreement passes."""
+def check_docs(text: str, units: dict | None = None) -> list[str]:
+    """The table of docs/campaign.md has one row for each unit of the inventory and no other, and it is the
+    table that `--table` prints. A table that `--table` prints after a unit leaves SITE_TABLE fails the first
+    condition, because the inventory does not come from the table."""
+    units = inventory() if units is None else units
+    lines = text.splitlines()
+    if TABLE_HEADER not in lines:
+        return ['docs/campaign.md has no table of exit condition 3']
+    start = lines.index(TABLE_HEADER) + 2
+    rows = []
+    for line in lines[start:]:
+        if not line.startswith('| `'):
+            break
+        rows.append(line.split('`')[1])
+    failures = [f'docs/campaign.md has no row for {u}' for u in units if u not in rows]
+    failures += [f'docs/campaign.md has a row for {u}, which the inventory does not have' for u in rows if u not in units]
+    failures += [f'docs/campaign.md has two rows for {u}' for u in set(rows) if rows.count(u) > 1]
+    if table_markdown() not in text:
+        failures.append('docs/campaign.md does not have the table that --table prints')
+    return failures
+
+
+def check_report(report: dict, table: dict | None = None, units: dict | None = None) -> list[str]:
+    """The conditions of exit conditions 2 and 3 on a report. None of the outcomes but agreement passes. The
+    candidate of each table entry must have the reason of the entry's site."""
+    table = SITE_TABLE if table is None else table
+    units = inventory() if units is None else units
     failures = []
     for network, required in REQUIRED.items():
         rows = report.get(network) or []
-        names = {r.get('name') for r in rows}
+        by_name = {r.get('name'): r for r in rows}
         for c, name in required.items():
             if not any(r.get('name') == name and r.get('cls') == c and r.get('required') for r in rows):
                 failures.append(f'{network}: no candidate {name!r} of the class {c!r}')
-        if CONTROLS[network] not in names or not any(r.get('cls') is None for r in rows):
+        if CONTROLS[network] not in by_name or not any(r.get('cls') is None for r in rows):
             failures.append(f'{network}: no accepted control')
-        for c, sites in CLASS_TABLE.items():
-            for site, entry in sites.items():
-                kind, value = entry[network]
-                if kind == 'case' and value not in names:
-                    failures.append(f'{network}: the report has no candidate {value!r} for {c} / {site}')
+        for unit, entry in table.items():
+            kind, value = entry[network]
+            if kind != 'case':
+                continue
+            row = by_name.get(value)
+            if row is None:
+                failures.append(f'{network}: the report has no candidate {value!r} for {unit}')
+            elif unit in units and str(row.get('expected')).split(' (')[0] != units[unit]['reason']:
+                failures.append(f'{network}: the candidate {value!r} expects {row.get("expected")!r}, not the reason '
+                                f'of {unit}')
         for r in rows:
             name = f"{network} {r.get('name')}"
             if 'node' not in r or r.get('node') != r.get('expected'):
@@ -703,7 +796,9 @@ def main() -> int:
     workdir.mkdir(parents=True, exist_ok=True)
     names = {n: {c['name'] for c in candidates(n, mainnet_chain() if n == 'mainnet' else regtest_chain()[:-1])}
              for n in ('mainnet', 'regtest')}
-    failures = check_table(record_classes(), CLASS_TABLE, names)
+    units = inventory()
+    failures = check_inventory(record_classes(), units) + check_table(units, SITE_TABLE, names)
+    failures += check_docs(DOCS.read_text(), units)
     report = {}
     try:
         report.update(replay('mainnet', args.node, workdir, dict(harness=args.harness, oracle=args.oracle), deadline))
@@ -713,7 +808,7 @@ def main() -> int:
     if time.monotonic() > deadline:
         failures.append('the run ended after its deadline')
     failures += check_report(report)
-    pathlib.Path(args.output).write_text(json.dumps(dict(report, class_table=CLASS_TABLE, failures=failures),
+    pathlib.Path(args.output).write_text(json.dumps(dict(report, site_table=SITE_TABLE, failures=failures),
                                                     indent=1) + '\n')
     for network in ('mainnet', 'regtest'):
         for r in report.get(network, []):

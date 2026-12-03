@@ -69,7 +69,7 @@ class Release(unittest.TestCase):
         run, not_run = runner.check_release(self.gates, self.manifest)
         node_only = {g['slug'] for g in self.gates if g['command'] and runner.node_only(g)}
         self.assertEqual(node_only, {
-            'campaign-regtest-replay', 'version-bits-walk', 'impact-runs-on-the-ranges', 'impact-run-to-145-000',
+            'campaign-regtest-replay', 'rejection-node-replay', 'version-bits-walk', 'impact-runs-on-the-ranges', 'impact-run-to-145-000',
             'mainnet-replay-to-145-000', 'snapshot-range-s', 'core-pass', 'mainnet-range'})
         self.assertLessEqual(node_only, set(not_run))
         self.assertIn('subsidy-seeds', not_run)
@@ -316,6 +316,7 @@ class Reports(unittest.TestCase):
                               '(cd tests/block/mainnet-blocks/ranges/H && sha256sum -c SHA256SUMS) && '
                               '(cd tests/block/mainnet-blocks/rule-changes && sha256sum -c SHA256SUMS) && '
                               '(cd tests/block/mainnet-blocks/version-bits-headers && sha256sum -c SHA256SUMS) && '
+                              '(cd tests/block/made-chain && sha256sum -c SHA256SUMS) && '
                               '(cd tests/block/regtest-header-sequences && sha256sum -c SHA256SUMS) && '
                               '(cd tests/conformance && sha256sum -c SHA256SUMS) && '
                               '(cd tests/proposals/impact/runs && sha256sum -c SHA256SUMS) && '
@@ -361,6 +362,9 @@ class Reports(unittest.TestCase):
                                                    '--batch-size 64 --jobs 1 --ranges short A B C D E1 E2 F H '
                                                    '--output build/campaign/rejection-nine '
                                                    '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
+            'rejection-node-replay-self-test': 'python3 -I scripts/test_campaign_node_blocks.py',
+            'rejection-node-replay': 'python3 -I scripts/campaign_node_blocks.py build/core-node/core/src/dogecoind '
+                                     '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-regtest-replay': 'python3 -I scripts/test_campaign_production.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle --node build/core-node',
             'subsidy-seeds': 'python3 -I scripts/compare_subsidy_seeds.py --jobs 8 --output build/subsidy-seeds .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'subsidy-seeds-self-test': 'python3 -I scripts/test_compare_subsidy_seeds.py .lake/build/bin/dogelib-oracle',

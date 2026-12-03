@@ -46,6 +46,7 @@
     "rejection-search-on-the-nine-ranges",
     "rejection-reducer-on-every-mutant",
     "rejection-triage-self-test",
+    "rejection-node-replay-self-test",
     "mainnet-block-ranges",
     "replay-tool-self-test",
     "snapshot-range-short-form",
@@ -60,6 +61,7 @@
     "impact-run-records"
   ],
   "not_run": {
+    "rejection-node-replay": "Needs the node of scripts/build_core_node.sh in build/core-node, which the workflow does not build.",
     "campaign-regtest-replay": "Needs the regtest node of scripts/build_core_node.sh in build/core-node, which the workflow does not build.",
     "subsidy-seeds": "Takes about 85 minutes on a GitHub runner, and the workflow has 300 minutes for all gates. Run it on a contributor's machine.",
     "version-bits-walk": "Fetches the mainnet headers from the maintainer's node.",

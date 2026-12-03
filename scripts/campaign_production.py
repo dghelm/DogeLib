@@ -224,30 +224,110 @@ def terminate(signum, frame):
     raise Terminated(f'signal {signum}')
 
 
+def http_body(data: bytes, closed: bool) -> bytes | None:
+    """The body of an HTTP response in `data`, or None while it is incomplete. With `closed` the server
+    has closed the connection, so a response without Content-Length is complete. A response whose
+    headers or body are incomplete at the close, a chunked response and one without a status line raise
+    OSError."""
+    head, separator, rest = data.partition(b'\r\n\r\n')
+    if not separator:
+        if closed:
+            raise OSError('the node closed the connection before the end of the headers')
+        return None
+    lines = head.decode('latin-1').split('\r\n')
+    if not re.fullmatch(r'HTTP/1\.[01] \d{3}( .*)?', lines[0]):
+        raise OSError(f'the node answered with no status line: {lines[0][:80]!r}')
+    fields = {}
+    for line in lines[1:]:
+        name, _, value = line.partition(':')
+        fields[name.strip().lower()] = value.strip()
+    if 'chunked' in fields.get('transfer-encoding', '').lower():
+        raise OSError('the node answered with a chunked response')
+    if 'content-length' in fields:
+        length = int(fields['content-length'])
+        if len(rest) >= length:
+            return rest[:length]
+        if closed:
+            raise OSError('the node closed the connection before the end of the body')
+        return None
+    return rest if closed else None
+
+
 class Node:
-    """An isolated regtest dogecoind that stops on every exit path.
+    """An isolated dogecoind that stops on every exit path, on regtest or on mainnet.
 
     The data directory is new and temporary. The node binds RPC to 127.0.0.1 on
     the first free port of RPC_PORTS, and it neither listens nor connects to
-    peers.
+    peers. The RPC password is new for each node, and only the node's own
+    configuration file in the data directory holds it. `mempool_flags` applies
+    on regtest only, and a mainnet node needs None.
+
+    `deadline`, a value of time.monotonic(), bounds the startup and each call:
+    a call gets at most the time left, and no call starts after the deadline.
+    The cleanup runs after the deadline too, and takes at most STOP_BOUND
+    seconds before it kills the node.
     """
 
-    def __init__(self, binary, directory, mempool_flags, timeout):
+    STOP_BOUND = 5
+
+    def __init__(self, binary, directory, mempool_flags, timeout, network='regtest', deadline=None):
+        if network not in ('regtest', 'mainnet') or (network == 'mainnet' and mempool_flags is not None):
+            raise ValueError('a node is regtest, or mainnet without mempool flags')
         self.binary, self.directory, self.timeout = str(binary), pathlib.Path(directory), timeout
-        self.mempool_flags = mempool_flags
+        self.mempool_flags, self.network, self.deadline = mempool_flags, network, deadline
         self.user, self.password = 'replay', secrets.token_hex(24)
         self.process = self.port = self.log = None
 
-    def rpc(self, method, *params):
-        """Call one method and return its result, or raise RPCError."""
+    def left(self, limit):
+        """At most `limit` seconds, and at most the time left before the deadline. Raise TimeoutError
+        after the deadline."""
+        if self.deadline is None:
+            return limit
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError(f'the deadline of the {self.network} node passed')
+        return min(limit, left)
+
+    def rpc(self, method, *params, end=None):
+        """Call one method and return its result, or raise RPCError.
+
+        `end`, a value of time.monotonic(), bounds the whole exchange: the connect, the request, the
+        headers and the body. By default it is the time left of `timeout` and of the deadline. The call
+        runs on the caller's thread over one socket. Before each connect, send and receive the socket
+        gets the time left as its timeout, so no step starts after `end` or outlasts it. The socket
+        closes on every exit. A response that is complete by its Content-Length, or by the end of the
+        connection when it has none, ends the call."""
+        end = time.monotonic() + self.left(self.timeout) if end is None else end
+
+        def left():
+            remaining = end - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f'{method}: no complete response before the end time of the call')
+            return remaining
         auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
-        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=self.timeout)
+        body = json.dumps(dict(id=1, method=method, params=list(params))).encode()
+        request = (f'POST / HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: Basic {auth}\r\n'
+                   f'Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n'
+                   ).encode() + body
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=left())
         try:
-            connection.request('POST', '/', json.dumps(dict(id=1, method=method, params=list(params))),
-                               {'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json'})
-            payload = json.loads(connection.getresponse().read())
+            view = memoryview(request)
+            while view:
+                sock.settimeout(left())
+                view = view[sock.send(view):]
+            data = b''
+            while True:
+                sock.settimeout(left())
+                chunk = sock.recv(65536)
+                complete = http_body(data + chunk, closed=not chunk)
+                data += chunk
+                if complete is not None:
+                    break
         finally:
-            connection.close()
+            sock.close()
+        payload = json.loads(complete)
+        if not isinstance(payload, dict):
+            raise ValueError(f'{method}: the response is not an object')
         if payload.get('error'):
             raise RPCError(payload['error'])
         return payload['result']
@@ -269,36 +349,49 @@ class Node:
         self.log = (self.directory / 'stdout.log').open('w')
         # D97: on regtest, RequireStandard() is false (D14), so
         # -promiscuousmempoolflags sets the script flags of AcceptToMemoryPool.
-        arguments = [self.binary, '-regtest', '-server', '-datadir=' + str(self.directory),
+        arguments = [self.binary, *(['-regtest'] if self.network == 'regtest' else []), '-server',
+                     '-datadir=' + str(self.directory),
                      '-listen=0', '-connect=0', '-dnsseed=0', '-discover=0', '-printtoconsole=0', '-par=1',
                      '-rpcbind=127.0.0.1', '-rpcallowip=127.0.0.1', f'-rpcport={self.port}',
-                     f'-port={self.port + 100}', f'-promiscuousmempoolflags={self.mempool_flags}']
+                     f'-port={self.port + 100}',
+                     *([f'-promiscuousmempoolflags={self.mempool_flags}'] if self.network == 'regtest' else [])]
         try:
             self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT,
                                             stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
-            deadline = time.monotonic() + self.timeout
+            startup_end = time.monotonic() + self.timeout
             while True:
                 if self.process.poll() is not None:
-                    raise OSError(f'regtest node exited during startup with status {self.process.returncode}')
+                    raise OSError(f'{self.network} node exited during startup with status {self.process.returncode}')
+                # self.left raises TimeoutError after the deadline.
+                end = time.monotonic() + self.left(max(0.1, min(self.timeout, startup_end - time.monotonic())))
                 try:
-                    self.rpc('getblockcount')
+                    self.rpc('getblockcount', end=end)
                     return self
-                except (OSError, RPCError, http.client.HTTPException):
-                    if time.monotonic() > deadline:
-                        raise OSError('regtest node did not answer RPC before the timeout')
-                    time.sleep(0.2)
+                except (OSError, RPCError, http.client.HTTPException) as error:
+                    if isinstance(error, TimeoutError) and self.deadline is not None \
+                            and time.monotonic() >= self.deadline:
+                        raise
+                    if time.monotonic() > startup_end:
+                        raise OSError(f'{self.network} node did not answer RPC before the timeout')
+                    time.sleep(min(0.2, self.left(0.2)))
         except BaseException:
             self.__exit__(None, None, None)
             raise
 
     def __exit__(self, *_):
+        """Stop the node within STOP_BOUND seconds, also after the deadline. The cleanup has its own end
+        time: it asks the node to stop, in a call that ends at most 1 second later, and else terminates
+        it. It kills the node at the end time, whether or not the stop call completed."""
         if self.process is not None and self.process.poll() is None:
+            end = time.monotonic() + self.STOP_BOUND
             try:
-                self.rpc('stop')
-            except (OSError, ValueError, http.client.HTTPException):
+                if self.port is None:
+                    raise OSError('no RPC port')
+                self.rpc('stop', end=min(end, time.monotonic() + 1))
+            except (OSError, ValueError, RPCError, http.client.HTTPException):
                 self.process.terminate()
             try:
-                self.process.wait(timeout=30)
+                self.process.wait(timeout=max(0.0, end - time.monotonic()))
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()

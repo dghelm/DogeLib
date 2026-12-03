@@ -110,11 +110,26 @@ SITES = {
 }
 assert len(SITES) == 40
 
-# The sites of section 3.3, which no request of the baseline reaches. A case that ends at one fails the run.
-OUT_OF_SCOPE = {
-    'bad-witness-nonce-size': 3173, 'bad-witness-merkle-match': 3177, 'bad-txns-fee-negative': 1454,
-    'bad-txns-fee-outofrange': 1457,
+# The seven sites of section 3.3, which no request of the baseline reaches: key -> (function, reason, line).
+# Two of them have an empty reason. A case that ends at one fails the run.
+OUT_OF_SCOPE_SITES = {
+    'bad-witness-nonce-size@3173': ('ContextualCheckBlock', 'bad-witness-nonce-size', 3173),
+    'bad-witness-merkle-match@3177': ('ContextualCheckBlock', 'bad-witness-merkle-match', 3177),
+    'bad-txns-nonfinal@1958': ('ConnectBlock', 'bad-txns-nonfinal', 1958),
+    '(empty reason)@1420': ('CheckTxInputs', '', 1420),
+    'bad-txns-fee-negative@1454': ('CheckTxInputs', 'bad-txns-fee-negative', 1454),
+    'bad-txns-fee-outofrange@1457': ('CheckTxInputs', 'bad-txns-fee-outofrange', 1457),
+    '(empty reason)@2004': ('ConnectBlock', '', 2004),
 }
+# Section 3.2: the nine functions have 47 reject sites, 40 in SITES and 7 out of scope.
+DECLARED_SITES = 47
+assert len(SITES) + len(OUT_OF_SCOPE_SITES) == DECLARED_SITES
+# The out-of-scope reasons that name one site alone, for site_of. bad-txns-nonfinal names line 3141 too, and
+# site_of separates line 1958 by the oracle's path. The empty reason names lines 1420 and 2004.
+OUT_OF_SCOPE = {reason: line for _, reason, line in OUT_OF_SCOPE_SITES.values()
+                if reason and reason not in {site[1] for site in SITES.values()}}
+assert OUT_OF_SCOPE == {'bad-witness-nonce-size': 3173, 'bad-witness-merkle-match': 3177,
+                        'bad-txns-fee-negative': 1454, 'bad-txns-fee-outofrange': 1457}
 
 # The conditions of the sites that test more than one (section 3.2) and that a request reaches alone.
 CONDITIONS = {

@@ -1,0 +1,13 @@
+{"format": "dogelib-case-results/1", "group": "headers-auxpow-activation", "group_sha256": "1f5539a9596a9d2b74341721caecd6b81c747051140f19bdbce2b5c14c9f5514"}
+{"case": "control", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
+{"case": "001-accepted", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
+{"case": "002-bad-prevblk-3231", "dos": 10, "failed_at": 0, "reject_code": 0, "reject_reason": "bad-prevblk", "valid": false}
+{"case": "003-bad-prevblk-3231", "dos": 10, "failed_at": 0, "reject_code": 0, "reject_reason": "bad-prevblk", "valid": false}
+{"case": "004-bad-fork-prior-to-checkpoint-3099", "dos": 100, "failed_at": 0, "reject_code": 67, "reject_reason": "bad-fork-prior-to-checkpoint", "valid": false}
+{"case": "005-accepted", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
+{"case": "006-high-hash-2934", "dos": 50, "failed_at": 0, "reject_code": 16, "reject_reason": "high-hash", "valid": false}
+{"case": "007-early-auxpow-block-3086", "dos": 100, "failed_at": 0, "reject_code": 16, "reject_reason": "early-auxpow-block", "valid": false}
+{"case": "008-accepted", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
+{"case": "009-time-too-new-3108", "dos": 0, "failed_at": 0, "reject_code": 16, "reject_reason": "time-too-new", "valid": false}
+{"case": "010-accepted", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
+{"case": "011-bad-version-3115", "dos": 0, "failed_at": 0, "reject_code": 17, "reject_reason": "bad-version(0x00000002)", "valid": false}

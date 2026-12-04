@@ -1,0 +1,9 @@
+{"format": "dogelib-case-results/1", "group": "headers-regtest", "group_sha256": "4d04fda034d559c10d58f9a13a05f866251c19fca8fee15bc55ad1bf8c86425c"}
+{"case": "control", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
+{"case": "001-late-legacy-block-3077", "dos": 100, "failed_at": 0, "reject_code": 16, "reject_reason": "late-legacy-block", "valid": false}
+{"case": "002-bad-diffbits-3090", "dos": 100, "failed_at": 1, "reject_code": 16, "reject_reason": "bad-diffbits", "valid": false}
+{"case": "003-time-too-new-3108", "dos": 0, "failed_at": 0, "reject_code": 16, "reject_reason": "time-too-new", "valid": false}
+{"case": "004-bad-version-3115", "dos": 0, "failed_at": 1, "reject_code": 17, "reject_reason": "bad-version(0x00000002)", "valid": false}
+{"case": "005-bad-version-3115", "dos": 0, "failed_at": 1, "reject_code": 17, "reject_reason": "bad-version(0x00000003)", "valid": false}
+{"case": "006-bad-prevblk-3231", "dos": 10, "failed_at": 0, "reject_code": 0, "reject_reason": "bad-prevblk", "valid": false}
+{"case": "007-time-too-old-3104", "dos": 0, "failed_at": 0, "reject_code": 16, "reject_reason": "time-too-old", "valid": false}

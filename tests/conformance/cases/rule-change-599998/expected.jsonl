@@ -1,0 +1,2 @@
+{"format": "dogelib-case-results/1", "group": "rule-change-599998", "group_sha256": "66f84239f9db72ab0992831b2e3cc00257f6e747ad29c0b34e0d36b9dfb9bef1"}
+{"blocks": [{"changes_digest_hex": "8b3926265c408790a573df6d9db8c170899ef5b33f45a2b89d449ef408dd7918", "created": 3, "dos": null, "hash_display": "fc62ceb6da7770656ac5fa501d55f4e4ccc23afcea3e9f36642837b8fe2288f8", "reject_code": null, "reject_reason": null, "spent": 2, "valid": true}], "case": "control", "end_set_coins": 3, "end_set_digest_hex": "1e4d52868122959c4b097eb3d27f3b7cb0206949b97d007f8d68b12e5de505aa"}

@@ -186,3 +186,499 @@ created = 238833
 core_seconds = 14
 oracle_seconds = 598
 recorded_run = "the block records of the recorded run from the whole snapshot, SHA-256 4dc8298638fb3b2f43aeb0d1840e87ded0a6dc2bbeafb9f4dd935b3fcc11846f without the fields of the whole set"
+
+[generators."tests/conformance/cases/A-145002/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "42292939077a3b6098357e8b6a2724bedbce2732b31b6e464c7c4791ad4ef57c"
+results_sha256 = "dbf4ec44643d7c1bb19b264a1227c11ccce81f14804e359ed40357ab08f46d4c"
+cases = 3
+core_seconds = 0.1
+oracle_seconds = 0.5
+
+[generators."tests/conformance/cases/B-371337/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "c509360614f38a29e02d19d963fa3c8604c4545f39d5b30e4fe3b3028661b443"
+results_sha256 = "831a27fbc8c881aed5cb7d7d4368bd797714cfb3a0393f379d46e50a5aa1ddad"
+cases = 3
+core_seconds = 0.1
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/C-599001/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "5a53df2b27952fe9726d241395e2af79d70fd4d5ca73bab3395fa3fa97fbb7cc"
+results_sha256 = "1732ff8b2399a54a86f4c9d0e9374db2ff8af8822d81f7c482d4dd7796079bbf"
+cases = 3
+core_seconds = 0.1
+oracle_seconds = 0.3
+
+[generators."tests/conformance/cases/D-1034384/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "d486e0c40f6822413f2398e8a3341a5bfe81b87df60bd13a85aa735cd672531b"
+results_sha256 = "66b883b3ce72730ea3b26be64c963045e9984e942913ceb631db0614e2c374de"
+cases = 3
+core_seconds = 0.1
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/F-3464751/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "41cd56403ffb83a2a9dcc0f340d87d58c0fb820f9d0537d45a4199758b3c8121"
+results_sha256 = "c8eef6b1d4b74a1ac31f81a1e7c6b8e42aaf82c10ebc4701bb65d47be576c631"
+cases = 1
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/H-5049002/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "581def8a5ebe7e5f76b2fe7203170939cacb6aa9c0176e23333afbc88df4e281"
+results_sha256 = "31d35f15014024a145750e1310e78d32670fda0f364ef97f4f5cfff626ec13e3"
+cases = 1
+core_seconds = 0.1
+oracle_seconds = 0.5
+
+[generators."tests/conformance/cases/genesis-15/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "75b65ddb9f24ea37670c0c5eceacc65bc72ff31304af4ed7c564941148070b52"
+results_sha256 = "028829e4fc2605971a06aac858b520d9120166bd0d1861c8d60618d4afc02827"
+cases = 5
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/genesis-5/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "70607f9c14f47b67da745cf6e5f37f84bc24587acd9dfc0ccc77bcff72a4a774"
+results_sha256 = "ffead8bff87ce4b787d7055c8f5b8786ad06958b5466f33b57839dbdf01f9be5"
+cases = 2
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/headers-auxpow-activation/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "1f5539a9596a9d2b74341721caecd6b81c747051140f19bdbce2b5c14c9f5514"
+results_sha256 = "bb404990c3ce012d882339b4d2627181d9b408898f39121727c21878685cf1ce"
+cases = 12
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/headers-bip65/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "453b814563d221c1a096ca594a5f0cbc0db06593ed9d2b2f8b56283ffaa69474"
+results_sha256 = "a654af794a1f3cb3ea038dcd3e075d6a10c6d1f4348e90b850ce553f2205b268"
+cases = 2
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/headers-bip66/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "eaa0b9db90337e34e41972db21a8e48b43c5132f20d14e17f02fa21a9441bada"
+results_sha256 = "253e6e102ad4b26b613f27d164e9f33504f16098d174dfb8b3caf7c9029c6ba7"
+cases = 1
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/headers-regtest/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "4d04fda034d559c10d58f9a13a05f866251c19fca8fee15bc55ad1bf8c86425c"
+results_sha256 = "ad0eea2afffb1970c402f26fd82333c4e93ae52cb42f0c7e0bdeeea0915f87d3"
+cases = 8
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/made-chain-31/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "eb84a73d75913bfc97535901ce13106b753883f5ef76835958a09f7ec457b08e"
+results_sha256 = "fd2af54a7ec9a9d5711015c0943a6360209d04c6831ee29bdf874aec7c3a9b91"
+cases = 12
+core_seconds = 0.1
+oracle_seconds = 1.6
+
+[generators."tests/conformance/cases/rule-change-1034382/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "801467a160d63e4d89b2080b6bf8c26eb7667226a11eed79adc04424486658ba"
+results_sha256 = "10b34d38acdbf777ec52b20c4f203b21cfa934d1ffbb70230dc3207df83c4d12"
+cases = 9
+core_seconds = 0.1
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-1034383/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "d8c3271cff585c7c536c1fa30904d67d19d0b033459c333d1b7a038878cfa287"
+results_sha256 = "9867388447a5a394bb62b5fcf9d3747347e2994fbc4440ab2560e628684d424e"
+cases = 18
+core_seconds = 0.1
+oracle_seconds = 0.2
+
+[generators."tests/conformance/cases/rule-change-1034384/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "8ae05e721fcfce059d01c50c8a526d2d2a30e784043ae829eb4067a70281f6ed"
+results_sha256 = "abc8e336dfdded2f1744ec048494fa05e27bbbba7f8377580ba59b67708092a0"
+cases = 17
+core_seconds = 0.1
+oracle_seconds = 0.2
+
+[generators."tests/conformance/cases/rule-change-144998/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "8defc1fbd737732a8ceb43ef4b1f9e10076ae8c85786524ee33e6e45410148b8"
+results_sha256 = "1fba01ad681efc42eb053a739dd512ead905942cd68620c0902fae9289036125"
+cases = 6
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-144999/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "df60992fd96b19c1602f42a3582007926f7ffad2863453eb222329c3dbc02f75"
+results_sha256 = "35de8afa9c870d16319dc069fa0f02b16c81eeb250ad16fea2493ba30f3d46ac"
+cases = 5
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/rule-change-145000/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "747c7d1c2723d1f49478eda0b014359ffcbadd30b6f41d91858bb8b4b9652451"
+results_sha256 = "62f515e6e6e6d8dd259bc98e1022019a4bc93639ffa17d85cb284e5ee35ebb18"
+cases = 69
+core_seconds = 0.4
+oracle_seconds = 1.8
+
+[generators."tests/conformance/cases/rule-change-145001/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "6828094f9e7ae5040311e782473061c16fb9103b91324eba6e6aa5ab15d4f274"
+results_sha256 = "06de898c4fe03a998a42672dc58b4809adb4a75618757c1fcf7a697cc56b6ae7"
+cases = 7
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-3464750/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "8361abb8e16829c57b5cbce2cf783a79874222763b6c68fbafc44df238758756"
+results_sha256 = "2e0bd966e49a3668f3c6f4c6061d5f95f1cddc46118fb8bd25d7c5abdaf8476c"
+cases = 3
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-3464751/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "fa4fe8684b075435903e94ea477e9ccf952e77911a6f3a0853c0c8e201ab5ad1"
+results_sha256 = "19722857f7d2567753860ea2c472feb5676125ce40b9b17798d36e62d216af00"
+cases = 21
+core_seconds = 0.2
+oracle_seconds = 0.2
+
+[generators."tests/conformance/cases/rule-change-3464752/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "274f1c4356f4a4c57edcc69d9d868b7b695b33b8a3f2fc77c4fd3a7ff5a305ce"
+results_sha256 = "b5eb20c737d5c5e7544b788474189a8bb68c1305c78afbd23cdb3b682725fff7"
+cases = 2
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/rule-change-371336/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "4e6cb9ca46b3edf27b1694229519f05ecad2270e36c92506e79298710752172f"
+results_sha256 = "23fc48934796bf6dd9cdae9e83a8207bde929e30a22be5f6244d4e87480c69a7"
+cases = 3
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-371337/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "2c0c141f240710ffd8ff02d8dcbf921f0e63807568e429b987e532bf84db904e"
+results_sha256 = "aeab5934998ac85a32cde16af49c1ee261eee52e6fadbd397033c8a9202b107e"
+cases = 7
+core_seconds = 0.1
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-371338/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "debd9d33aa96641ddcbf48bf2b24db63e4e629d5108b9a7aa6af27ac4ea85807"
+results_sha256 = "a7d05ab79b5e6c8a239805fddc028f9724d9a6897279c0f1cbaae4d818ac364f"
+cases = 1
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/rule-change-599998/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "66f84239f9db72ab0992831b2e3cc00257f6e747ad29c0b34e0d36b9dfb9bef1"
+results_sha256 = "71795699a9ea0298ed62eb80d755b133f90b84f9fbd3e465702fb73315b7a60f"
+cases = 1
+core_seconds = 0.0
+oracle_seconds = 0.0
+
+[generators."tests/conformance/cases/rule-change-599999/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "7eb9bbcc9fd6fd27ab5916e57270cf82857a2835057cf476505c804e9dad7ad5"
+results_sha256 = "e4b395d74b280e785f5e69609932a106df3c2041570c2f6cdb97f48f72a27c33"
+cases = 5
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-600000/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "b30643bef05bd847b616fd880dd7579e083778a5cd1fc0facf1fb4904a95ea5c"
+results_sha256 = "12bdb954f2132af7e202499e465084b0b3e56ca210c5e93531eee9994b4842b8"
+cases = 5
+core_seconds = 0.0
+oracle_seconds = 0.1
+
+[generators."tests/conformance/cases/rule-change-600001/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "485831c76589877471c918cca28cf1862c8f297d3bd551854293a5eb7a9720d6"
+results_sha256 = "fe5f9a18a7b9e7fb249ebeb5ae7caa75e33932a03d2c9dd9cbdff2bb2b5730df"
+cases = 22
+core_seconds = 0.1
+oracle_seconds = 0.2
+
+[generators."tests/conformance/cases/short-10000/expected.jsonl"]
+format = "dogelib-case-results/1"
+program = "build/core-harness/core-oracle: the Core harness of scripts/build_core_harness.sh, without --trap-overflow"
+core_repository = "dogecoin/dogecoin"
+core_commit = "e0a1c157791544e818c901bd9341896965afbf9d"
+dogelib_commit = "d90724733f290ddb7147a0ac3734a0ddf4b924f8"
+compiler = "g++ (GCC) 16.2.1 20260810"
+agreed = ".lake/build/bin/dogelib-oracle, built from the same DogeLib commit"
+command = "python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle"
+date = "2026-12-04"
+group_sha256 = "1969276df7a8f0d4dc79e72bd347691b06f5667b8b19c14b77a8d59cf6bb5194"
+results_sha256 = "4f7ce7b4ca5a6c1f6ba74f35c08f861c1309c200a7af51f5aa5137be29637fe3"
+cases = 18
+core_seconds = 0.2
+oracle_seconds = 0.9

@@ -692,6 +692,19 @@ A committed file in the format `dogelib-case-assets/1` is a JSON object with the
 `bytes` and `sha256` are the size and the SHA-256 of the group file.
 The address of an asset is `https://github.com/<repository>/releases/download/<tag>/<asset>`.
 
+### Provenance of the groups
+
+`scripts/negative_corpus.py groups` built each group from the directed cases of the rejection search and the mined cases of `tests/block/made-chain/cases.json`.
+No expected value comes from the oracle.
+
+`scripts/negative_corpus.py compare` ran the oracle and the Core harness on each group.
+It required that their responses agree under the agreement functions of `scripts/compare_core.py`.
+It also required that each case that names a site gives Core's reason, score and code of that site.
+The checker had to pass on the oracle's results against the harness's results, in both modes.
+The expected results are the harness's results.
+
+[`tests/generators.toml`](../tests/generators.toml) records the run of each group, and `tests/conformance/cases/SHA256SUMS` pins each file.
+
 ## Versions
 
 Each format has a name with a version: `dogelib-blocks/1`, `dogelib-coins/1`, `dogelib-range-results/1`, and `dogelib-corpus-assets/1` for `release.json`.

@@ -63,6 +63,22 @@ OP_TRUE = b'\x51'
 CASES_FORMAT = 'dogelib-made-cases/1'
 CASES_DEFAULT = ROOT / 'tests/block/made-chain/cases.json'
 CASES_HEIGHT = HEIGHTS + 1
+CASES_CHAIN = 'tests/block/made-chain/blocks.json'
+# The approved record of the one mining run of the cases (tests/block/made-chain/README.md). The commit is the
+# commit of the run, which a rebase replaced and the history of pull request 224 keeps. The two hashes are those
+# of the scripts at that commit. --check-cases requires the provenance of the file to be exactly this record.
+CASES_RECORD = {
+    'scripts': {'made_chain.py': '06c14c29b4541202414e2474993728d686108d2810acbc0974a2840786c73d4b',
+                'campaign_node_blocks.py': 'c37b282ba8771b942d4e904ef1b20e186d829f664a7e60731da5d1b1530e64de'},
+    'dogelib_commit': '70e273e34006e7ef65e13e32b4d6c1ead3b84ca3',
+    'command': 'nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers 4',
+    'workers': 4,
+    'nice': 19,
+    'python': '3.14.8',
+    'machine': 'x86_64',
+    'date': '2026-12-04',
+    'seconds': 756,
+}
 # One candidate for each class that the made chain can hold (docs/campaign.md, B2, the table of sites),
 # and the accepted control. The names are those of campaign_node_blocks.candidates.
 MINED = {
@@ -260,7 +276,7 @@ def mine_cases(args) -> int:
     commit = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     sources = {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest()
                for name in ('made_chain.py', 'campaign_node_blocks.py')}
-    data = dict(format=CASES_FORMAT, network='mainnet', chain='tests/block/made-chain/blocks.json',
+    data = dict(format=CASES_FORMAT, network='mainnet', chain=CASES_CHAIN,
                 chain_sha256=hashlib.sha256(DEFAULT.read_bytes()).hexdigest(), bits=f'0x{BITS:08x}',
                 provenance=dict(scripts=sources, dogelib_commit=commit,
                                 command=f'nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers {args.workers}',
@@ -270,7 +286,8 @@ def mine_cases(args) -> int:
                 cases=rows)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data, indent=1) + '\n')
-    return check_cases(output)
+    # A new run has a record of its own, which becomes CASES_RECORD when its cases are committed.
+    return check_cases(output, record=data['provenance'])
 
 
 def mined_blocks(path: pathlib.Path = CASES_DEFAULT) -> list[dict]:
@@ -282,9 +299,15 @@ def mined_blocks(path: pathlib.Path = CASES_DEFAULT) -> list[dict]:
     return [dict(row, raw=with_nonce(built[row['name']], row['nonce'])) for row in rows]
 
 
-def check_cases(path: pathlib.Path, quiet: bool = False) -> int:
-    """Check the mined cases: one for each class of MINED, in order, each the candidate of its name with its
-    nonce, with its hash, size and SHA-256, and a scrypt digest at most the target. No mining."""
+def same_json(a, b) -> bool:
+    """Whether two JSON values are equal with their types: 4.0 is not 4, and true is not 1."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def check_cases(path: pathlib.Path, quiet: bool = False, record: dict = CASES_RECORD) -> int:
+    """Check the mined cases: the provenance is exactly `record`, the chain is the committed made chain at its
+    path, and there is one case for each class of MINED, in order, each the candidate of its name with its nonce,
+    with its hash, size and SHA-256, and a scrypt digest at most the target. No mining."""
     failures = []
     try:
         data = json.loads(pathlib.Path(path).read_text())
@@ -294,8 +317,11 @@ def check_cases(path: pathlib.Path, quiet: bool = False) -> int:
     if data and (data.get('format') != CASES_FORMAT or data.get('network') != 'mainnet'
                  or data.get('bits') != f'0x{BITS:08x}'):
         failures.append('the file is not a list of mined cases of this format on mainnet at the genesis bits')
-    if data and data.get('chain_sha256') != hashlib.sha256(DEFAULT.read_bytes()).hexdigest():
-        failures.append('the cases do not stand on the committed made chain')
+    if data and (data.get('chain') != CASES_CHAIN
+                 or data.get('chain_sha256') != hashlib.sha256((ROOT / CASES_CHAIN).read_bytes()).hexdigest()):
+        failures.append(f'the cases do not stand on the committed made chain {CASES_CHAIN}')
+    if data and not same_json(data.get('provenance'), record):
+        failures.append('the provenance is not the approved record of the mining run')
     rows = data.get('cases') or []
     if [(r.get('cls'), r.get('name')) for r in rows] != list(MINED.items()):
         failures.append(f'the cases are not the {len(MINED)} cases of MINED, in order')

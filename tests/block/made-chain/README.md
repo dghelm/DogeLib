@@ -52,10 +52,12 @@ The file holds the nonce, the hash, the size and the SHA-256 of each block, and 
 The run is `nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers 4`, on 2026-12-04, and took 756 seconds. The run was at a commit that a rebase replaced with DogeLib commit `70e273e34006e7ef65e13e32b4d6c1ead3b84ca3`, whose two scripts have the SHA-256 values of the run.
 A later rebase replaced that commit too, and the history of pull request #224 keeps it.
 
-Since that commit, `made_chain.py` has not changed.
+Since that commit, `made_chain.py` has changed only in its check: `check_cases` and the record that it requires. The builder and the miner are unchanged.
 In `campaign_node_blocks.py` only the signal handling has changed: an import, the signal handler and `main`. `--mine-cases` uses none of them.
-`provenance` in `cases.json` records the command, the SHA-256 of both scripts at that run, the Python version and the machine.
+`provenance` in `cases.json` records the commit, the command and the SHA-256 of both scripts at that run.
+It also records the number of workers, the priority, the Python version, the machine, the date and the time of the run.
 
 `python3 -I scripts/made_chain.py --check-cases` builds each block again from the chain, the builder and the committed nonce.
 Each block must have its committed hash, size and SHA-256, and its scrypt digest must meet the target.
+The file must name `tests/block/made-chain/blocks.json` as its chain, and its `provenance` must be exactly `CASES_RECORD` of `made_chain.py`, the record of the run above.
 CI runs the check through `scripts/test_campaign_node_blocks.py`, and never mines.

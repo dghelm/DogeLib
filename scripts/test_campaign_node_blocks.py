@@ -10,7 +10,9 @@ It checks that:
 - The committed made mainnet chain passes `made_chain.py --check`. A changed nonce, a changed block, a
   missing height and another genesis block fail it.
 - The committed mined cases pass `made_chain.py --check-cases`. A changed nonce, a changed hash, a missing
-  case, cases in another order, another expected reason and another chain fail it.
+  case, cases in another order, another expected reason and another chain fail it. So do another chain path,
+  and a provenance that is absent, null, empty or not exactly the approved record of the mining run: each
+  field, and each script hash, missing or changed.
 - Each chain has the candidates of exit condition 2 and a control, and each candidate names its site.
 - The inventory holds each reject site of the tables of sections 3.2 and 3.3, 47 as the record declares,
   and they are the sites of scripts/campaign_blocks.py. A record without a row, another declared count and
@@ -438,7 +440,26 @@ def mined_cases():
         'cases in another order': lambda d: d['cases'].insert(0, d['cases'].pop(1)),
         'another expected reason': lambda d: d['cases'][0].update(expected='bad-txns-vin-empty'),
         'another chain': lambda d: d.update(chain_sha256='00' * 32),
+        'another chain path': lambda d: d.update(chain='tests/block/made-chain/cases.json'),
+        'no chain path': lambda d: d.pop('chain'),
+        'no provenance': lambda d: d.pop('provenance'),
+        'a null provenance': lambda d: d.update(provenance=None),
+        'an empty provenance': lambda d: d.update(provenance={}),
+        'an added provenance field': lambda d: d['provenance'].update(note='x'),
+        'workers 4.0': lambda d: d['provenance'].update(workers=4.0),
     }
+    record = data['provenance']
+    check(mc.same_json(record, mc.CASES_RECORD), 'the committed provenance is not the approved record')
+    other = {'dogelib_commit': '0' * 40, 'command': record['command'] + ' ', 'workers': 3, 'nice': 0,
+             'python': '3.12.12', 'machine': 'aarch64', 'date': '2026-12-05', 'seconds': 757}
+    check(set(other) | {'scripts'} == set(record), 'the faults do not cover every field of the provenance')
+    for key, value in other.items():
+        faults[f'another {key}'] = lambda d, key=key, value=value: d['provenance'].update({key: value})
+        faults[f'no {key}'] = lambda d, key=key: d['provenance'].pop(key)
+    faults['no scripts'] = lambda d: d['provenance'].pop('scripts')
+    for script in record['scripts']:
+        faults[f'another hash of {script}'] = lambda d, script=script: d['provenance']['scripts'].update({script: '0' * 64})
+        faults[f'no hash of {script}'] = lambda d, script=script: d['provenance']['scripts'].pop(script)
     with tempfile.TemporaryDirectory() as directory:
         for name, fault in faults.items():
             changed = copy.deepcopy(data)
@@ -446,7 +467,7 @@ def mined_cases():
             path = pathlib.Path(directory) / 'cases.json'
             path.write_text(json.dumps(changed))
             check(mc.check_cases(path) != 0, f'the check of the mined cases passes with {name}')
-    print(f'ok mined cases: {len(data["cases"])} cases and their six faults')
+    print(f'ok mined cases: {len(data["cases"])} cases with the approved provenance, and their {len(faults)} faults')
 
 
 def candidates(regtest):

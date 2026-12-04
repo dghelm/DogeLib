@@ -52,6 +52,7 @@
     "snapshot-range-short-form",
     "core-pass-self-test",
     "conformance-corpus-self-test",
+    "negative-corpus-self-test",
     "conformance-corpus-short-and-d",
     "cutoff-candidates",
     "csv-forced-active",

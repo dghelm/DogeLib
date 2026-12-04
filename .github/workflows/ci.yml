@@ -178,6 +178,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_conformance.py
 
+      # The checker and the runner of the negative corpus on planted faults
+      # (design record 0013, section 8.3, and docs/conformance.md).
+      - name: negative corpus self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_case_corpus.py
+
       - name: rule-change block fixture
         if: ${{ !cancelled() }}
         run: python3 -I scripts/fetch_blocks.py --check tests/block/mainnet-blocks/rule-changes

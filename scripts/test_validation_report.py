@@ -408,6 +408,7 @@ class Reports(unittest.TestCase):
             'mainnet-range': 'python3 -I scripts/run_range.py --range A --pass build/core-pass --fixture build/ranges/A '
                              '--output build/range-runs/A .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'conformance-corpus-self-test': 'python3 -I scripts/test_conformance.py',
+            'negative-corpus-self-test': 'python3 -I scripts/test_case_corpus.py',
             'conformance-corpus-short-and-d': 'python3 -I scripts/conformance.py fetch short D && '
                                               'python3 -I scripts/range_results.py --range short --request build/conformance/short/request.json '
                                               '--blocks build/conformance/short/fixture/blocks.bin --output build/conformance/short/results.jsonl '

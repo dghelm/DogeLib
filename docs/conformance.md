@@ -5,8 +5,9 @@ A program that validates Dogecoin blocks can run the ranges and compare its resu
 It needs no DogeLib code, no Core build and no node.
 The blocks and the requests are release assets, and the expected results and the checker are in this repository.
 
-This document defines the four formats of the corpus, the rules that give a verdict, and the steps of a run.
-[Design record 0011](design/0011-mainnet-ranges.md), section 9, gives the design.
+This document defines the formats of the corpus, the rules that give a verdict, and the steps of a run.
+[Design record 0011](design/0011-mainnet-ranges.md), section 9, gives the design of the ranges.
+The [negative corpus](#the-negative-corpus) adds cases that Core rejects ([design record 0013](design/0013-rejection-paths.md), section 8).
 
 ## What a run shows
 
@@ -28,6 +29,7 @@ So the end digest is the digest of the restricted coins and their changes, and n
 A run does not test the rules that no block of a range reaches.
 Every block of every range is a mainnet block that Core accepts.
 So a pass shows no agreement on a rejected block.
+The [negative corpus](#the-negative-corpus) holds rejected blocks.
 
 ## The ranges
 
@@ -449,9 +451,195 @@ It also requires that the checker passes on the oracle's results against the har
 For the ranges with a recorded run on the whole coin set ([docs/comparison-evidence.md](comparison-evidence.md#the-conformance-corpus)), it also requires the block records of that run.
 `tests/conformance/SHA256SUMS` pins each expected-results file.
 
+## The negative corpus
+
+The ranges hold only blocks that Core accepts.
+The negative corpus holds blocks and header sequences that Core rejects, each with Core's verdict and reject reason ([design record 0013](design/0013-rejection-paths.md), section 8).
+It is a set of *groups*. Each group holds *cases* on one state of the chain and the coins.
+A case is a small request of its own, so a program runs it in the time of one block.
+
+### What a run of a group shows
+
+The expected results of each group are the response of the Core harness at the pin of [what a run shows](#what-a-run-shows).
+DogeLib's oracle gave the same results in the same run.
+Many cases aim at one reject site of Core.
+The expected reason, score and code of such a case also equal those of its site in Core's source.
+Section 3.2 of the design record lists each site.
+
+When the checker passes on the results of a program, the program and Core agree on these values for each case of the group:
+
+- the verdict of each block, with the reject reason of a rejected block,
+- the coin changes of each accepted block, through their digest and the numbers of spent and created coins,
+- the digest and the number of the coins after the last block,
+- for a header case, the verdict of the sequence, the position of the first rejected header and its reject reason.
+
+A case is a finite sample.
+A pass shows agreement on the cases of the group, and not on every rejected block.
+A case can change the coins or the chain that its request supplies.
+So the state of a case can differ from every state of mainnet.
+The verdict of a case is Core's verdict on that supplied state.
+
+A reject reason is a text of Dogecoin Core, and the consensus rules do not require it.
+A program that is not Core can state its reasons in another way.
+So the checker has a second mode, `--verdict-only`, which leaves out the reject reason, the score and the code.
+Its output names the mode, and a pass in that mode is not agreement on the reasons.
+
+### Run a group
+
+You need Python 3.10 or later for the scripts, and `xz` or Python's `lzma` module to decompress the assets.
+A file in the format [`dogelib-case-assets/1`](#the-assets-dogelib-case-assets1) names the release and gives the size and the SHA-256 of each asset and of each group file.
+
+To run one group with your own program:
+
+1. Download the asset of the group from the release.
+2. Check the size and the SHA-256 of the asset against the assets file.
+3. Decompress the asset, and check the size and the SHA-256 of the group file against the assets file.
+4. Make the [request of each case](#the-request-of-a-case), and run your program on it.
+5. Write the results of your program as a [results file](#the-results-dogelib-case-results1).
+6. Compare the results file with the expected results:
+
+   ```bash
+   python3 -I scripts/check_case_results.py --group <group>.json results.jsonl tests/conformance/cases/<group>/expected.jsonl
+   ```
+
+   Add `--verdict-only` to leave out the reject reasons, the scores and the codes.
+
+The checker prints `PASS` with its mode and exits with status 0 when the results agree.
+It prints the first difference and exits with status 1 when they disagree.
+A file that is not a results file, or that does not fit the group, gives status 2.
+The checker uses only the Python standard library, so a copy of the file alone runs it.
+
+A program that answers requests of the `dogelib-oracle/1` protocol ([docs/oracle.md](oracle.md#block-validation)) can do steps 4 and 5 with `scripts/case_results.py`:
+
+```bash
+python3 -I scripts/case_results.py --group <group>.json --output results.jsonl build/core-harness/core-oracle
+```
+
+The script starts the program once, and writes the request of each case to its standard input as one line of JSON, with an `id`.
+It reads one response line for each case, and writes the results file.
+A refused request, a missing record or a nonzero exit status fails the run, and the script writes no results file.
+It also uses only the Python standard library.
+
+### The group: `dogelib-block-cases/1`
+
+A group file is one JSON object with exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `format` | `"dogelib-block-cases/1"` |
+| `group` | The name of the group |
+| `seed` | An object with the keys `source`, `height` and `hash_display`. `source` is the name of a range of the corpus or of another context, such as a made chain. `height` and `hash_display` are the height and the hash of the seed block, or `null` |
+| `request` | The keys of a request that every case of the group shares |
+| `cases` | A list of cases, at least one |
+
+The `request` of a group of block cases has exactly the keys of [the range request](#the-range-request): `op`, `mode`, `check_pow`, `check_merkle_root`, `adjusted_time`, `chain`, `bip34_ancestor_hex` and `coins`.
+`op` is `"block.validate"`.
+The request of a group of [header cases](#header-cases) has other keys.
+
+A case is an object with exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `case` | The name of the case, which no other case of the group has |
+| `class` | The mutation class of the case, from section 5.3 of the design record, or `"Control"` |
+| `site` | The file and the line of Core's reject site that the case reaches, such as `"src/validation.cpp:2001"`, or `null` for a case with no rejected block |
+| `replace` | An object with some of the keys of `request`, but not `op`. Each value takes the place of the value of the group |
+| `blocks_hex` | The blocks of the case in order, each one all of its bytes as Core serializes it on the network, in hexadecimal |
+
+Each group holds an accepted *control*: a case with the seed block alone, which Core accepts.
+A case can also hold a rejected block and then the real block of the same height.
+The real block must then be accepted with its usual changes, which shows that the rejection changed nothing.
+
+### The request of a case
+
+The request of a case is the `request` of its group with two changes.
+The values of the case's `replace` take the place of those of the group, and the case adds its `blocks_hex`.
+It is a `block.validate` request of the protocol `dogelib-oracle/1` ([docs/oracle.md](oracle.md#block-validation)).
+The verdict of each block follows [the verdict of a block](#the-verdict-of-a-block) without change.
+The blocks of a case come in order, and a rejected block changes nothing.
+So the block after a rejected block extends the same predecessor.
+
+Some cases change the block, and others change the state:
+
+- A case that changes the block has an empty `replace`, or one that sets `check_pow` or `check_merkle_root`.
+- A case that changes the state gives the changed `coins`, `chain`, `adjusted_time` or `bip34_ancestor_hex` in `replace`.
+
+Many cases have `check_pow` false, because a changed block has no valid proof of work.
+`CheckBlockHeader` then skips the test of the proof of work, as Core's `fCheckPOW` does.
+So a program that runs these cases needs that option.
+A program without it can still run the cases with `check_pow` true.
+Some cases have `check_merkle_root` false, and `CheckBlock` then skips the test of the Merkle root and of the duplicate transactions.
+
+### Header cases
+
+A group of header cases holds `block.header_sequence` requests of `dogelib-oracle/1` ([docs/oracle.md](oracle.md#header-sequence-validation)).
+Its `request` has exactly the keys `op`, `network`, `mode`, `adjusted_time`, `checkpoints_enabled`, `index` and `failed_blocks`, and `op` is `"block.header_sequence"`.
+Each case has the key `headers` in the place of `blocks_hex`: the full headers in order, each in hexadecimal.
+
+The corpus publishes only header cases whose index has no failure flag and whose `failed_blocks` is empty.
+Those flags are node state and not consensus data.
+The results of a header case hold only the parts of the verdict that do not read node state.
+
+### The results: `dogelib-case-results/1`
+
+A results file holds one line of JSON for the start, then one line for each case, in the order of the group.
+Each line is a JSON object, and the file ends with a newline.
+The order of the keys and the white space in a line do not matter.
+
+The start line has exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `format` | `"dogelib-case-results/1"` |
+| `group` | The name of the group |
+| `group_sha256` | The SHA-256 of the group file, as 64 lowercase hexadecimal digits |
+
+A line of a block case has exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `case` | The name of the case |
+| `blocks` | One object for each block of `blocks_hex`, in order |
+| `end_set_digest_hex` | The [digest of the set](#digests) of the coins after the last accepted block of the case |
+| `end_set_coins` | The number of those coins |
+
+Each object of `blocks` has the keys `hash_display`, `valid`, `reject_reason`, `changes_digest_hex`, `spent` and `created`, as in a block line of [`dogelib-range-results/1`](#the-results-dogelib-range-results1).
+It can also have the keys `dos` and `reject_code`: the score and the code of Core's `CValidationState`, or `null` for an accepted block.
+An object has both keys or neither.
+
+A line of a header case has exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `case` | The name of the case |
+| `valid` | `true` when Core accepts every header of the sequence |
+| `failed_at` | The position of the first rejected header, counted from 0, or `null` |
+| `reject_reason` | The reject reason of that header, or `null` |
+
+A header line can also have both keys `dos` and `reject_code`.
+
+The expected results hold `dos` and `reject_code` for every verdict.
+The checker compares them only when a results file has them, and not with `--verdict-only`.
+
+### The assets: `dogelib-case-assets/1`
+
+Each group is a release asset, compressed with xz.
+A committed file in the format `dogelib-case-assets/1` is a JSON object with these keys:
+
+| Key | Value |
+| --- | --- |
+| `format` | `"dogelib-case-assets/1"` |
+| `repository`, `tag` | The GitHub repository and the tag of the release |
+| `groups` | A list with one object for each group: `name`, `cases`, and `asset`, `asset_bytes`, `asset_sha256`, `bytes` and `sha256` |
+
+`asset`, `asset_bytes` and `asset_sha256` are the name, the size and the SHA-256 of the compressed asset.
+`bytes` and `sha256` are the size and the SHA-256 of the group file.
+The address of an asset is `https://github.com/<repository>/releases/download/<tag>/<asset>`.
+
 ## Versions
 
 Each format has a name with a version: `dogelib-blocks/1`, `dogelib-coins/1`, `dogelib-range-results/1`, and `dogelib-corpus-assets/1` for `release.json`.
+The negative corpus adds `dogelib-block-cases/1`, `dogelib-case-results/1` and `dogelib-case-assets/1`.
 The range request is a request of the protocol `dogelib-oracle/1`.
 The assets belong to a release with a dated tag.
 A change of a published file is a new release with a new tag, and the old tag stays.
@@ -459,6 +647,7 @@ A change of a published file is a new release with a new tag, and the old tag st
 ## Related documents
 
 - [Design record 0011](design/0011-mainnet-ranges.md): the ranges, the snapshots and the corpus.
+- [Design record 0013](design/0013-rejection-paths.md): the rejection search and the negative corpus.
 - [docs/oracle.md](oracle.md#block-validation): the operation `block.validate` and its record fields.
 - [docs/core-harness.md](core-harness.md): the Core harness and the Core pass.
 - [docs/comparison-evidence.md](comparison-evidence.md#the-conformance-corpus): the recorded runs of the corpus.

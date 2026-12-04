@@ -14,12 +14,12 @@ import random
 import shlex
 import signal
 import subprocess
-import threading
 import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
+import children  # noqa: E402
 from compare_core import RunError, compare, compare_refused
 from oracle_pubkey import signature_spends
 from oracle_script import harness_refused, locktime_sets
@@ -49,99 +49,23 @@ def selected_cases(names, seed):
             for j, (name, i, request) in enumerate(cases)]
 
 
-# The children that run_captured is waiting for. Each runs in its own session, so a signal to the
-# caller's process group does not reach it; `kill_active` ends their process groups.
-ACTIVE = set()
-# A child starts and joins ACTIVE under START, and a signal handler sets STOPPED under it. So a child of
-# another thread either is in ACTIVE when the handler kills it, or never starts. START is reentrant,
-# because the handler runs in the main thread, which can hold it.
-START = threading.RLock()
-STOPPED = threading.Event()
-
-
-def kill_active(*_):
-    """Kill the process group of each active child. As a signal handler, stop every later start, and
-    then exit with status 143."""
-    with START:
-        if _:
-            STOPPED.set()
-        for proc in list(ACTIVE):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    if _:
-        raise SystemExit(143)
-
-
-# While the main thread starts a child, from `Popen` until the child's cleanup is in place, it holds
-# the signal handlers that `deferrable` wraps. Python runs every handler in the main thread, whichever
-# thread the kernel chose, so a handler that runs during the hold records its signal and returns.
-# `release` then runs it, inside the region whose cleanup ends the child. A signal mask cannot do this
-# here: a mask of the main thread does not stop the kernel from choosing a worker thread. Another
-# thread needs no hold, because its child joins ACTIVE under START, which a handler takes too.
-HOLD = {'depth': 0, 'pending': None}
-
-
-def deferrable(handler):
-    """Wrap a signal handler so that it waits for the end of a hold of the main thread."""
-    def wrapper(signum, frame):
-        if HOLD['depth']:
-            if HOLD['pending'] is None:
-                HOLD['pending'] = (handler, signum, frame)
-            return None
-        return handler(signum, frame)
-    return wrapper
-
-
-def hold():
-    if threading.current_thread() is threading.main_thread():
-        HOLD['depth'] += 1
-
-
-def release():
-    """End a hold, and run the handler of a signal that arrived during it."""
-    if threading.current_thread() is not threading.main_thread():
-        return
-    HOLD['depth'] -= 1
-    if HOLD['depth'] == 0 and HOLD['pending'] is not None:
-        handler, signum, frame = HOLD['pending']
-        HOLD['pending'] = None
-        handler(signum, frame)
-
-
 def run_captured(program, args, data, timeout, capture):
-    """Capture bytes losslessly, including invalid UTF-8 and output before a timeout."""
-    with START:
-        if STOPPED.is_set():
-            raise RunError('STOPPED', f'{program}: not started after a signal', capture)
-        hold()
-        try:
-            proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.PIPE, start_new_session=True)
-            ACTIVE.add(proc)
-        except BaseException:
-            release()
-            raise
+    """Capture bytes losslessly, including invalid UTF-8 and output before a timeout. The child starts
+    and ends through `children` (scripts/children.py): a recorded signal raises `children.Stopped`
+    before the start or at a slice of the wait, and the child's process group is killed and reaped on
+    every way out. The twins of R4 run this in worker threads under the same rules."""
+    proc = children.spawn([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
     timed_out = False
     try:
-        release()
-        out, err = proc.communicate(data.encode(), timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        os.killpg(proc.pid, signal.SIGKILL)
-        out, err = proc.communicate()
-    except BaseException:
-        # Any other exit of the wait, such as KeyboardInterrupt or an exception of a signal handler,
-        # ends the child's whole process group before it leaves ACTIVE.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.wait()
-        raise
+            out, err = children.communicate(proc, data.encode(), timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            children.kill(proc)
+            out, err = children.communicate(proc)
     finally:
-        ACTIVE.discard(proc)
+        children.reap(proc)
     capture.update(stdout=out.decode('utf-8', errors='surrogateescape'),
                    stderr=err.decode('utf-8', errors='surrogateescape'), returncode=proc.returncode)
     try:
@@ -225,7 +149,10 @@ def metadata(oracle, harness, timeout, deadline=None):
         return remaining if most is None else min(most, remaining)
 
     def git(*args):
-        return subprocess.check_output(['git', *args], cwd=ROOT, text=True, timeout=limit()).strip()
+        done = children.run(['git', *args], timeout=limit(), cwd=ROOT, text=True)
+        if done.returncode:
+            raise subprocess.CalledProcessError(done.returncode, ['git', *args], done.stdout, done.stderr)
+        return done.stdout.strip()
 
     versions = {}
     for side, program in (('lean', oracle), ('core', harness)):
@@ -614,8 +541,6 @@ def triage_replay(args):
     outcome without requests. A refusal records nothing and exits with status 2."""
     import campaign_triage_blocks as tb
     from campaign_blocks import DeadlineExpired, shared_remaining
-    from campaign_blocks import stop_children_on_signal
-    stop_children_on_signal()
     path = pathlib.Path(args.failure)
     record = block_failure(path)
     shared = shared_remaining()
@@ -747,6 +672,16 @@ def main():
         command.add_argument('harness')
     shrink.add_argument('signer', nargs='?', help='core-signer executable, required for a generated failure')
     args = parser.parse_args()
+    try:
+        with children.guard():
+            return dispatch(parser, args)
+    except children.Stopped as error:
+        print(f'campaign: stopped by {error}; every child was killed and reaped', file=sys.stderr)
+        return 128 + (error.signum or signal.SIGTERM)
+
+
+def dispatch(parser, args):
+    """Run one command of `main`, inside its `children.guard`."""
     if args.command == 'triage':
         try:
             return triage_label(args)

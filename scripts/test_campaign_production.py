@@ -27,6 +27,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import campaign
+import children
 import campaign_production
 from campaign_generator import expectation, mutated, plans
 from campaign_reduce import condition, reduce_failure
@@ -337,4 +338,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with children.guard():
+        status = main()
+    sys.exit(status)

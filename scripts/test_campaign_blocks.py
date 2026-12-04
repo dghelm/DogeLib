@@ -37,6 +37,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import campaign_blocks as cb  # noqa: E402
+import children  # noqa: E402
 
 CI_SEED = 20261130
 LEAN_TYPES = {
@@ -726,31 +727,35 @@ def gone(pid_file: pathlib.Path) -> bool:
 
 
 def parallel_stop_checks(tmp: pathlib.Path):
-    """The whole-set twins of R4 run as children of threads (stage 2). The signal handler kills every
-    active child, and no child starts after it, in any thread."""
+    """The whole-set twins of R4 run as children of threads (stage 2). A recorded signal ends every
+    active child at the next checkpoint of its thread, and no child starts after it, in any thread."""
     import campaign
+    import concurrent.futures
     import signal
-    import threading
     hung = [helper(tmp, f'hung-twin-{i}', 30) for i in range(4)]
-    threads = [threading.Thread(target=campaign.execute, args=(program, [{'id': 'x'}], 120)) for program, _ in hung]
-    for thread in threads:
-        thread.start()
-    limit = time.monotonic() + 10
-    while not all(pid.exists() for _, pid in hung) and time.monotonic() < limit:
-        time.sleep(0.05)
-    check(all(pid.exists() for _, pid in hung), 'the four twin children did not start')
-    try:
-        campaign.kill_active(signal.SIGTERM, None)
-        check(False, 'the handler did not exit')
-    except SystemExit as error:
-        check(error.code == 143, f'the handler exited with {error.code}')
-    for thread in threads:
-        thread.join(10)
+    stopped = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(campaign.execute, program, [{'id': 'x'}], 120) for program, _ in hung]
+        limit = time.monotonic() + 10
+        while not all(pid.exists() for _, pid in hung) and time.monotonic() < limit:
+            time.sleep(0.05)
+        check(all(pid.exists() for _, pid in hung), 'the four twin children did not start')
+        children.record(signal.SIGTERM, None)
+        for future in futures:
+            try:
+                future.result(timeout=10)
+            except children.Stopped:
+                stopped += 1
+    check(stopped == 4, f'{stopped} of the four twins ended in the stop')
     check(all(gone(pid) for _, pid in hung), 'a twin child outlived the signal')
     late, late_pid = helper(tmp, 'late-twin', 0)
-    result = campaign.execute(late, [{'id': 'x'}], 120)
-    check(result.get('error', {}).get('code') == 'STOPPED' and not late_pid.exists(), 'a child started after the signal')
-    campaign.STOPPED.clear()
+    try:
+        campaign.execute(late, [{'id': 'x'}], 120)
+        check(False, 'a child started after the signal')
+    except children.Stopped:
+        pass
+    check(not late_pid.exists(), 'a child started after the signal')
+    children.reset()
 
 
 def deadline_checks(tmp: pathlib.Path):
@@ -842,9 +847,13 @@ def signing_deadline_checks(tmp: pathlib.Path):
 
 
 def probe_replay(oracle: str, harness: str, record: str) -> int:
-    """Replay a record without a deadline, as the backstop test needs."""
-    cb.stop_children_on_signal()
-    cb.replay(json.loads(pathlib.Path(record).read_text()), oracle, harness)
+    """Replay a record without a deadline, as the backstop test needs, inside the guard of `children`. A
+    signal ends it with status 128 plus its number, as it ends campaign.py."""
+    try:
+        with children.guard():
+            cb.replay(json.loads(pathlib.Path(record).read_text()), oracle, harness)
+    except children.Stopped as error:
+        return 128 + error.signum
     return 0
 
 
@@ -1158,6 +1167,12 @@ def main():
         return wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
     if len(sys.argv) == 5 and sys.argv[1] == '--probe-replay':
         return probe_replay(*sys.argv[2:])
+    with children.guard():
+        return checks()
+
+
+def checks():
+    """The checks of the self-test, inside the guard of `children`."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('oracle')
     parser.add_argument('harness')
@@ -1172,7 +1187,6 @@ def main():
     SIGNER = str(pathlib.Path(args.signer).resolve())
     oracle = str(pathlib.Path(args.oracle).resolve())
     harness = str(pathlib.Path(args.harness).resolve())
-    cb.stop_children_on_signal()
     for line in inventory_check():
         print('ok inventory:', line)
     path_checks()

@@ -2152,16 +2152,6 @@ def shared_remaining() -> float | None:
     return None if value is None else float(value) - time.time()
 
 
-def stop_children_on_signal():
-    """On SIGTERM or SIGHUP, as from the backstop `timeout` of CI, kill the process group of every active
-    child and exit. A child runs in its own session, so the signal to this process group does not reach
-    it. The twins of R4 run in threads, and `campaign.kill_active` also stops every later start."""
-    import campaign
-    import signal
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, campaign.deferrable(campaign.kill_active))
-
-
 def kind_of(batch: list[dict]) -> str:
     """The `plan_kind` of a saved failure: `header` for a plan of block.header_sequence, else `block`."""
     import campaign_headers
@@ -2191,7 +2181,6 @@ def run(args, cases=None, revisions=None) -> dict:
     shared = shared_remaining()
     if shared is not None:
         deadline = min(deadline, started + shared)
-    stop_children_on_signal()
     stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     if cases is None:
         cases, stats = make_cases(args, deadline)

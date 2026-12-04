@@ -243,7 +243,13 @@ The children are the oracle and the harness of each batch and replay, `core-sign
 Without the variable, each command has its own 600 seconds.
 
 Each child runs in its own session, which a signal to the command does not reach.
-So on SIGTERM or SIGHUP, as from the backstop `timeout` of CI, both commands kill the active child's process group and exit.
+Every child starts and ends through `scripts/children.py`, inside the guard of the command.
+
+Its handler of SIGTERM, SIGHUP and SIGINT only records the signal, and never raises.
+A child is registered before any point where the command acts on a recorded signal.
+The command acts on it at a checkpoint, at most 0.05 seconds into a wait for a child.
+Then it kills and reaps every registered child, and exits with status 128 plus the number of the signal.
+SIGTERM from the backstop `timeout` of CI gives status 143.
 
 It also plants the mutants of section 10 on the directed cases of the CI seed:
 

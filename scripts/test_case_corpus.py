@@ -32,22 +32,20 @@ The runner `scripts/case_results.py` runs a made responder program on both group
 the expected results, and refuse a responder that leaves out a record, gives another `id`, gives
 an `error`, exits with a nonzero status or runs past its timeout.
 
-The runner's process cleanup must also hold when SIGTERM arrives right after the program starts,
-before the wait: a trace sends the signal at the first line after `Popen` returns. The runner must
-raise `Stopped`, and the program must be dead and reaped. The program itself must start with the
-handled signals unblocked.
+The program must start with the handled signals unblocked. scripts/test_children.py checks the
+runner at each boundary of a signal.
 """
 
 import hashlib
 import json
-import os
-import signal
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import children  # noqa: E402
 CHECKER = ROOT / "scripts/check_case_results.py"
 RUNNER = ROOT / "scripts/case_results.py"
 FAILURES = []
@@ -361,52 +359,14 @@ def test_runner(work: Path) -> None:
         check(status == 1 and not output.exists(), f"runner with fault {fault}: status {status}, output {output.exists()}")
 
 
-def test_signal_at_start() -> None:
-    """SIGTERM at the first line of `run_program` after `Popen` returns: the trace sends it there, in
-    this process, with the runner's own handler. The program must be dead and reaped afterwards."""
-    sys.path.insert(0, str(ROOT / "scripts"))
+def test_unblocked() -> None:
+    """The program starts with no handled signal blocked. The matrix of signals at each boundary of a
+    child is in scripts/test_children.py."""
     import case_results
-    saved = {signum: signal.getsignal(signum) for signum in case_results.handled_signals()}
-    case_results.stop_on_signals()
-    seen = {}
-
-    def trace(frame, event, arg):
-        if frame.f_code is case_results.run_program.__code__:
-            def local(frame, event, arg):
-                if event == "line" and "child" in frame.f_locals and "pid" not in seen:
-                    seen["pid"] = frame.f_locals["child"].pid
-                    os.kill(os.getpid(), signal.SIGTERM)
-                return local
-            return local
-        return None
-
-    stopped = False
-    with tempfile.TemporaryFile() as stdin:
-        sys.settrace(trace)
-        try:
-            case_results.run_program([sys.executable, "-I", "-c", "import time; time.sleep(30)"], stdin, 20)
-        except case_results.Stopped:
-            stopped = True
-        finally:
-            sys.settrace(None)
-            for signum, handler in saved.items():
-                signal.signal(signum, handler)
-    check("pid" in seen, "signal at the start: the trace found no child")
-    check(stopped, "signal at the start: run_program did not raise Stopped")
-    if "pid" in seen:
-        try:
-            os.kill(seen["pid"], 0)
-            alive = True
-        except ProcessLookupError:
-            alive = False
-        check(not alive, "signal at the start: the program survived the runner")
-        if alive:
-            os.kill(seen["pid"], signal.SIGKILL)
-
     with tempfile.TemporaryFile() as stdin:
         done = case_results.run_program(["sh", "-c", "grep SigBlk /proc/self/status"], stdin, 20)
     blocked = int(done.stdout.split()[-1], 16)
-    handled = sum(1 << (signum - 1) for signum in case_results.handled_signals())
+    handled = sum(1 << (signum - 1) for signum in children.HANDLED)
     check(blocked & handled == 0, f"the program starts with a handled signal blocked: SigBlk {blocked:x}")
 
 
@@ -414,7 +374,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         test_checker(Path(directory))
         test_runner(Path(directory))
-    test_signal_at_start()
+    test_unblocked()
     for failure in FAILURES:
         print(f"FAIL: {failure}")
     if FAILURES:
@@ -424,4 +384,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    with children.guard():
+        status = main()
+    sys.exit(status)

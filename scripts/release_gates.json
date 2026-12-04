@@ -47,6 +47,7 @@
     "rejection-reducer-on-every-mutant",
     "rejection-triage-self-test",
     "rejection-node-replay-self-test",
+    "child-process-self-test",
     "mainnet-block-ranges",
     "replay-tool-self-test",
     "snapshot-range-short-form",

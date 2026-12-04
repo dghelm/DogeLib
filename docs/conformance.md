@@ -551,7 +551,7 @@ python3 -I scripts/case_results.py --group <group>.json --output results.jsonl b
 The script starts the program once, and writes the request of each case to its standard input as one line of JSON, with an `id`.
 It reads one response line for each case, and writes the results file.
 A refused request, a missing record or a nonzero exit status fails the run, and the script writes no results file.
-It also uses only the Python standard library.
+It uses the Python standard library and `scripts/children.py`, which starts and stops the program.
 
 ### The group: `dogelib-block-cases/1`
 
@@ -581,6 +581,7 @@ A case is an object with exactly these keys:
 
 Each group holds an accepted *control*, the case named `control`.
 Its class is `"Control"`, and no other case of the group has that class.
+
 In a group of block cases it holds the blocks from the state of the request to the seed block.
 Core accepts each of them.
 When the request supplies the chain and the coins below the seed, the control is the seed block alone.

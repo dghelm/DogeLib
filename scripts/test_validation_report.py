@@ -363,6 +363,7 @@ class Reports(unittest.TestCase):
                                                    '--output build/campaign/rejection-nine '
                                                    '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
             'rejection-node-replay-self-test': 'python3 -I scripts/test_campaign_node_blocks.py',
+            'child-process-self-test': 'python3 -I scripts/test_children.py',
             'rejection-node-replay': 'python3 -I scripts/campaign_node_blocks.py build/core-node/core/src/dogecoind '
                                      '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-regtest-replay': 'python3 -I scripts/test_campaign_production.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle --node build/core-node',

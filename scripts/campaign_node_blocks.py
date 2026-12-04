@@ -852,7 +852,7 @@ def stop_on_signal(signum, frame):
 
 def main() -> int:
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, stop_on_signal)
+        signal.signal(sig, campaign.deferrable(stop_on_signal))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('node', nargs='?')
     parser.add_argument('oracle', nargs='?')

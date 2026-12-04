@@ -31,6 +31,9 @@ It checks that:
   one.
 - SIGINT to the script, while a program and its helper run, stops the node, the program and the helper,
   and the script exits with a failure.
+- SIGTERM at the moment `Popen` returns, before the child is registered for cleanup, still ends the child:
+  a program of `campaign.run_captured` and a stand-in node of `campaign_production.Node`. The handler is
+  the script's own, and it runs once the cleanup is in place.
 - A complete report passes `check_report`. Each missing candidate, each missing control, each other reason
   of the node, the harness or the oracle, a missing answer and a chain that the node did not accept fail it.
 """
@@ -223,6 +226,69 @@ def children():
     check(str(result).startswith('error: TIMEOUT') and not left and time.monotonic() - started < 10,
           f'a program that does not answer: {result}, and its helper survives: {left}')
     print('ok children: at the deadline a program and its helper end, and the answer is an error')
+
+
+def signal_at_start(target, call):
+    """Send SIGTERM from a trace at the return of `Popen.__init__` inside `target`, run `call`, and give
+    the pid of the child and whether `call` raised `cp.Terminated`."""
+    import campaign
+    seen = {}
+
+    def trace(frame, event, arg):
+        if (frame.f_code is subprocess.Popen.__init__.__code__ and frame.f_back is not None
+                and frame.f_back.f_code is target.__code__ and 'pid' not in seen):
+            def at_return(frame, event, arg):
+                if event == 'return' and 'pid' not in seen and getattr(frame.f_locals['self'], 'pid', None):
+                    seen['pid'] = frame.f_locals['self'].pid
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return at_return
+            return at_return
+        return None
+    previous = signal.signal(signal.SIGTERM, campaign.deferrable(nb.stop_on_signal))
+    terminated = False
+    sys.settrace(trace)
+    try:
+        call()
+    except cp.Terminated:
+        terminated = True
+    finally:
+        sys.settrace(None)
+        signal.signal(signal.SIGTERM, previous)
+        campaign.STOPPED.clear()
+    return seen.get('pid'), terminated
+
+
+def dead(pid) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    os.kill(pid, signal.SIGKILL)
+    return False
+
+
+def held():
+    """SIGTERM between the start of a child and its cleanup: the child ends, and the handler still runs."""
+    import campaign
+    capture = {}
+    pid, terminated = signal_at_start(campaign.run_captured, lambda: campaign.run_captured(
+        sys.executable, ['-I', '-c', 'import time; time.sleep(30)'], '', 20, capture))
+    check(pid is not None and terminated and dead(pid),
+          f'run_captured: SIGTERM at the start leaves pid {pid} running or raises nothing ({terminated})')
+    token = f'dogelib-standin-node-held-{os.getpid()}'
+    with tempfile.TemporaryDirectory() as directory:
+        directory = pathlib.Path(directory)
+        binary = standin(directory, token, STANDIN_NODE)
+
+        def start():
+            with cp.Node(str(binary), directory, 0, 30, 'regtest', deadline=time.monotonic() + 30):
+                pass
+        pid, terminated = signal_at_start(cp.Node.__enter__, start)
+        time.sleep(0.2)
+        left = alive(token)
+    check(pid is not None and terminated and not left,
+          f'Node: SIGTERM at the start leaves {left} running or raises nothing ({terminated})')
+    print('ok held: SIGTERM at the start of a program or a node ends it, through the handler of the script')
 
 
 def deadlines(chain: list[bytes]):
@@ -566,6 +632,7 @@ def main() -> int:
     deadlines(regtest)
     threadless()
     interrupt()
+    held()
     candidates(regtest)
     table(regtest)
     reports(regtest)

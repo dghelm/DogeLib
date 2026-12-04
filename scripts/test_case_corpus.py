@@ -21,15 +21,27 @@ with its status and its message:
 
 A wrong reject reason, score or code must pass with `--verdict-only` and fail without it. A wrong
 verdict or digest must fail in both modes. Results without `dos` and `reject_code` must pass, and
-results with only one of them must fail.
+results with only one of them must fail. Expected results without them must fail with status 2.
+
+Each malformed group must fail with status 2, also when both files carry its SHA-256: a value of
+another type in the seed, the request, `replace`, `class` or `site`, a block or a header that is
+not bytes in hexadecimal, an index entry with a failure flag and a nonempty `failed_blocks`. So
+must a rejected header position that is not a position of the case's headers.
 
 The runner `scripts/case_results.py` runs a made responder program on both groups. It must write
 the expected results, and refuse a responder that leaves out a record, gives another `id`, gives
 an `error`, exits with a nonzero status or runs past its timeout.
+
+The runner's process cleanup must also hold when SIGTERM arrives right after the program starts,
+before the wait: a trace sends the signal at the first line after `Popen` returns. The runner must
+raise `Stopped`, and the program must be dead and reaped. The program itself must start with the
+handled signals unblocked.
 """
 
 import hashlib
 import json
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -199,6 +211,12 @@ def test_checker(work: Path) -> None:
     expect("a group with two cases of one name", checker(write_json(work / "group3.json", bad_group), expected, expected),
            2, "the name of an earlier case")
 
+    no_codes_expected = write_lines(work / "nocodes-expected.jsonl", no_codes)
+    expect("expected results without dos and reject_code",
+           checker(group, write_lines(work / "nocodes2.jsonl", no_codes), no_codes_expected), 2,
+           "the expected results lack dos or reject_code")
+    test_malformed_groups(work)
+
     hgroup = write_json(work / "hgroup.json", HEADER_GROUP)
     hstart = head(hgroup, "headers-test")
     hexpected = write_lines(work / "hexpected.jsonl", [hstart] + header_cases())
@@ -218,6 +236,61 @@ def test_checker(work: Path) -> None:
                                                        hexpected), 2, "lacks its failed_at")
     expect("header missing case", checker(hgroup, write_lines(work / "h4.jsonl", [hstart] + header_cases()[:1]),
                                           hexpected), 2, "case time-too-new has no line")
+    outside = header_cases()
+    outside[1]["failed_at"] = 2
+    path = write_lines(work / "h5.jsonl", [hstart] + outside)
+    expect("header position past the last header", checker(hgroup, path, path), 2,
+           "failed_at 2 is not a position of its 2 headers")
+    no_codes = [hstart] + [{k: v for k, v in c.items() if k not in ("dos", "reject_code")} for c in header_cases()]
+    path = write_lines(work / "h6.jsonl", no_codes)
+    expect("header expected results without dos and reject_code", checker(hgroup, path, path), 2,
+           "the expected results lack dos or reject_code")
+
+
+def test_malformed_groups(work: Path) -> None:
+    """Each malformed group fails with status 2, with files that carry its own SHA-256."""
+    def case_of(group: dict, position: int, **values) -> dict:
+        cases = [dict(c) for c in group["cases"]]
+        cases[position].update(values)
+        return dict(group, cases=cases)
+
+    def request_of(group: dict, **values) -> dict:
+        return dict(group, request=dict(group["request"], **values))
+
+    block_faults = [
+        ("a null seed", dict(BLOCK_GROUP, seed=None), "the seed does not have exactly the keys"),
+        ("a seed height that is a string", dict(BLOCK_GROUP, seed=dict(BLOCK_GROUP["seed"], height="101")),
+         "the height of the seed"),
+        ("a seed hash that is not hexadecimal", dict(BLOCK_GROUP, seed=dict(BLOCK_GROUP["seed"], hash_display="xy")),
+         "the hash_display of the seed"),
+        ("a null check_pow", request_of(BLOCK_GROUP, check_pow=None), "the value of check_pow"),
+        ("a string adjusted_time", request_of(BLOCK_GROUP, adjusted_time="4102444800"), "the value of adjusted_time"),
+        ("a bip34 ancestor of the wrong size", request_of(BLOCK_GROUP, bip34_ancestor_hex="00"),
+         "the value of bip34_ancestor_hex"),
+        ("coins that are not a list", request_of(BLOCK_GROUP, coins={}), "the value of coins"),
+        ("a replace value of another type", case_of(BLOCK_GROUP, 2, replace={"coins": None}), "replace: the value of coins"),
+        ("a block that is not hexadecimal", case_of(BLOCK_GROUP, 0, blocks_hex=["zz"]), "is not a list of hexadecimal"),
+        ("a block of an odd number of digits", case_of(BLOCK_GROUP, 0, blocks_hex=["000"]), "is not a list of hexadecimal"),
+        ("an empty block", case_of(BLOCK_GROUP, 0, blocks_hex=[""]), "is not a list of hexadecimal"),
+        ("a null class", case_of(BLOCK_GROUP, 0, **{"class": None}), "class is not a name"),
+        ("a site that is a number", case_of(BLOCK_GROUP, 1, site=2001), "site is not a file and line"),
+    ]
+    header_faults = [
+        ("a null checkpoints_enabled", request_of(HEADER_GROUP, checkpoints_enabled=None),
+         "the value of checkpoints_enabled"),
+        ("an index entry with a failure flag", request_of(HEADER_GROUP, index=[{"failed_valid": True, "failed_child": False}]),
+         "the value of index"),
+        ("a nonempty failed_blocks", request_of(HEADER_GROUP, failed_blocks=[H[1]]), "the value of failed_blocks"),
+        ("a replace index with a failure flag",
+         case_of(HEADER_GROUP, 1, replace={"index": [{"failed_valid": False, "failed_child": True}]}),
+         "replace: the value of index"),
+        ("a header that is not hexadecimal", case_of(HEADER_GROUP, 0, headers=["0g"]), "is not a list of hexadecimal"),
+    ]
+    for number, (name, group, text) in enumerate(block_faults + header_faults):
+        path = write_json(work / f"malformed-{number}.json", group)
+        cases = block_cases() if group["request"]["op"] == "block.validate" else header_cases()
+        lines = write_lines(work / f"malformed-{number}.jsonl", [head(path, group["group"])] + cases)
+        expect(f"group with {name}", checker(path, lines, lines), 2, text)
 
 
 RESPONDER = r'''
@@ -280,10 +353,60 @@ def test_runner(work: Path) -> None:
         check(status == 1 and not output.exists(), f"runner with fault {fault}: status {status}, output {output.exists()}")
 
 
+def test_signal_at_start() -> None:
+    """SIGTERM at the first line of `run_program` after `Popen` returns: the trace sends it there, in
+    this process, with the runner's own handler. The program must be dead and reaped afterwards."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import case_results
+    saved = {signum: signal.getsignal(signum) for signum in case_results.handled_signals()}
+    case_results.stop_on_signals()
+    seen = {}
+
+    def trace(frame, event, arg):
+        if frame.f_code is case_results.run_program.__code__:
+            def local(frame, event, arg):
+                if event == "line" and "child" in frame.f_locals and "pid" not in seen:
+                    seen["pid"] = frame.f_locals["child"].pid
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return local
+            return local
+        return None
+
+    stopped = False
+    with tempfile.TemporaryFile() as stdin:
+        sys.settrace(trace)
+        try:
+            case_results.run_program([sys.executable, "-I", "-c", "import time; time.sleep(30)"], stdin, 20)
+        except case_results.Stopped:
+            stopped = True
+        finally:
+            sys.settrace(None)
+            for signum, handler in saved.items():
+                signal.signal(signum, handler)
+    check("pid" in seen, "signal at the start: the trace found no child")
+    check(stopped, "signal at the start: run_program did not raise Stopped")
+    if "pid" in seen:
+        try:
+            os.kill(seen["pid"], 0)
+            alive = True
+        except ProcessLookupError:
+            alive = False
+        check(not alive, "signal at the start: the program survived the runner")
+        if alive:
+            os.kill(seen["pid"], signal.SIGKILL)
+
+    with tempfile.TemporaryFile() as stdin:
+        done = case_results.run_program(["sh", "-c", "grep SigBlk /proc/self/status"], stdin, 20)
+    blocked = int(done.stdout.split()[-1], 16)
+    handled = sum(1 << (signum - 1) for signum in case_results.handled_signals())
+    check(blocked & handled == 0, f"the program starts with a handled signal blocked: SigBlk {blocked:x}")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         test_checker(Path(directory))
         test_runner(Path(directory))
+    test_signal_at_start()
     for failure in FAILURES:
         print(f"FAIL: {failure}")
     if FAILURES:

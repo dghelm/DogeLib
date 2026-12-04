@@ -17,8 +17,8 @@ of the group at its position. A case of block cases has one block object for eac
 The ordinary mode compares the verdict, the reject reason and the coin changes of each block (or
 the verdict, the position and the reject reason of each header case), and the coins after the
 last block. A results file may also hold the score `dos` and the code `reject_code` of each
-verdict. The check then compares them too. `--verdict-only` leaves out the reject reason, the
-score and the code. A reject reason is a text of Dogecoin Core, and a program that is not Core can
+verdict. The check then compares them too. The expected results must hold them. `--verdict-only`
+leaves out the reject reason, the score and the code. A reject reason is a text of Dogecoin Core, and a program that is not Core can
 state its reasons in another way. The output names the mode, so that a pass of `--verdict-only` is
 not read as agreement on the reasons.
 
@@ -59,6 +59,58 @@ def is_count(value) -> bool:
     return type(value) is int and value >= 0
 
 
+def is_bytes_hex(value) -> bool:
+    """A nonempty string of hexadecimal digit pairs: bytes in hexadecimal."""
+    return (isinstance(value, str) and value != "" and len(value) % 2 == 0
+            and all(c in "0123456789abcdefABCDEF" for c in value))
+
+
+def is_list_of(value, kind) -> bool:
+    return isinstance(value, list) and all(isinstance(item, kind) for item in value)
+
+
+def no_failure_flag(entry) -> bool:
+    return isinstance(entry, dict) and entry.get("failed_valid") is False and entry.get("failed_child") is False
+
+
+# The value of each key of a request, as docs/conformance.md and docs/oracle.md give it. A header
+# group has no failure flag in its index and an empty `failed_blocks`.
+BLOCK_VALUES = {
+    "mode": lambda v: isinstance(v, str),
+    "check_pow": lambda v: type(v) is bool,
+    "check_merkle_root": lambda v: type(v) is bool,
+    "adjusted_time": lambda v: type(v) is int,
+    "chain": lambda v: is_list_of(v, dict),
+    "bip34_ancestor_hex": lambda v: v is None or is_hex(v, 32),
+    "coins": lambda v: is_list_of(v, dict),
+}
+HEADER_VALUES = {
+    "network": lambda v: isinstance(v, str),
+    "mode": lambda v: isinstance(v, str),
+    "adjusted_time": lambda v: type(v) is int,
+    "checkpoints_enabled": lambda v: type(v) is bool,
+    "index": lambda v: isinstance(v, list) and all(no_failure_flag(entry) for entry in v),
+    "failed_blocks": lambda v: v == [],
+}
+
+
+def check_seed(seed) -> None:
+    if not isinstance(seed, dict) or sorted(seed) != ["hash_display", "height", "source"]:
+        raise Malformed("the seed does not have exactly the keys source, height and hash_display")
+    if not isinstance(seed["source"], str) or not seed["source"]:
+        raise Malformed("the source of the seed is not a name")
+    if not (seed["height"] is None or is_count(seed["height"])):
+        raise Malformed("the height of the seed is not a count or null")
+    if not (seed["hash_display"] is None or is_hex(seed["hash_display"], 32)):
+        raise Malformed("the hash_display of the seed is not 64 lowercase hexadecimal digits or null")
+
+
+def check_values(request: dict, values: dict, where: str) -> None:
+    for key, valid in values.items():
+        if key in request and not valid(request[key]):
+            raise Malformed(f"{where}: the value of {key} is not of its documented type")
+
+
 def read_bytes(path: str) -> bytes:
     try:
         with open(path, "rb") as stream:
@@ -80,12 +132,15 @@ def read_group(path: str) -> tuple[dict, str]:
         raise Malformed(f"the group format is not {GROUP_FORMAT}")
     if not isinstance(group["group"], str) or not group["group"]:
         raise Malformed("the group has no name")
+    check_seed(group["seed"])
     request = group["request"]
     if not isinstance(request, dict) or request.get("op") not in KINDS:
         raise Malformed("the request of the group is not a block.validate or block.header_sequence request")
     field, keys = KINDS[request["op"]]
     if sorted(request) != sorted(keys):
         raise Malformed(f"the request of the group does not have exactly the keys {list(keys)}")
+    values = BLOCK_VALUES if field == "blocks_hex" else HEADER_VALUES
+    check_values(request, values, "the request of the group")
     cases = group["cases"]
     if not isinstance(cases, list) or not cases:
         raise Malformed("the group has no case")
@@ -98,15 +153,23 @@ def read_group(path: str) -> tuple[dict, str]:
         names.add(case["case"])
         if not isinstance(case["replace"], dict) or "op" in case["replace"] or not set(case["replace"]) <= set(keys):
             raise Malformed(f"case {case['case']}: replace holds a key that the request of the group does not have")
+        check_values(case["replace"], values, f"case {case['case']}: replace")
+        if not isinstance(case["class"], str) or not case["class"]:
+            raise Malformed(f"case {case['case']}: class is not a name")
+        if not (case["site"] is None or isinstance(case["site"], str) and case["site"]):
+            raise Malformed(f"case {case['case']}: site is not a file and line or null")
         items = case[field]
-        if not isinstance(items, list) or not items or not all(isinstance(x, str) for x in items):
+        if not isinstance(items, list) or not items or not all(is_bytes_hex(x) for x in items):
             raise Malformed(f"case {case['case']}: {field} is not a list of hexadecimal strings")
     return group, hashlib.sha256(data).hexdigest()
 
 
-def check_codes(obj: dict, where: str) -> None:
-    """`dos` and `reject_code` are both present or both absent. They are null for an accepted verdict."""
+def check_codes(obj: dict, where: str, expected: bool) -> None:
+    """`dos` and `reject_code` are both present or both absent, and expected results hold both. They are
+    null for an accepted verdict."""
     present = [key in obj for key in CODE_KEYS]
+    if expected and not all(present):
+        raise Malformed(f"{where}: the expected results lack dos or reject_code")
     if any(present) and not all(present):
         raise Malformed(f"{where}: dos and reject_code must be present together")
     if all(present):
@@ -116,7 +179,7 @@ def check_codes(obj: dict, where: str) -> None:
             raise Malformed(f"{where}: a rejected verdict lacks its dos or reject_code")
 
 
-def check_block(block, where: str) -> None:
+def check_block(block, where: str, expected: bool) -> None:
     if not isinstance(block, dict):
         raise Malformed(f"{where}: a block object is not a JSON object")
     keys = set(block) - set(CODE_KEYS)
@@ -134,10 +197,10 @@ def check_block(block, where: str) -> None:
             raise Malformed(f"{where}: a rejected block has no reject_reason")
         if any(block[key] is not None for key in ("changes_digest_hex", "spent", "created")):
             raise Malformed(f"{where}: a rejected block has changes")
-    check_codes(block, where)
+    check_codes(block, where, expected)
 
 
-def check_header_case(line: dict, where: str) -> None:
+def check_header_case(line: dict, where: str, expected: bool) -> None:
     if type(line["valid"]) is not bool:
         raise Malformed(f"{where}: valid is not a Boolean")
     if line["valid"]:
@@ -145,11 +208,12 @@ def check_header_case(line: dict, where: str) -> None:
             raise Malformed(f"{where}: an accepted sequence has a failed_at or a reject_reason")
     elif not is_count(line["failed_at"]) or not isinstance(line["reject_reason"], str):
         raise Malformed(f"{where}: a rejected sequence lacks its failed_at or reject_reason")
-    check_codes(line, where)
+    check_codes(line, where, expected)
 
 
-def read_results(path: str, group: dict) -> tuple[dict, list[dict]]:
-    """The start line and the case lines of a results file, checked against the group."""
+def read_results(path: str, group: dict, expected: bool = False) -> tuple[dict, list[dict]]:
+    """The start line and the case lines of a results file, checked against the group. Expected results
+    must hold `dos` and `reject_code` for every verdict."""
     try:
         text = read_bytes(path).decode("utf-8")
     except UnicodeDecodeError:
@@ -183,12 +247,12 @@ def read_results(path: str, group: dict) -> tuple[dict, list[dict]]:
         if not isinstance(line["case"], str):
             raise Malformed(f"{where}: case is not a name")
         if header:
-            check_header_case(line, where)
+            check_header_case(line, where, expected)
             continue
         if not isinstance(line["blocks"], list):
             raise Malformed(f"{where}: blocks is not a list")
         for block in line["blocks"]:
-            check_block(block, where)
+            check_block(block, where, expected)
         if not is_hex(line["end_set_digest_hex"], 32) or not is_count(line["end_set_coins"]):
             raise Malformed(f"{where}: malformed end_set_digest_hex or end_set_coins")
     return head, cases
@@ -220,6 +284,11 @@ def fit(path: str, parsed, group: dict, group_sha256: str) -> None:
             if len(line["blocks"]) != len(case["blocks_hex"]):
                 raise Malformed(f"case {case['case']}: {len(line['blocks'])} block objects for "
                                 f"{len(case['blocks_hex'])} blocks")
+    else:
+        for case, line in zip(group["cases"], cases):
+            if line["failed_at"] is not None and line["failed_at"] >= len(case["headers"]):
+                raise Malformed(f"case {case['case']}: failed_at {line['failed_at']} is not a position of its "
+                                f"{len(case['headers'])} headers")
 
 
 def compare(got: dict, want: dict, keys, where: str, verdict_only: bool) -> str | None:
@@ -270,9 +339,9 @@ def main(argv=None) -> int:
         print(f"ERROR: {args.group}: {error}")
         return 2
     parsed = []
-    for path in (args.results, args.expected):
+    for path, expected in ((args.results, False), (args.expected, True)):
         try:
-            results = read_results(path, group)
+            results = read_results(path, group, expected)
             fit(path, results, group, group_sha256)
         except Malformed as error:
             print(f"ERROR: {path}: {error}")

@@ -87,12 +87,20 @@ class Stopped(Exception):
     """A signal to the runner. `run_program` kills the program's process group, and the run fails."""
 
 
+HANDLED = ("SIGTERM", "SIGHUP", "SIGINT")
+
+
+def handled_signals() -> set:
+    import signal
+    return {getattr(signal, name) for name in HANDLED}
+
+
 def stop_on_signals() -> None:
     import signal
 
     def handler(signum, frame):
         raise Stopped(f"signal {signum}")
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+    for signum in handled_signals():
         signal.signal(signum, handler)
 
 
@@ -105,20 +113,53 @@ def kill_group(pid: int) -> None:
         pass
 
 
+def start_in_session(program: list[str], **options) -> tuple[subprocess.Popen, set]:
+    """Start `program` in a session of its own, with the handled signals blocked in this thread, so
+    that no handler runs between the start of the child and the caller's cleanup. Return the child
+    and the mask to restore. The caller restores the mask inside the region whose cleanup kills the
+    child's process group: a signal that arrived in between then runs its handler there. The child
+    gets the mask of the caller before the block. This holds in a program with one thread, because
+    Python runs a handler in the main thread whichever thread the kernel chose."""
+    import signal
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, handled_signals())
+    try:
+        child = subprocess.Popen(program, start_new_session=True,
+                                 preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, previous), **options)
+    except BaseException:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+        raise
+    return child, previous
+
+
+def end_session(child: subprocess.Popen, previous: set) -> None:
+    """Kill what is left of the child's process group and reap the child, with the handled signals
+    blocked, then restore the mask `previous`. A signal that arrived meanwhile runs its handler after
+    the cleanup."""
+    import signal
+    signal.pthread_sigmask(signal.SIG_BLOCK, handled_signals())
+    try:
+        kill_group(child.pid)
+        child.wait()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
 def run_program(program: list[str], stdin, timeout: float) -> subprocess.CompletedProcess:
     """Run `program` in a session of its own. On every way out, at the deadline, on a signal or after
-    the program ends, kill what is left of its process group, so that nothing it started outlives it."""
+    the program ends, kill what is left of its process group, so that nothing it started outlives it.
+    A signal from the start of the program to its cleanup waits for the cleanup to be in place."""
+    import signal
     try:
-        child = subprocess.Popen(program, stdin=stdin, stdout=subprocess.PIPE, start_new_session=True)
+        child, previous = start_in_session(program, stdin=stdin, stdout=subprocess.PIPE)
     except OSError as error:
         raise ResultsError(f"cannot run the program: {error}") from None
     try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         out, _ = child.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         raise ResultsError(f"the program ran longer than {timeout} seconds") from None
     finally:
-        kill_group(child.pid)
-        child.wait()
+        end_session(child, previous)
     return subprocess.CompletedProcess(program, child.returncode, out)
 
 

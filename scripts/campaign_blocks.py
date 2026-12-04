@@ -2159,7 +2159,7 @@ def stop_children_on_signal():
     import campaign
     import signal
     for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, campaign.kill_active)
+        signal.signal(sig, campaign.deferrable(campaign.kill_active))
 
 
 def kind_of(batch: list[dict]) -> str:

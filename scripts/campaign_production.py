@@ -356,8 +356,14 @@ class Node:
                      f'-port={self.port + 100}',
                      *([f'-promiscuousmempoolflags={self.mempool_flags}'] if self.network == 'regtest' else [])]
         try:
-            self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT,
-                                            stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
+            # A signal from the start of the node until `self.process` holds it waits for `release`,
+            # which runs its handler here, where the cleanup below stops the node.
+            campaign.hold()
+            try:
+                self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT,
+                                                stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
+            finally:
+                campaign.release()
             startup_end = time.monotonic() + self.timeout
             while True:
                 if self.process.poll() is not None:
@@ -715,7 +721,7 @@ def replay(args):
     unexpected exception becomes a ValueError, which campaign.py reports with
     exit status 2. The saved failure changes only after a complete replay.
     """
-    previous = signal.signal(signal.SIGTERM, terminate)
+    previous = signal.signal(signal.SIGTERM, campaign.deferrable(terminate))
     try:
         return replay_once(args)
     except (ValueError, OSError, KeyError, subprocess.SubprocessError, http.client.HTTPException):

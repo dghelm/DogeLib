@@ -74,16 +74,58 @@ def kill_active(*_):
         raise SystemExit(143)
 
 
+# While the main thread starts a child, from `Popen` until the child's cleanup is in place, it holds
+# the signal handlers that `deferrable` wraps. Python runs every handler in the main thread, whichever
+# thread the kernel chose, so a handler that runs during the hold records its signal and returns.
+# `release` then runs it, inside the region whose cleanup ends the child. A signal mask cannot do this
+# here: a mask of the main thread does not stop the kernel from choosing a worker thread. Another
+# thread needs no hold, because its child joins ACTIVE under START, which a handler takes too.
+HOLD = {'depth': 0, 'pending': None}
+
+
+def deferrable(handler):
+    """Wrap a signal handler so that it waits for the end of a hold of the main thread."""
+    def wrapper(signum, frame):
+        if HOLD['depth']:
+            if HOLD['pending'] is None:
+                HOLD['pending'] = (handler, signum, frame)
+            return None
+        return handler(signum, frame)
+    return wrapper
+
+
+def hold():
+    if threading.current_thread() is threading.main_thread():
+        HOLD['depth'] += 1
+
+
+def release():
+    """End a hold, and run the handler of a signal that arrived during it."""
+    if threading.current_thread() is not threading.main_thread():
+        return
+    HOLD['depth'] -= 1
+    if HOLD['depth'] == 0 and HOLD['pending'] is not None:
+        handler, signum, frame = HOLD['pending']
+        HOLD['pending'] = None
+        handler(signum, frame)
+
+
 def run_captured(program, args, data, timeout, capture):
     """Capture bytes losslessly, including invalid UTF-8 and output before a timeout."""
     with START:
         if STOPPED.is_set():
             raise RunError('STOPPED', f'{program}: not started after a signal', capture)
-        proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, start_new_session=True)
-        ACTIVE.add(proc)
+        hold()
+        try:
+            proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, start_new_session=True)
+            ACTIVE.add(proc)
+        except BaseException:
+            release()
+            raise
     timed_out = False
     try:
+        release()
         out, err = proc.communicate(data.encode(), timeout=timeout)
     except subprocess.TimeoutExpired:
         timed_out = True

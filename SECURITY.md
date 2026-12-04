@@ -18,6 +18,26 @@ Report privately first. Do not open a public issue, pull request or discussion f
 1. Use GitHub's private vulnerability reporting for this repository. Open the **Security** tab and choose **Report a vulnerability**.
 2. If you cannot use GitHub, email `dan.helm@gmail.com`.
 
+You may encrypt an email report to the maintainer's OpenPGP key:
+
+| Name | Email | Key | Fingerprint |
+| --- | --- | --- | --- |
+| Daniel Helm | `dan.helm@gmail.com` | ed25519 | `E1B2 D6BE E2A3 9B34 22E4 DE52 157A 86BC 4E06 F875` |
+
+The key is on keys.openpgp.org and at <https://github.com/dghelm.gpg>.
+Import it with one of these commands:
+
+```bash
+gpg --keyserver hkps://keys.openpgp.org --recv-keys E1B2D6BEE2A39B3422E4DE52157A86BC4E06F875
+```
+
+```bash
+curl https://github.com/dghelm.gpg | gpg --import
+```
+
+The second command also imports older keys of the maintainer.
+Encrypt only to the key with the fingerprint above.
+
 Give the DogeLib revision, the commands you ran, what you expected and what happened. Include the smallest input that reproduces the problem, if you have one.
 
 ## A suspected security problem in Dogecoin Core

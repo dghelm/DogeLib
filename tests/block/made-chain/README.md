@@ -50,6 +50,9 @@ So each case has a real proof of work, and a program can run it with `check_pow`
 The file holds the nonce, the hash, the size and the SHA-256 of each block, and not its bytes.
 
 The run is `nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers 4`, on 2026-12-04, and took 756 seconds. The run was at a commit that a rebase replaced with DogeLib commit `70e273e34006e7ef65e13e32b4d6c1ead3b84ca3`, whose two scripts have the SHA-256 values of the run.
+A later rebase replaced that commit too, and the history of pull request #224 keeps it.
+Since that commit, `made_chain.py` has not changed.
+In `campaign_node_blocks.py` only the line of `main` that registers the signal handler has changed, and `--mine-cases` does not run `main`.
 `provenance` in `cases.json` records the command, the SHA-256 of both scripts at that run, the Python version and the machine.
 
 `python3 -I scripts/made_chain.py --check-cases` builds each block again from the chain, the builder and the committed nonce.

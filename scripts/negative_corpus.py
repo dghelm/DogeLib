@@ -61,6 +61,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 
 import campaign_blocks as cb  # noqa: E402
 import case_results  # noqa: E402
+import children  # noqa: E402
 import check_case_results as ccr  # noqa: E402
 import fetch_release_blocks as frb  # noqa: E402
 import made_chain as mc  # noqa: E402
@@ -116,8 +117,10 @@ class CorpusError(Exception):
 
 
 def git(*arguments: str) -> str:
-    return subprocess.run(['git', '-C', str(ROOT), *arguments], capture_output=True, text=True,
-                          check=True).stdout.strip()
+    done = children.run(['git', '-C', str(ROOT), *arguments], timeout=60, text=True)
+    if done.returncode != 0:
+        raise subprocess.CalledProcessError(done.returncode, done.args, done.stdout, done.stderr)
+    return done.stdout.strip()
 
 
 def canonical(value) -> bytes:
@@ -472,7 +475,7 @@ def compare(args) -> int:
     if failures:
         return 1
     run = {'commit': git('rev-parse', 'HEAD'), 'scripts_commit': git('log', '-1', '--format=%H', '--', 'scripts'),
-           'clean': subprocess.run(['git', '-C', str(ROOT), 'diff', '--quiet', 'HEAD']).returncode == 0,
+           'clean': children.run(['git', '-C', str(ROOT), 'diff', '--quiet', 'HEAD'], timeout=60).returncode == 0,
            'oracle': args.oracle, 'harness': args.harness}
     (work / 'compare.json').write_text(json.dumps({'run': run, 'groups': summary}, indent=1, sort_keys=True) + '\n')
     print(f'PASS: {len(summary)} groups')
@@ -721,67 +724,22 @@ def fetch(args) -> int:
 
 
 def in_session(command: list[str], timeout: float) -> tuple[int, str, str]:
-    """Run `command` in a session of its own, and stop its process group on every way out. The
-    handled signals wait from the start of the command until the cleanup is in place
-    (`case_results.start_in_session`). At the deadline or on a signal, the group first gets SIGTERM,
-    so that `case_results.py` can kill the program that it started, and SIGKILL after five seconds.
-    After a normal end, what is left of the group gets SIGKILL."""
-    import signal
-    child, previous = case_results.start_in_session(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                                    text=True)
+    """Run `command` through `children`, and reap its process group on every way out. At the deadline
+    or on a signal, the group first gets SIGTERM, so that `case_results.py` can kill the program that it
+    started in a session of its own, and SIGKILL after five seconds."""
+    child = children.spawn(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True)
     try:
-        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
-        out, err = child.communicate(timeout=max(timeout, 0.1))
+        out, err = children.communicate(child, timeout=max(timeout, 0.1))
     except subprocess.TimeoutExpired:
-        stop_group(child, previous)
-        try:
-            out, err = child.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            out, err = '', ''
-        return 124, out, f'the group ran past the deadline: {err}'
-    except BaseException:
-        stop_group(child, previous)
-        raise
-    case_results.end_session(child, previous)
+        children.reap(child, grace=5)
+        return 124, '', 'the group ran past the deadline'
+    finally:
+        children.reap(child, grace=5)
     return child.returncode, out, err
 
 
-def stop_group(child: subprocess.Popen, previous: set) -> None:
-    """SIGTERM to the group, SIGKILL after five seconds, with the handled signals blocked until the
-    child is reaped. Then restore the mask `previous`."""
-    import os
-    import signal
-    signal.pthread_sigmask(signal.SIG_BLOCK, case_results.handled_signals())
-    try:
-        try:
-            os.killpg(child.pid, signal.SIGTERM)
-        except (ProcessLookupError, PermissionError):
-            pass
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        case_results.kill_group(child.pid)
-        child.wait()
-    finally:
-        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
-
-
-class Stopped(BaseException):
-    """A signal to the command. `in_session` kills the active group, and the command fails."""
-
-
-def stop_on_signals():
-    import signal
-
-    def handler(signum, frame):
-        raise Stopped(f'signal {signum}')
-    for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
-        signal.signal(signum, handler)
-
-
 def run(args) -> int:
-    stop_on_signals()
     release = load_assets()
     output = pathlib.Path(args.output)
     failures = []
@@ -855,11 +813,12 @@ def main(argv=None) -> int:
     commands = {'groups': groups, 'compare': compare, 'record': record, 'pack': pack, 'check': check,
                 'fetch': fetch, 'run': run}
     try:
-        return commands[args.command](args)
+        with children.guard():
+            return commands[args.command](args)
     except (CorpusError, ccr.Malformed, case_results.ResultsError) as error:
         print(f'ERROR: {error}', file=sys.stderr)
         return 1
-    except Stopped as error:
+    except children.Stopped as error:
         print(f'ERROR: stopped by {error}; the active program was killed', file=sys.stderr)
         return 1
 

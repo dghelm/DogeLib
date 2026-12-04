@@ -27,8 +27,7 @@ It checks that:
   descendant behind, through `scripts/case_results.py` alone and through `run`.
 - `record` refuses a comparison that ran on a tree with uncommitted changes.
 - The coverage does not count a case that the group no longer holds, even when its expectation stays.
-- SIGTERM at the first line of `in_session` after the child starts, sent from a trace, raises `Stopped`
-  through the command's own handler, and the child is dead and reaped.
+- scripts/test_children.py checks a first signal at each boundary of a child of `in_session`.
 """
 
 import copy
@@ -335,45 +334,7 @@ def dirty_record() -> None:
     print('ok record: a comparison on a changed tree is refused')
 
 
-def signal_at_start() -> None:
-    saved = {signum: signal.getsignal(signum) for signum in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)}
-    nc.stop_on_signals()
-    seen = {}
-
-    def trace(frame, event, arg):
-        if frame.f_code is nc.in_session.__code__:
-            def local(frame, event, arg):
-                if event == 'line' and 'child' in frame.f_locals and 'pid' not in seen:
-                    seen['pid'] = frame.f_locals['child'].pid
-                    os.kill(os.getpid(), signal.SIGTERM)
-                return local
-            return local
-        return None
-
-    stopped = False
-    sys.settrace(trace)
-    try:
-        nc.in_session([sys.executable, '-I', '-c', 'import time; time.sleep(30)'], 20)
-    except nc.Stopped:
-        stopped = True
-    finally:
-        sys.settrace(None)
-        for signum, handler in saved.items():
-            signal.signal(signum, handler)
-    pid = seen.get('pid')
-    check(pid is not None and stopped, f'in_session: SIGTERM at the start gives no Stopped ({pid}, {stopped})')
-    if pid is not None:
-        try:
-            os.kill(pid, 0)
-            os.kill(pid, signal.SIGKILL)
-            check(False, 'in_session: the child survived SIGTERM at the start')
-        except ProcessLookupError:
-            pass
-    print('ok signal at the start: in_session raises Stopped, and its child is dead')
-
-
 def main() -> int:
-    signal_at_start()
     committed()
     dirty_record()
     asset_names()
@@ -390,4 +351,6 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with nc.children.guard():
+        status = main()
+    sys.exit(status)

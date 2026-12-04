@@ -35,6 +35,7 @@ import tempfile
 import time
 
 import campaign
+import children
 from campaign_generator import materialize, mutated, scripts, signing_requests, spend_flags, transaction
 from campaign_reduce import stored_plan
 from oracle_script import push
@@ -215,15 +216,6 @@ def die_with_parent():
         ctypes.CDLL(None, use_errno=True).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
 
 
-class Terminated(Exception):
-    """SIGTERM reached the replay. Raising it runs the cleanup of the node and its directory."""
-
-
-def terminate(signum, frame):
-    """Turn SIGTERM into an exception, so that `with` blocks stop the node."""
-    raise Terminated(f'signal {signum}')
-
-
 def http_body(data: bytes, closed: bool) -> bytes | None:
     """The body of an HTTP response in `data`, or None while it is incomplete. With `closed` the server
     has closed the connection, so a response without Content-Length is complete. A response whose
@@ -288,7 +280,7 @@ class Node:
             raise TimeoutError(f'the deadline of the {self.network} node passed')
         return min(limit, left)
 
-    def rpc(self, method, *params, end=None):
+    def rpc(self, method, *params, end=None, checked=True):
         """Call one method and return its result, or raise RPCError.
 
         `end`, a value of time.monotonic(), bounds the whole exchange: the connect, the request, the
@@ -296,7 +288,9 @@ class Node:
         runs on the caller's thread over one socket. Before each connect, send and receive the socket
         gets the time left as its timeout, so no step starts after `end` or outlasts it. The socket
         closes on every exit. A response that is complete by its Content-Length, or by the end of the
-        connection when it has none, ends the call."""
+        connection when it has none, ends the call. With `checked`, each step waits at most
+        `children.SLICE` seconds after a checkpoint, so a recorded signal raises `children.Stopped`
+        during a long call. The cleanup calls `stop` without `checked`."""
         end = time.monotonic() + self.left(self.timeout) if end is None else end
 
         def left():
@@ -304,6 +298,18 @@ class Node:
             if remaining <= 0:
                 raise TimeoutError(f'{method}: no complete response before the end time of the call')
             return remaining
+
+        def step(operation):
+            while True:
+                if checked:
+                    children.checkpoint()
+                sock.settimeout(min(left(), children.SLICE) if checked else left())
+                try:
+                    return operation()
+                except TimeoutError:
+                    if not checked:
+                        raise
+                    left()
         auth = base64.b64encode(f'{self.user}:{self.password}'.encode()).decode()
         body = json.dumps(dict(id=1, method=method, params=list(params))).encode()
         request = (f'POST / HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: Basic {auth}\r\n'
@@ -313,12 +319,10 @@ class Node:
         try:
             view = memoryview(request)
             while view:
-                sock.settimeout(left())
-                view = view[sock.send(view):]
+                view = view[step(lambda: sock.send(view)):]
             data = b''
             while True:
-                sock.settimeout(left())
-                chunk = sock.recv(65536)
+                chunk = step(lambda: sock.recv(65536))
                 complete = http_body(data + chunk, closed=not chunk)
                 data += chunk
                 if complete is not None:
@@ -356,8 +360,8 @@ class Node:
                      f'-port={self.port + 100}',
                      *([f'-promiscuousmempoolflags={self.mempool_flags}'] if self.network == 'regtest' else [])]
         try:
-            self.process = subprocess.Popen(arguments, stdout=self.log, stderr=subprocess.STDOUT,
-                                            stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
+            self.process = children.spawn(arguments, stdout=self.log, stderr=subprocess.STDOUT,
+                                          stdin=subprocess.DEVNULL, preexec_fn=die_with_parent)
             startup_end = time.monotonic() + self.timeout
             while True:
                 if self.process.poll() is not None:
@@ -373,7 +377,7 @@ class Node:
                         raise
                     if time.monotonic() > startup_end:
                         raise OSError(f'{self.network} node did not answer RPC before the timeout')
-                    time.sleep(min(0.2, self.left(0.2)))
+                    children.sleep(min(0.2, self.left(0.2)))
         except BaseException:
             self.__exit__(None, None, None)
             raise
@@ -381,22 +385,28 @@ class Node:
     def __exit__(self, *_):
         """Stop the node within STOP_BOUND seconds, also after the deadline. The cleanup has its own end
         time: it asks the node to stop, in a call that ends at most 1 second later, and else terminates
-        it. It kills the node at the end time, whether or not the stop call completed."""
-        if self.process is not None and self.process.poll() is None:
-            end = time.monotonic() + self.STOP_BOUND
+        it. At the end time `children.reap` kills the node's process group and reaps the node, whether or
+        not the stop call completed. The cleanup has no checkpoint, so a signal does not interrupt it."""
+        try:
+            if self.process is not None and self.process.poll() is None:
+                end = time.monotonic() + self.STOP_BOUND
+                try:
+                    if self.port is None:
+                        raise OSError('no RPC port')
+                    self.rpc('stop', end=min(end, time.monotonic() + 1), checked=False)
+                except (OSError, ValueError, RPCError, http.client.HTTPException):
+                    self.process.terminate()
+                try:
+                    self.process.wait(timeout=max(0.0, end - time.monotonic()))
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
             try:
-                if self.port is None:
-                    raise OSError('no RPC port')
-                self.rpc('stop', end=min(end, time.monotonic() + 1))
-            except (OSError, ValueError, RPCError, http.client.HTTPException):
-                self.process.terminate()
-            try:
-                self.process.wait(timeout=max(0.0, end - time.monotonic()))
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
-        if self.log is not None:
-            self.log.close()
+                if self.process is not None:
+                    children.reap(self.process)
+            finally:
+                if self.log is not None:
+                    self.log.close()
 
     def debug_log(self, limit=65536):
         """The end of the node's debug.log."""
@@ -711,19 +721,21 @@ def classification(record):
 def replay(args):
     """Append one production replay to an uncommitted saved failure, and print labels only.
 
-    SIGTERM raises an exception, so the node stops and its directory goes. An
-    unexpected exception becomes a ValueError, which campaign.py reports with
-    exit status 2. The saved failure changes only after a complete replay.
+    It runs inside the `children.guard` of campaign.py. A signal raises
+    `children.Stopped` at the next checkpoint, so the node stops and its
+    directory goes. An unexpected exception becomes a ValueError, which
+    campaign.py reports with exit status 2. The saved failure changes only after
+    a complete replay.
     """
-    previous = signal.signal(signal.SIGTERM, terminate)
     try:
         return replay_once(args)
     except (ValueError, OSError, KeyError, subprocess.SubprocessError, http.client.HTTPException):
         raise
+    except children.Stopped as error:
+        # The node is stopped by now. Exit status 2, as docs/campaign.md gives for SIGTERM.
+        raise ValueError(f'production replay stopped by {error}') from error
     except Exception as error:
         raise ValueError(f'production replay failed: {type(error).__name__}: {error}') from error
-    finally:
-        signal.signal(signal.SIGTERM, previous)
 
 
 def replay_once(args):

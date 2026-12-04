@@ -33,6 +33,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
+import children  # noqa: E402
 from compare_core import compare as compare_core  # noqa: E402
 from oracle_block_check import (COIN, MAX_MONEY, NULL_PREVOUT, compact_size, fixture_blocks, genesis_block,  # noqa: E402
                                 le, merkle_duplication, one_push, padded, root_of, scrypt_of, sha256d,
@@ -2152,16 +2153,6 @@ def shared_remaining() -> float | None:
     return None if value is None else float(value) - time.time()
 
 
-def stop_children_on_signal():
-    """On SIGTERM or SIGHUP, as from the backstop `timeout` of CI, kill the process group of every active
-    child and exit. A child runs in its own session, so the signal to this process group does not reach
-    it. The twins of R4 run in threads, and `campaign.kill_active` also stops every later start."""
-    import campaign
-    import signal
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, campaign.kill_active)
-
-
 def kind_of(batch: list[dict]) -> str:
     """The `plan_kind` of a saved failure: `header` for a plan of block.header_sequence, else `block`."""
     import campaign_headers
@@ -2191,7 +2182,6 @@ def run(args, cases=None, revisions=None) -> dict:
     shared = shared_remaining()
     if shared is not None:
         deadline = min(deadline, started + shared)
-    stop_children_on_signal()
     stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     if cases is None:
         cases, stats = make_cases(args, deadline)
@@ -2263,7 +2253,8 @@ def run(args, cases=None, revisions=None) -> dict:
                 lean_out.update((r['id'], x) for (_, _, r), x in zip(light, res['responses']))
         with ThreadPoolExecutor(max_workers=getattr(args, 'jobs', 4)) as pool:
             futures = [(pool.submit(execute_side, args.oracle, [r]), (i, r)) for i, _, r in heavy]
-            results = [(future.result(), item) for future, item in futures]
+            # The main thread waits in slices, so that a signal given to a worker stops the batch.
+            results = list(zip(children.results([future for future, _ in futures]), [item for _, item in futures]))
         for res, (i, r) in results:
             if res is None:
                 return None

@@ -178,6 +178,19 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_conformance.py
 
+      # The checker and the runner of the negative corpus on planted faults
+      # (design record 0013, section 8.3, and docs/conformance.md).
+      - name: negative corpus self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_case_corpus.py
+
+      # Every child of the campaign and of the negative corpus starts and ends
+      # through scripts/children.py: a signal at each boundary of a child, for
+      # each entry point, ends with no child left.
+      - name: child process self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_children.py
+
       - name: rule-change block fixture
         if: ${{ !cancelled() }}
         run: python3 -I scripts/fetch_blocks.py --check tests/block/mainnet-blocks/rule-changes

@@ -14,12 +14,12 @@ import random
 import shlex
 import signal
 import subprocess
-import threading
 import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
+import children  # noqa: E402
 from compare_core import RunError, compare, compare_refused
 from oracle_pubkey import signature_spends
 from oracle_script import harness_refused, locktime_sets
@@ -49,57 +49,45 @@ def selected_cases(names, seed):
             for j, (name, i, request) in enumerate(cases)]
 
 
-# The children that run_captured is waiting for. Each runs in its own session, so a signal to the
-# caller's process group does not reach it; `kill_active` ends their process groups.
-ACTIVE = set()
-# A child starts and joins ACTIVE under START, and a signal handler sets STOPPED under it. So a child of
-# another thread either is in ACTIVE when the handler kills it, or never starts. START is reentrant,
-# because the handler runs in the main thread, which can hold it.
-START = threading.RLock()
-STOPPED = threading.Event()
-
-
-def kill_active(*_):
-    """Kill the process group of each active child. As a signal handler, stop every later start, and
-    then exit with status 143."""
-    with START:
-        if _:
-            STOPPED.set()
-        for proc in list(ACTIVE):
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    if _:
-        raise SystemExit(143)
+# After a timeout, the output is read for at most DRAIN seconds, and at most DRAIN_SHARE of the timeout.
+DRAIN = 1.0
+DRAIN_SHARE = 0.1
 
 
 def run_captured(program, args, data, timeout, capture):
-    """Capture bytes losslessly, including invalid UTF-8 and output before a timeout."""
-    with START:
-        if STOPPED.is_set():
-            raise RunError('STOPPED', f'{program}: not started after a signal', capture)
-        proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, start_new_session=True)
-        ACTIVE.add(proc)
+    """Capture bytes losslessly, including invalid UTF-8 and output before a timeout. The child starts
+    and ends through `children` (scripts/children.py): a recorded signal raises `children.Stopped`
+    before the start or at a slice of the wait, and the child's process group is killed and reaped on
+    every way out. The twins of R4 run this in worker threads under the same rules.
+
+    The program gets `timeout` less a drain budget. After a timeout its group is killed, and the
+    output is read for at most that budget. A descendant in a session of its own can hold the pipes
+    open past the drain: the call then closes them and keeps the output read so far. The call reports
+    the timeout at `timeout` seconds, neither earlier nor later, so that a caller whose `timeout` is
+    the time left before its deadline sees the deadline passed."""
+    drain = min(DRAIN, timeout * DRAIN_SHARE)
+    end = time.monotonic() + timeout
+    proc = children.spawn([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE)
     timed_out = False
     try:
-        out, err = proc.communicate(data.encode(), timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        os.killpg(proc.pid, signal.SIGKILL)
-        out, err = proc.communicate()
-    except BaseException:
-        # Any other exit of the wait, such as KeyboardInterrupt or an exception of a signal handler,
-        # ends the child's whole process group before it leaves ACTIVE.
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        proc.wait()
-        raise
+            out, err = children.communicate(proc, data.encode(), timeout - drain)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            children.kill(proc)
+            try:
+                out, err = children.communicate(proc, timeout=drain)
+            except subprocess.TimeoutExpired as error:
+                # A descendant in a session of its own holds the pipes open. Keep what was read.
+                out, err = error.output or b'', error.stderr or b''
+                for pipe in (proc.stdout, proc.stderr):
+                    pipe.close()
     finally:
-        ACTIVE.discard(proc)
+        children.reap(proc)
+    if timed_out:
+        # A caller tells a timeout at its deadline by the clock, so the call ends at its timeout.
+        children.sleep(end - time.monotonic())
     capture.update(stdout=out.decode('utf-8', errors='surrogateescape'),
                    stderr=err.decode('utf-8', errors='surrogateescape'), returncode=proc.returncode)
     try:
@@ -183,7 +171,10 @@ def metadata(oracle, harness, timeout, deadline=None):
         return remaining if most is None else min(most, remaining)
 
     def git(*args):
-        return subprocess.check_output(['git', *args], cwd=ROOT, text=True, timeout=limit()).strip()
+        done = children.run(['git', *args], timeout=limit(), cwd=ROOT, text=True)
+        if done.returncode:
+            raise subprocess.CalledProcessError(done.returncode, ['git', *args], done.stdout, done.stderr)
+        return done.stdout.strip()
 
     versions = {}
     for side, program in (('lean', oracle), ('core', harness)):
@@ -572,8 +563,6 @@ def triage_replay(args):
     outcome without requests. A refusal records nothing and exits with status 2."""
     import campaign_triage_blocks as tb
     from campaign_blocks import DeadlineExpired, shared_remaining
-    from campaign_blocks import stop_children_on_signal
-    stop_children_on_signal()
     path = pathlib.Path(args.failure)
     record = block_failure(path)
     shared = shared_remaining()
@@ -705,6 +694,16 @@ def main():
         command.add_argument('harness')
     shrink.add_argument('signer', nargs='?', help='core-signer executable, required for a generated failure')
     args = parser.parse_args()
+    try:
+        with children.guard():
+            return dispatch(parser, args)
+    except children.Stopped as error:
+        print(f'campaign: stopped by {error}; every child was killed and reaped', file=sys.stderr)
+        return 128 + (error.signum or signal.SIGTERM)
+
+
+def dispatch(parser, args):
+    """Run one command of `main`, inside its `children.guard`."""
     if args.command == 'triage':
         try:
             return triage_label(args)

@@ -31,6 +31,8 @@ It checks that:
   one.
 - SIGINT to the script, while a program and its helper run, stops the node, the program and the helper,
   and the script exits with a failure.
+- scripts/test_children.py checks a first signal at each boundary of a child, also for a stand-in node of
+  `campaign_production.Node`.
 - A complete report passes `check_report`. Each missing candidate, each missing control, each other reason
   of the node, the harness or the oracle, a missing answer and a chain that the node did not accept fail it.
 """
@@ -47,6 +49,7 @@ import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import campaign_node_blocks as nb  # noqa: E402
+import children  # noqa: E402
 import campaign_production as cp  # noqa: E402
 import made_chain as mc  # noqa: E402
 import oracle_block_validate as obv  # noqa: E402
@@ -210,7 +213,7 @@ def responses():
     print(f'ok responses: a response of the documented form gives its reason, and {count} faults give errors')
 
 
-def children():
+def program_children():
     token = f'dogelib-node-replay-helper-{os.getpid()}'
     with tempfile.TemporaryDirectory() as directory:
         program = pathlib.Path(directory) / 'program'
@@ -560,7 +563,7 @@ def reports(regtest):
 
 
 def main() -> int:
-    children()
+    program_children()
     responses()
     regtest = chains()
     deadlines(regtest)
@@ -574,4 +577,6 @@ def main() -> int:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with children.guard():
+        status = main()
+    sys.exit(status)

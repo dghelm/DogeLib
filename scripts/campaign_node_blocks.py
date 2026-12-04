@@ -41,13 +41,13 @@ import hashlib
 import json
 import pathlib
 import re
-import signal
 import sys
 import tempfile
 import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import campaign  # noqa: E402
+import children  # noqa: E402
 import campaign_blocks as cb  # noqa: E402
 import campaign_production as cp  # noqa: E402
 import made_chain as mc  # noqa: E402
@@ -841,18 +841,10 @@ def replay(network: str, node_binary: str, workdir: pathlib.Path, programs: dict
     return report
 
 
-def stop_on_signal(signum, frame):
-    """On SIGINT, SIGTERM or SIGHUP: refuse every later program, kill the process group of each active
-    program, and raise, so that each `with` block stops its node. The node also has PR_SET_PDEATHSIG, so
-    it ends with the script."""
-    campaign.STOPPED.set()
-    campaign.kill_active()
-    raise cp.Terminated(f'signal {signum}')
-
-
 def main() -> int:
-    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, stop_on_signal)
+    """Run the replay inside `children.guard`: SIGINT, SIGTERM and SIGHUP are recorded, and the next
+    checkpoint raises `children.Stopped`, so each `with` block stops its node and the guard reaps every
+    child. The node also has PR_SET_PDEATHSIG, so it ends with the script."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('node', nargs='?')
     parser.add_argument('oracle', nargs='?')
@@ -877,9 +869,11 @@ def main() -> int:
     failures += check_docs(DOCS.read_text(), units)
     report = {}
     try:
-        report.update(replay('mainnet', args.node, workdir, dict(harness=args.harness, oracle=args.oracle), deadline))
-        report.update(replay('regtest', args.node, workdir, None, deadline))
-    except (OSError, cp.RPCError, ValueError, cp.Terminated) as error:
+        with children.guard():
+            report.update(replay('mainnet', args.node, workdir, dict(harness=args.harness, oracle=args.oracle),
+                                 deadline))
+            report.update(replay('regtest', args.node, workdir, None, deadline))
+    except (OSError, cp.RPCError, ValueError, children.Stopped) as error:
         failures.append(f'the replay did not run to its end: {error}')
     if time.monotonic() > deadline:
         failures.append('the run ended after its deadline')

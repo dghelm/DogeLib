@@ -40,6 +40,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import campaign  # noqa: E402
+import children  # noqa: E402
 import campaign_blocks as cb  # noqa: E402
 import campaign_triage_blocks as tb  # noqa: E402
 import test_campaign_blocks as tcb  # noqa: E402
@@ -304,7 +305,6 @@ def main():
     harness = str(pathlib.Path(args.harness).resolve())
     tcb.SIGNER = str(pathlib.Path(args.signer).resolve())
     planted = str(pathlib.Path(harness).with_name('core-oracle-planted-set'))
-    cb.stop_children_on_signal()
     started = time.monotonic()
     tcb.left()
     check(pathlib.Path(planted).is_file(), f'{planted} is absent: build with --trap-overflow --planted-set-fault')
@@ -414,4 +414,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with children.guard():
+        status = main()
+    sys.exit(status)

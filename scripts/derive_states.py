@@ -41,6 +41,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import campaign  # noqa: E402
+import children  # noqa: E402
 import conformance  # noqa: E402
 import fetch_blocks as fb  # noqa: E402
 from oracle_block_validate import BIP34_HEIGHT, sha256d, snapshot_summary  # noqa: E402
@@ -190,9 +191,10 @@ def main(argv=None) -> int:
     value = os.environ.get('DOGELIB_REJECTION_DEADLINE')
     deadline = None if value is None else time.monotonic() + float(value) - time.time()
     try:
-        for name in args.ranges:
-            derive(name, Path(args.corpus), str(Path(args.harness).resolve()), Path(args.output), deadline)
-    except (DeriveError, OSError, ValueError, KeyError) as error:
+        with children.guard():
+            for name in args.ranges:
+                derive(name, Path(args.corpus), str(Path(args.harness).resolve()), Path(args.output), deadline)
+    except (DeriveError, OSError, ValueError, KeyError, children.Stopped) as error:
         print(f'derive_states: {error}', file=sys.stderr)
         return 1
     return 0

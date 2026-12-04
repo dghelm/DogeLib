@@ -363,6 +363,7 @@ class Reports(unittest.TestCase):
                                                    '--output build/campaign/rejection-nine '
                                                    '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
             'rejection-node-replay-self-test': 'python3 -I scripts/test_campaign_node_blocks.py',
+            'child-process-self-test': 'python3 -I scripts/test_children.py',
             'rejection-node-replay': 'python3 -I scripts/campaign_node_blocks.py build/core-node/core/src/dogecoind '
                                      '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'campaign-regtest-replay': 'python3 -I scripts/test_campaign_production.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle --node build/core-node',
@@ -408,6 +409,7 @@ class Reports(unittest.TestCase):
             'mainnet-range': 'python3 -I scripts/run_range.py --range A --pass build/core-pass --fixture build/ranges/A '
                              '--output build/range-runs/A .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'conformance-corpus-self-test': 'python3 -I scripts/test_conformance.py',
+            'negative-corpus-self-test': 'python3 -I scripts/test_case_corpus.py',
             'conformance-corpus-short-and-d': 'python3 -I scripts/conformance.py fetch short D && '
                                               'python3 -I scripts/range_results.py --range short --request build/conformance/short/request.json '
                                               '--blocks build/conformance/short/fixture/blocks.bin --output build/conformance/short/results.jsonl '

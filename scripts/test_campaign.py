@@ -17,6 +17,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import campaign
+import children
 from oracle_script import refused_set
 
 
@@ -295,4 +296,6 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    with children.guard():
+        status = main()
+    sys.exit(status)

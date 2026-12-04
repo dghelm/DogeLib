@@ -456,7 +456,10 @@ For the ranges with a recorded run on the whole coin set ([docs/comparison-evide
 The ranges hold only blocks that Core accepts.
 The negative corpus holds blocks and header sequences that Core rejects, each with Core's verdict and reject reason ([design record 0013](design/0013-rejection-paths.md), section 8).
 It is a set of *groups*. Each group holds *cases* on one state of the chain and the coins.
-A case is a small request of its own, so a program runs it in the time of one block.
+A case is a small request of its own.
+Most cases hold one or two blocks on a state that the request supplies.
+
+A group that starts from the empty chain replays the blocks below its seed in each case, as [the group](#the-group-dogelib-block-cases1) says.
 
 ### What a run of a group shows
 
@@ -489,7 +492,7 @@ Its output names the mode, and a pass in that mode is not agreement on the reaso
 You need Python 3.10 or later for the scripts, and `xz` or Python's `lzma` module to decompress the assets.
 A file in the format [`dogelib-case-assets/1`](#the-assets-dogelib-case-assets1) names the release and gives the size and the SHA-256 of each asset and of each group file.
 
-To run one group with your own program:
+To run one group with your own program, without a clone of DogeLib:
 
 1. Download the asset of the group from the release.
 2. Check the size and the SHA-256 of the asset against the assets file.
@@ -503,6 +506,36 @@ To run one group with your own program:
    ```
 
    Add `--verdict-only` to leave out the reject reasons, the scores and the codes.
+
+These commands do steps 1 to 3 and fetch the checker and the expected results.
+They need `curl` and Python 3.10 or later.
+`commit` is a DogeLib commit that you trust, and the assets file of that commit names the release.
+
+```bash
+repository=dghelm/DogeLib
+commit=<DogeLib commit>
+group=<group>
+raw=https://raw.githubusercontent.com/$repository/$commit
+curl -fsSLO "$raw/tests/conformance/cases.json"
+curl -fsSLO "$raw/scripts/check_case_results.py"
+curl -fsSL -o expected.jsonl "$raw/tests/conformance/cases/$group/expected.jsonl"
+asset=$(python3 -I -c 'import json, sys; r = json.load(open("cases.json")); print(next(r["tag"] + "/" + e["asset"] for e in r["groups"] if e["name"] == sys.argv[1]))' "$group")
+curl -fsSLO "https://github.com/$repository/releases/download/$asset"
+python3 -I - "$group" <<'CHECK'
+import hashlib, json, lzma, sys
+group = sys.argv[1]
+entry = next(e for e in json.load(open("cases.json"))["groups"] if e["name"] == group)
+packed = open(entry["asset"], "rb").read()
+assert len(packed) == entry["asset_bytes"] and hashlib.sha256(packed).hexdigest() == entry["asset_sha256"], "asset"
+data = lzma.decompress(packed)
+assert len(data) == entry["bytes"] and hashlib.sha256(data).hexdigest() == entry["sha256"], "group file"
+open(f"{group}.json", "wb").write(data)
+print(f"ok {group}.json: {entry['cases']} cases")
+CHECK
+```
+
+Then run your program on the cases of `<group>.json`, write `results.jsonl`, and run `python3 -I check_case_results.py --group <group>.json results.jsonl expected.jsonl`.
+The expected results come from the same commit, and [provenance](#provenance) says how they were made.
 
 The checker prints `PASS` with its mode and exits with status 0 when the results agree.
 It prints the first difference and exits with status 1 when they disagree.
@@ -546,7 +579,13 @@ A case is an object with exactly these keys:
 | `replace` | An object with some of the keys of `request`, but not `op`. Each value takes the place of the value of the group |
 | `blocks_hex` | The blocks of the case in order, each one all of its bytes as Core serializes it on the network, in hexadecimal |
 
-Each group holds an accepted *control*: a case with the seed block alone, which Core accepts.
+Each group holds an accepted *control*, the case named `control`.
+In a group of block cases its class is `"Control"`.
+It holds the blocks from the state of the request to the seed block, and Core accepts each of them.
+When the request supplies the chain and the coins below the seed, the control is the seed block alone.
+When the request starts from the empty chain and the empty coins, the control holds each block from the genesis block to the seed.
+Each other case of such a group holds the same blocks below its own, and a program must run them all.
+
 A case can also hold a rejected block and then the real block of the same height.
 The real block must then be accepted with its usual changes, which shows that the rejection changed nothing.
 
@@ -576,6 +615,8 @@ A group of header cases holds `block.header_sequence` requests of `dogelib-oracl
 Its `request` has exactly the keys `op`, `network`, `mode`, `adjusted_time`, `checkpoints_enabled`, `index` and `failed_blocks`, and `op` is `"block.header_sequence"`.
 Each case has the key `headers` in the place of `blocks_hex`: the full headers in order, each in hexadecimal.
 
+The control of a group of header cases is a sequence that Core accepts.
+Its class is the class of the plan that made it.
 The corpus publishes only header cases whose index has no failure flag and whose `failed_blocks` is empty.
 Those flags are node state and not consensus data.
 The results of a header case hold only the parts of the verdict that do not read node state.

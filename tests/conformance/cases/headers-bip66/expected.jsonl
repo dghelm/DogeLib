@@ -1,2 +1,2 @@
-{"format": "dogelib-case-results/1", "group": "headers-bip66", "group_sha256": "eaa0b9db90337e34e41972db21a8e48b43c5132f20d14e17f02fa21a9441bada"}
+{"format": "dogelib-case-results/1", "group": "headers-bip66", "group_sha256": "6d23284b44f7c4af1ca7ab23c690a629646284f83edacbb224a3b2bf385d08a6"}
 {"case": "control", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}

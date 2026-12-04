@@ -78,38 +78,38 @@
     {
       "name": "headers-auxpow-activation",
       "cases": 12,
-      "asset": "negative-headers-auxpow-activation.json.xz",
-      "asset_bytes": 2908,
-      "asset_sha256": "d45cefc46be8bc4984692a00f673362b14911db6a178e4efc3f16014ff418c05",
-      "bytes": 36639,
-      "sha256": "1f5539a9596a9d2b74341721caecd6b81c747051140f19bdbce2b5c14c9f5514"
+      "asset": "negative-headers-auxpow-activation-2.json.xz",
+      "asset_bytes": 2916,
+      "asset_sha256": "01a25f1f18beadee1a68822863d4de980c2e9ca2ad5e60ae74fcb022d0b38bc0",
+      "bytes": 36634,
+      "sha256": "2f13c7042120323edacf1121f666f5974265390dfa6339cc82a87db6498f1fc6"
     },
     {
       "name": "headers-bip65",
       "cases": 2,
-      "asset": "negative-headers-bip65.json.xz",
-      "asset_bytes": 2204,
-      "asset_sha256": "a17fa9807e5ed16fa7a47f09f90da4c9de71a6869a63716b93a8884703a8ae55",
-      "bytes": 11374,
-      "sha256": "453b814563d221c1a096ca594a5f0cbc0db06593ed9d2b2f8b56283ffaa69474"
+      "asset": "negative-headers-bip65-2.json.xz",
+      "asset_bytes": 2200,
+      "asset_sha256": "7d600268dd1de30570add063b83a007b21895a51bab91b89c59306b4d95bdd9d",
+      "bytes": 11369,
+      "sha256": "704b3c55585a795c1b70e5dd44293dec2e037f282596ce4ba8bacce2815a3d3c"
     },
     {
       "name": "headers-bip66",
       "cases": 1,
-      "asset": "negative-headers-bip66.json.xz",
+      "asset": "negative-headers-bip66-2.json.xz",
       "asset_bytes": 2092,
-      "asset_sha256": "71fa8015337c2d23b5102c4939b7b85dfa4634633214121dd2753dc1f322687e",
-      "bytes": 6493,
-      "sha256": "eaa0b9db90337e34e41972db21a8e48b43c5132f20d14e17f02fa21a9441bada"
+      "asset_sha256": "5a90eeda32a52bdb9cbdf23a9a5825aba27abdaa5986381779f188b30c57c9c2",
+      "bytes": 6488,
+      "sha256": "6d23284b44f7c4af1ca7ab23c690a629646284f83edacbb224a3b2bf385d08a6"
     },
     {
       "name": "headers-regtest",
       "cases": 8,
-      "asset": "negative-headers-regtest.json.xz",
-      "asset_bytes": 4564,
-      "asset_sha256": "e3e2a7bbf122a328ce6e1539577bfc3a548d51ad0caabb895bcc8d7f78b1addf",
-      "bytes": 27303,
-      "sha256": "4d04fda034d559c10d58f9a13a05f866251c19fca8fee15bc55ad1bf8c86425c"
+      "asset": "negative-headers-regtest-2.json.xz",
+      "asset_bytes": 4568,
+      "asset_sha256": "7bf44d10c02aed56b57c1682fb508fa4e0340f119fa017e6b2aca6e01cf84162",
+      "bytes": 27298,
+      "sha256": "f4af8daa074d4bd093a1ee4817588029b8ada075d036d272c332d0ba126ddb6f"
     },
     {
       "name": "made-chain-31",
@@ -275,12 +275,12 @@
     },
     {
       "name": "short-10000",
-      "cases": 18,
-      "asset": "negative-short-10000.json.xz",
-      "asset_bytes": 34064,
-      "asset_sha256": "4112c8d8cb19c6a2d9f8d78ac1362ff0e1633921049702f8a1212d716e571ae9",
-      "bytes": 2505890,
-      "sha256": "1969276df7a8f0d4dc79e72bd347691b06f5667b8b19c14b77a8d59cf6bb5194"
+      "cases": 17,
+      "asset": "negative-short-10000-2.json.xz",
+      "asset_bytes": 33276,
+      "asset_sha256": "609cf2c7dd17a779d2a55ef3db5e0d1e5259ec1193baae13ab7cbebf1a902b8a",
+      "bytes": 2487497,
+      "sha256": "9e909fd0aa5d88f9adf64cf424678aaafc4327b1fc08e4dc32a3102231fd8b6d"
     }
   ]
 }

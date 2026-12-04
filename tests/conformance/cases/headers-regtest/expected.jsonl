@@ -1,4 +1,4 @@
-{"format": "dogelib-case-results/1", "group": "headers-regtest", "group_sha256": "4d04fda034d559c10d58f9a13a05f866251c19fca8fee15bc55ad1bf8c86425c"}
+{"format": "dogelib-case-results/1", "group": "headers-regtest", "group_sha256": "f4af8daa074d4bd093a1ee4817588029b8ada075d036d272c332d0ba126ddb6f"}
 {"case": "control", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
 {"case": "001-late-legacy-block-3077", "dos": 100, "failed_at": 0, "reject_code": 16, "reject_reason": "late-legacy-block", "valid": false}
 {"case": "002-bad-diffbits-3090", "dos": 100, "failed_at": 1, "reject_code": 16, "reject_reason": "bad-diffbits", "valid": false}

@@ -1,4 +1,4 @@
-{"format": "dogelib-case-results/1", "group": "headers-auxpow-activation", "group_sha256": "1f5539a9596a9d2b74341721caecd6b81c747051140f19bdbce2b5c14c9f5514"}
+{"format": "dogelib-case-results/1", "group": "headers-auxpow-activation", "group_sha256": "2f13c7042120323edacf1121f666f5974265390dfa6339cc82a87db6498f1fc6"}
 {"case": "control", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
 {"case": "001-accepted", "dos": null, "failed_at": null, "reject_code": null, "reject_reason": null, "valid": true}
 {"case": "002-bad-prevblk-3231", "dos": 10, "failed_at": 0, "reject_code": 0, "reject_reason": "bad-prevblk", "valid": false}

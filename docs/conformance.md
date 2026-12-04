@@ -689,6 +689,8 @@ A committed file in the format `dogelib-case-assets/1` is a JSON object with the
 | `groups` | A list with one object for each group: `name`, `cases`, and `asset`, `asset_bytes`, `asset_sha256`, `bytes` and `sha256` |
 
 `asset`, `asset_bytes` and `asset_sha256` are the name, the size and the SHA-256 of the compressed asset.
+The name is `negative-<name>.json.xz`, or `negative-<name>-<n>.json.xz` with `n` 2 or more for a group that changed after its upload.
+A published asset keeps its bytes, and the assets file of a commit names the asset of each group at that commit.
 `bytes` and `sha256` are the size and the SHA-256 of the group file.
 The address of an asset is `https://github.com/<repository>/releases/download/<tag>/<asset>`.
 

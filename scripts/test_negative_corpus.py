@@ -10,7 +10,12 @@ It checks that:
   expected results and their `SHA256SUMS`. Each planted fault of a copy fails it: another format, a
   malformed tag, a missing group, an added group, groups out of order, a group on E1, another
   `sha256`, another number of cases, an asset above 2 MB, assets above 25 MB, and a changed
-  expected-results file.
+  expected-results file. So do an asset name with the revision 1 or a leading zero, and the asset
+  name of another group.
+- `groups` drops a case whose request repeats an earlier one, and refuses a repeated request with
+  another expectation.
+- `pack` keeps the asset name of a group whose asset bytes are those of the assets file, and gives
+  a changed group the next revision: `negative-<group>-2.json.xz`, then `-3`.
 - The coverage of a set of groups lacks nothing when every site and condition has a case, and names
   each one that is missing, and a site outside the corpus.
 - `fetch` restores a made group from a local assets directory, and fails on an asset with another
@@ -73,6 +78,11 @@ def committed() -> None:
         'another sha256': lambda r: r['groups'][0].update(sha256='00' * 32),
         'another number of cases': lambda r: r['groups'][0].update(cases=r['groups'][0]['cases'] + 1),
         'an asset above 2 MB': lambda r: r['groups'][0].update(asset_bytes=big),
+        'an asset name with the revision 1': lambda r: r['groups'][0].update(
+            asset=f"negative-{r['groups'][0]['name']}-1.json.xz"),
+        'an asset name with a leading zero': lambda r: r['groups'][0].update(
+            asset=f"negative-{r['groups'][0]['name']}-02.json.xz"),
+        'the asset of another group': lambda r: r['groups'][0].update(asset=r['groups'][1]['asset']),
         'assets above 25 MB': lambda r: [g.update(asset_bytes=nc.GROUP_XZ_MAX) for g in r['groups']],
     }
     with tempfile.TemporaryDirectory() as directory:
@@ -94,6 +104,71 @@ def committed() -> None:
         first.write_text(first.read_text().replace('\n', ' \n', 1))
         check(quiet(nc.check, None, nc.ASSETS_FILE, cases) != 0, 'the check passes with a changed expected-results file')
     print('ok cases.json: the committed file and its planted faults')
+
+
+def repeats() -> None:
+    """`distinct` drops a case whose request repeats an earlier one, and refuses one request with two
+    expectations."""
+    control = ({'rule': 'control'}, {'op': 'block.validate', 'blocks_hex': ['00']}, None)
+    other = ({'rule': 'other'}, {'op': 'block.validate', 'blocks_hex': ['01']}, {'site': 's'})
+    again = ({'rule': 'again'}, dict(control[1]), None)
+    import contextlib
+    import io
+    with contextlib.redirect_stderr(io.StringIO()):
+        check(nc.distinct('g', [control, other, again]) == [control, other], 'a repeated request stays')
+        check(nc.distinct('g', [control, other]) == [control, other], 'distinct drops a case of its own request')
+        try:
+            nc.distinct('g', [control, (again[0], again[1], {'site': 's'})])
+            check(False, 'one request with two expectations passes')
+        except nc.CorpusError:
+            pass
+    print('ok repeats: a repeated request is dropped, and one with another expectation is refused')
+
+
+def asset_names() -> None:
+    """`pack` keeps the name of an asset whose bytes are published, and gives a changed group the next
+    revision. `check` accepts a revision of 2 or more."""
+    def group(name: str, cls: str) -> dict:
+        return {'format': 'dogelib-block-cases/1', 'group': name,
+                'seed': {'source': name, 'height': 1, 'hash_display': None},
+                'request': {'op': 'block.validate', 'mode': 'allow_witness', 'check_pow': False,
+                            'check_merkle_root': True, 'adjusted_time': 1, 'chain': [],
+                            'bip34_ancestor_hex': None, 'coins': []},
+                'cases': [{'case': 'control', 'class': 'Control', 'site': None, 'replace': {}, 'blocks_hex': ['00']},
+                          {'case': 'x', 'class': cls, 'site': None, 'replace': {}, 'blocks_hex': ['01']}]}
+
+    with tempfile.TemporaryDirectory() as directory:
+        d = pathlib.Path(directory)
+        (d / 'work' / 'groups').mkdir(parents=True)
+        (d / 'cases').mkdir()
+        (d / 'cases' / 'SHA256SUMS').write_text('')
+        old = (nc.ASSETS_FILE, nc.CASES_DIR)
+        nc.ASSETS_FILE, nc.CASES_DIR = d / 'cases.json', d / 'cases'
+        args = type('Args', (), {'work': str(d / 'work'), 'assets': str(d / 'assets'), 'tag': 't'})()
+        try:
+            def pack() -> dict:
+                for name in 'abc':
+                    (d / 'work' / 'groups' / f'{name}.json').write_text(json.dumps(groups[name]))
+                quiet(nc.pack, args)
+                return {e['name']: e['asset'] for e in json.loads(nc.ASSETS_FILE.read_text())['groups']}
+
+            groups = {name: group(name, 'One') for name in 'abc'}
+            check(pack() == {n: f'negative-{n}.json.xz' for n in 'abc'}, 'new groups do not get the revision 1')
+            groups['b'] = group('b', 'Two')
+            release = json.loads(nc.ASSETS_FILE.read_text())
+            release['groups'][2]['asset'] = 'negative-c-2.json.xz'
+            nc.ASSETS_FILE.write_text(json.dumps(release))
+            groups['c'] = group('c', 'Two')
+            names = pack()
+            check(names == {'a': 'negative-a.json.xz', 'b': 'negative-b-2.json.xz', 'c': 'negative-c-3.json.xz'},
+                  f'pack gives the names {names}')
+            check(sorted(p.name for p in (d / 'assets').iterdir()) == sorted(
+                ['negative-a.json.xz', 'negative-b.json.xz', 'negative-b-2.json.xz', 'negative-c.json.xz',
+                 'negative-c-3.json.xz']), 'pack writes other assets')
+            check(nc.load_assets()['groups'][1]['asset'] == 'negative-b-2.json.xz', 'the revision 2 does not load')
+        finally:
+            nc.ASSETS_FILE, nc.CASES_DIR = old
+    print('ok asset names: a published asset keeps its name, a changed group gets the next revision')
 
 
 def coverage() -> None:
@@ -301,6 +376,8 @@ def main() -> int:
     signal_at_start()
     committed()
     dirty_record()
+    asset_names()
+    repeats()
     coverage()
     fetch_and_run()
     descendants()

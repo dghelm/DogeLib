@@ -35,7 +35,9 @@ have a case (section 8.4).
 `record` copies the harness's results to `tests/conformance/cases/<group>/expected.jsonl`, writes
 their `SHA256SUMS`, and writes the tables of the groups in `tests/generators.toml`. `pack` compresses
 each group with xz, checks the budget of section 8.5, and writes `tests/conformance/cases.json` in
-the format `dogelib-case-assets/1`. `check` checks that file against the committed expected
+the format `dogelib-case-assets/1`. A group whose published asset had other bytes gets the next
+name, such as `negative-<group>-2.json.xz`, so that the bytes of a published name never change.
+`check` checks that file against the committed expected
 results. `fetch` restores the groups from the release, and `run` runs a dogelib-oracle/1 program on
 every group and runs the checker on its results in both modes. All groups share one deadline,
 `--seconds`, and each program gets only the time that is left.
@@ -198,6 +200,23 @@ def is_control(plan: dict) -> bool:
     return plan['expected'] is None and not plan['mutations'] and not plan.get('unnamed')
 
 
+def distinct(name: str, rows: list[tuple[dict, dict, dict | None]]) -> list[tuple[dict, dict, dict | None]]:
+    """The rows without each one whose request repeats the request of an earlier row, which would test
+    nothing new. A repeated request must have the expectation of the earlier row."""
+    seen, out = {}, []
+    for row in rows:
+        key = canonical(row[1])
+        if key in seen:
+            if seen[key] != row[2]:
+                raise CorpusError(f'{name}: one request with two expectations')
+            print(f"{name}: dropped a case that repeats an earlier request: {row[0].get('rule', '')[:60]}",
+                  file=sys.stderr)
+            continue
+        seen[key] = row[2]
+        out.append(row)
+    return out
+
+
 def build_plans(plans: list[dict], signer: str) -> list[tuple[dict, dict]]:
     """Each plan with its one request. Made spends get the signatures of `signer`, as in make_cases."""
     collect = cb.Collect()
@@ -264,7 +283,8 @@ def make_group(name: str, seed: dict, rows: list[tuple[dict, dict, dict | None]]
         if set(request) != set(shared) | {field}:
             raise CorpusError(f'{name}: a request with other keys')
         case_name = 'control' if i == 0 else f'{i:03d}-{slug(expected)}'
-        cls = plan['class'][0] if isinstance(plan['class'], list) else plan['class']
+        # The control of each group has the class Control, which no other case has (docs/conformance.md).
+        cls = ccr.CONTROL if i == 0 else plan['class'][0] if isinstance(plan['class'], list) else plan['class']
         site = None if expected is None else f"src/validation.cpp:{cb.SITES[expected['site']][2]}"
         replace = {k: request[k] for k in shared if request[k] != shared[k]}
         cases.append({'case': case_name, 'class': cls, 'site': site, 'replace': replace, field: request[field]})
@@ -307,9 +327,10 @@ def groups(args) -> int:
             rows[name].append(controls[0])
         rows[name].remove(controls[0])
         rows[name].insert(0, controls[0])
+        rows[name] = distinct(name, rows[name])
     mined = mined_cases()
     control = next(r for r in mined if r[2] is None)
-    rows['made-chain-31'] = [control] + [r for r in mined if r is not control]
+    rows['made-chain-31'] = distinct('made-chain-31', [control] + [r for r in mined if r is not control])
     seeds['made-chain-31'] = {'source': 'made-chain', 'height': mc.CASES_HEIGHT, 'hash_display': None}
     out = pathlib.Path(args.work)
     (out / 'groups').mkdir(parents=True, exist_ok=True)
@@ -544,9 +565,29 @@ oracle_seconds = {entry["oracle_seconds"]}
     return 0
 
 
+def asset_name(name: str, revision: int) -> str:
+    """The asset of the group `name`. A group whose content changes after its upload gets the next
+    revision, so that a published asset keeps its bytes under its name."""
+    return f'negative-{name}.json.xz' if revision == 1 else f'negative-{name}-{revision}.json.xz'
+
+
+def asset_revision(name: str, asset) -> int | None:
+    """The revision of an asset name of the group `name`, or None for another name."""
+    if not isinstance(asset, str):
+        return None
+    if asset == asset_name(name, 1):
+        return 1
+    prefix, suffix = f'negative-{name}-', '.json.xz'
+    number = asset[len(prefix):-len(suffix)] if asset.startswith(prefix) and asset.endswith(suffix) else ''
+    if not number.isascii() or not number.isdigit() or number.startswith('0') or int(number) < 2:
+        return None
+    return int(number)
+
+
 def pack(args) -> int:
     work, assets = pathlib.Path(args.work), pathlib.Path(args.assets)
     assets.mkdir(parents=True, exist_ok=True)
+    published = {e['name']: e for e in load_assets()['groups']} if ASSETS_FILE.exists() else {}
     entries, total = [], 0
     for path in sorted((work / 'groups').glob('*.json')):
         group, _ = ccr.read_group(str(path))
@@ -557,10 +598,17 @@ def pack(args) -> int:
         if len(data) > GROUP_XZ_MAX:
             raise CorpusError(f'{path.stem}: {len(data)} bytes after xz, above the budget of {GROUP_XZ_MAX}')
         total += len(data)
-        asset = f'negative-{path.stem}.json.xz'
+        old = published.get(path.stem)
+        asset_sha256 = hashlib.sha256(data).hexdigest()
+        if old is None:
+            asset = asset_name(path.stem, 1)
+        elif old['asset_sha256'] == asset_sha256:
+            asset = old['asset']
+        else:
+            asset = asset_name(path.stem, asset_revision(path.stem, old['asset']) + 1)
         (assets / asset).write_bytes(data)
         entries.append({'name': path.stem, 'cases': len(group['cases']), 'asset': asset, 'asset_bytes': len(data),
-                        'asset_sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(content),
+                        'asset_sha256': asset_sha256, 'bytes': len(content),
                         'sha256': hashlib.sha256(content).hexdigest()})
         print(f'{asset}: {len(data)} bytes, {len(content)} bytes decompressed')
     if total > TOTAL_XZ_MAX:
@@ -590,7 +638,7 @@ def load_assets(path: pathlib.Path | None = None) -> dict:
         raise CorpusError(f'{path}: no group')
     for entry in groups_:
         if (not isinstance(entry, dict) or sorted(entry) != keys or not frb.is_name(entry['name'])
-                or entry['asset'] != f"negative-{entry['name']}.json.xz" or not frb.is_count(entry['cases'])
+                or asset_revision(entry['name'], entry['asset']) is None or not frb.is_count(entry['cases'])
                 or not frb.is_count(entry['bytes']) or not frb.is_count(entry['asset_bytes'])
                 or not frb.is_sha256(entry['sha256']) or not frb.is_sha256(entry['asset_sha256'])):
             raise CorpusError(f'{path}: malformed group entry {entry!r:.80}')

@@ -553,6 +553,20 @@ It reads one response line for each case, and writes the results file.
 A refused request, a missing record or a nonzero exit status fails the run, and the script writes no results file.
 It uses the Python standard library and `scripts/children.py`, which starts and stops the program.
 
+The committed assets file is `tests/conformance/cases.json`.
+To do the steps for every group with such a program, run:
+
+```bash
+python3 -I scripts/negative_corpus.py fetch
+python3 -I scripts/negative_corpus.py run .lake/build/bin/dogelib-oracle
+```
+
+`fetch` downloads each asset to `build/negative`, and checks both sizes and both SHA-256 values.
+Add the names of groups to fetch only those groups, or `--assets DIR` to read the assets from a directory.
+`run` runs the program on each group with `scripts/case_results.py`, then runs the checker in both modes.
+All groups share one deadline of 300 seconds, which `--seconds` changes.
+At the deadline, or on a signal, `run` kills the program and fails.
+
 ### The group: `dogelib-block-cases/1`
 
 A group file is one JSON object with exactly these keys:

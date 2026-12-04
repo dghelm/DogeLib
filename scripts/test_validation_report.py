@@ -88,6 +88,8 @@ class Release(unittest.TestCase):
         for consumer, maker in (('snapshot-range-short-form', 'mainnet-block-ranges'),
                                 ('core-pass-self-test', 'core-comparison'),
                                 ('conformance-corpus-short-and-d', 'build'),
+                                ('negative-corpus-groups', 'build'),
+                                ('negative-corpus-comparison', 'core-comparison'),
                                 ('core-harness-state', 'core-comparison'),
                                 ('impact-tools-self-test', 'proposal-oracle'),
                                 ('comparator-self-test', 'proposal-oracle'),
@@ -319,6 +321,7 @@ class Reports(unittest.TestCase):
                               '(cd tests/block/made-chain && sha256sum -c SHA256SUMS) && '
                               '(cd tests/block/regtest-header-sequences && sha256sum -c SHA256SUMS) && '
                               '(cd tests/conformance && sha256sum -c SHA256SUMS) && '
+                              '(cd tests/conformance/cases && sha256sum -c SHA256SUMS) && '
                               '(cd tests/proposals/impact/runs && sha256sum -c SHA256SUMS) && '
                               '(cd tests/script/campaign && sha256sum -c SHA256SUMS) && '
                               '(cd tests/script/corpus && sha256sum -c SHA256SUMS) && '
@@ -410,6 +413,14 @@ class Reports(unittest.TestCase):
                              '--output build/range-runs/A .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'conformance-corpus-self-test': 'python3 -I scripts/test_conformance.py',
             'negative-corpus-self-test': 'python3 -I scripts/test_case_corpus.py',
+            'negative-corpus-tools-self-test': 'python3 -I scripts/test_negative_corpus.py',
+            'negative-corpus-groups': 'python3 -I scripts/negative_corpus.py fetch && '
+                                      'python3 -I scripts/negative_corpus.py run .lake/build/bin/dogelib-oracle',
+            'negative-corpus-comparison': 'python3 -I scripts/conformance.py fetch && '
+                                          'python3 -I scripts/negative_corpus.py groups --signer build/core-harness/core-signer '
+                                          'build/core-harness/core-oracle && '
+                                          'python3 -I scripts/negative_corpus.py compare .lake/build/bin/dogelib-oracle '
+                                          'build/core-harness/core-oracle',
             'conformance-corpus-short-and-d': 'python3 -I scripts/conformance.py fetch short D && '
                                               'python3 -I scripts/range_results.py --range short --request build/conformance/short/request.json '
                                               '--blocks build/conformance/short/fixture/blocks.bin --output build/conformance/short/results.jsonl '

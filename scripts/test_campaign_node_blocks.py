@@ -9,6 +9,8 @@ It checks that:
   the same on each build.
 - The committed made mainnet chain passes `made_chain.py --check`. A changed nonce, a changed block, a
   missing height and another genesis block fail it.
+- The committed mined cases pass `made_chain.py --check-cases`. A changed nonce, a changed hash, a missing
+  case, cases in another order, another expected reason and another chain fail it.
 - Each chain has the candidates of exit condition 2 and a control, and each candidate names its site.
 - The inventory holds each reject site of the tables of sections 3.2 and 3.3, 47 as the record declares,
   and they are the sites of scripts/campaign_blocks.py. A record without a row, another declared count and
@@ -421,7 +423,30 @@ def chains():
             path.write_text(json.dumps(changed))
             check(mc.check(path) != 0, f'the check of the made chain passes with {name}')
     print('ok chains: both genesis blocks, the regtest chain, the committed made chain and its four faults')
+    mined_cases()
     return regtest
+
+
+def mined_cases():
+    """The mined cases of the negative corpus (design record 0013, stage 5, decision 16)."""
+    check(mc.check_cases(mc.CASES_DEFAULT) == 0, 'the committed mined cases fail their check')
+    data = json.loads(mc.CASES_DEFAULT.read_text())
+    faults = {
+        'a changed nonce': lambda d: d['cases'][2].update(nonce=d['cases'][2]['nonce'] ^ 1),
+        'a changed hash': lambda d: d['cases'][4].update(hash_display='00' * 32),
+        'a missing case': lambda d: d['cases'].pop(5),
+        'cases in another order': lambda d: d['cases'].insert(0, d['cases'].pop(1)),
+        'another expected reason': lambda d: d['cases'][0].update(expected='bad-txns-vin-empty'),
+        'another chain': lambda d: d.update(chain_sha256='00' * 32),
+    }
+    with tempfile.TemporaryDirectory() as directory:
+        for name, fault in faults.items():
+            changed = copy.deepcopy(data)
+            fault(changed)
+            path = pathlib.Path(directory) / 'cases.json'
+            path.write_text(json.dumps(changed))
+            check(mc.check_cases(path) != 0, f'the check of the mined cases passes with {name}')
+    print(f'ok mined cases: {len(data["cases"])} cases and their six faults')
 
 
 def candidates(regtest):

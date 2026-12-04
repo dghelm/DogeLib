@@ -3,23 +3,29 @@
 Every script of design record 0013 that starts a program starts it here, and every one of its
 entry points runs inside `guard`. The rules hold by construction:
 
-1. SIGTERM, SIGHUP and SIGINT have one handler, `record`. It records the first signal and returns.
-   It never raises, so no exception can arrive between two statements of a caller.
+1. SIGTERM, SIGHUP and SIGINT have one handler, `record`. It assigns the first signal to SIGNUM
+   and returns. It makes no call, so it takes no lock and never raises. A signal can arrive while
+   any code of the main thread holds a lock, even inside `record` itself, and the handler still
+   returns. No exception can arrive between two statements of a caller.
 2. `spawn` refuses to start a child outside `guard`. Under LOCK it checks for a recorded signal,
    starts the child in a session of its own, and registers it. Nothing between the start and the
    registration can raise.
 3. A recorded signal is acted on only at a checkpoint, where `Stopped` is raised from ordinary
    code: in `checkpoint`, in each slice of `communicate`, `wait` and `sleep`, in `spawn`, and at the
-   end of `guard`.
+   end of `guard`. Every wait polls SIGNUM in slices of SLICE seconds.
 4. `reap` kills what is left of a child's process group and waits for the child, and `guard` reaps
    every child that is still registered when it ends. Neither checks for a signal, so a signal
    during the cleanup is recorded and does not interrupt it.
 
 Python runs a signal handler in the main thread, whichever thread the kernel chose. So the rules
 hold for the children of worker threads too: a worker sees the recorded signal at its next
-checkpoint, and a child that a worker starts after the signal is refused under LOCK.
+checkpoint, and a child that a worker starts after the signal is refused under LOCK. The handler
+runs only when the main thread runs Python code. A signal that the kernel gives to a worker does not
+wake a main thread that waits without a timeout, so the main thread waits for workers only through
+`results`, in slices.
 """
 
+import concurrent.futures
 import contextlib
 import os
 import signal
@@ -32,8 +38,9 @@ HANDLED = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 SLICE = 0.05
 LOCK = threading.RLock()
 CHILDREN = set()
-STATE = {'signum': None, 'depth': 0, 'previous': None}
-STOP = threading.Event()
+# The first recorded signal, or None. Only `record` and `reset` assign it.
+SIGNUM = None
+STATE = {'depth': 0, 'previous': None}
 
 
 class Stopped(BaseException):
@@ -50,20 +57,23 @@ class NoGuard(RuntimeError):
 
 
 def record(signum, frame):
-    """The handler of the handled signals: record the first one. It never raises."""
-    if STATE['signum'] is None:
-        STATE['signum'] = signum
-    STOP.set()
+    """The handler of the handled signals: record the first one. It makes no call and takes no lock,
+    so it returns even when the signal arrives while a lock is held. test_children.py checks that its
+    body makes no call."""
+    global SIGNUM
+    if SIGNUM is None:
+        SIGNUM = signum
 
 
 def stopped() -> bool:
-    return STOP.is_set()
+    return SIGNUM is not None
 
 
 def checkpoint() -> None:
     """Raise Stopped if a signal was recorded."""
-    if STOP.is_set():
-        raise Stopped(STATE['signum'])
+    signum = SIGNUM
+    if signum is not None:
+        raise Stopped(signum)
 
 
 def guarded() -> bool:
@@ -100,8 +110,8 @@ def guard():
 
 def reset() -> None:
     """Forget a recorded signal, for a test that runs several stops in one process."""
-    STATE['signum'] = None
-    STOP.clear()
+    global SIGNUM
+    SIGNUM = None
 
 
 def spawn(arguments, **options) -> subprocess.Popen:
@@ -155,17 +165,21 @@ def reap_all() -> None:
 
 
 def _sliced(call, timeout):
+    """Call `call(part)` with parts of at most SLICE seconds until it returns, with a checkpoint before
+    each. After `timeout` seconds, raise TimeoutExpired with the output of the last part, which holds
+    what `Popen.communicate` read so far."""
     end = None if timeout is None else time.monotonic() + timeout
+    last = None
     while True:
         checkpoint()
         part = SLICE if end is None else min(SLICE, end - time.monotonic())
         if part <= 0:
-            raise subprocess.TimeoutExpired('child', timeout)
+            raise subprocess.TimeoutExpired('child', timeout, output=last and last.output,
+                                            stderr=last and last.stderr)
         try:
             return call(part)
-        except subprocess.TimeoutExpired:
-            if end is not None and time.monotonic() >= end:
-                raise subprocess.TimeoutExpired('child', timeout) from None
+        except subprocess.TimeoutExpired as error:
+            last = error
 
 
 def feed(child: subprocess.Popen, data) -> None:
@@ -201,9 +215,34 @@ def wait(child: subprocess.Popen, timeout=None) -> int:
 
 
 def sleep(seconds: float) -> None:
-    """Sleep, and return early at a recorded signal by raising Stopped."""
-    STOP.wait(max(0.0, seconds))
-    checkpoint()
+    """Sleep in slices of SLICE seconds, with a checkpoint before each and at the end."""
+    end = time.monotonic() + max(0.0, seconds)
+    while True:
+        checkpoint()
+        part = min(SLICE, end - time.monotonic())
+        if part <= 0:
+            return
+        time.sleep(part)
+
+
+def results(futures) -> list:
+    """The results of `futures`, in order. The main thread waits in slices of SLICE seconds, with a
+    checkpoint before each, so that a signal that the kernel gave to a worker runs its handler within a
+    slice. If a future raises, wait for the others too, then raise the first error, so that no worker
+    still runs when the caller's pool shuts down."""
+    values, first = [], None
+    for future in futures:
+        while not future.done():
+            checkpoint()
+            concurrent.futures.wait([future], timeout=SLICE)
+        try:
+            values.append(future.result())
+        except Exception as error:
+            first = first or error
+            values.append(None)
+    if first is not None:
+        raise first
+    return values
 
 
 def run(arguments, data=None, timeout=None, **options) -> subprocess.CompletedProcess:

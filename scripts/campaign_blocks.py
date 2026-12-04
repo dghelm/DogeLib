@@ -33,6 +33,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 
+import children  # noqa: E402
 from compare_core import compare as compare_core  # noqa: E402
 from oracle_block_check import (COIN, MAX_MONEY, NULL_PREVOUT, compact_size, fixture_blocks, genesis_block,  # noqa: E402
                                 le, merkle_duplication, one_push, padded, root_of, scrypt_of, sha256d,
@@ -2252,7 +2253,8 @@ def run(args, cases=None, revisions=None) -> dict:
                 lean_out.update((r['id'], x) for (_, _, r), x in zip(light, res['responses']))
         with ThreadPoolExecutor(max_workers=getattr(args, 'jobs', 4)) as pool:
             futures = [(pool.submit(execute_side, args.oracle, [r]), (i, r)) for i, _, r in heavy]
-            results = [(future.result(), item) for future, item in futures]
+            # The main thread waits in slices, so that a signal given to a worker stops the batch.
+            results = list(zip(children.results([future for future, _ in futures]), [item for _, item in futures]))
         for res, (i, r) in results:
             if res is None:
                 return None

@@ -49,23 +49,45 @@ def selected_cases(names, seed):
             for j, (name, i, request) in enumerate(cases)]
 
 
+# After a timeout, the output is read for at most DRAIN seconds, and at most DRAIN_SHARE of the timeout.
+DRAIN = 1.0
+DRAIN_SHARE = 0.1
+
+
 def run_captured(program, args, data, timeout, capture):
     """Capture bytes losslessly, including invalid UTF-8 and output before a timeout. The child starts
     and ends through `children` (scripts/children.py): a recorded signal raises `children.Stopped`
     before the start or at a slice of the wait, and the child's process group is killed and reaped on
-    every way out. The twins of R4 run this in worker threads under the same rules."""
+    every way out. The twins of R4 run this in worker threads under the same rules.
+
+    The program gets `timeout` less a drain budget. After a timeout its group is killed, and the
+    output is read for at most that budget. A descendant in a session of its own can hold the pipes
+    open past the drain: the call then closes them and keeps the output read so far. The call reports
+    the timeout at `timeout` seconds, neither earlier nor later, so that a caller whose `timeout` is
+    the time left before its deadline sees the deadline passed."""
+    drain = min(DRAIN, timeout * DRAIN_SHARE)
+    end = time.monotonic() + timeout
     proc = children.spawn([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE)
     timed_out = False
     try:
         try:
-            out, err = children.communicate(proc, data.encode(), timeout)
+            out, err = children.communicate(proc, data.encode(), timeout - drain)
         except subprocess.TimeoutExpired:
             timed_out = True
             children.kill(proc)
-            out, err = children.communicate(proc)
+            try:
+                out, err = children.communicate(proc, timeout=drain)
+            except subprocess.TimeoutExpired as error:
+                # A descendant in a session of its own holds the pipes open. Keep what was read.
+                out, err = error.output or b'', error.stderr or b''
+                for pipe in (proc.stdout, proc.stderr):
+                    pipe.close()
     finally:
         children.reap(proc)
+    if timed_out:
+        # A caller tells a timeout at its deadline by the clock, so the call ends at its timeout.
+        children.sleep(end - time.monotonic())
     capture.update(stdout=out.decode('utf-8', errors='surrogateescape'),
                    stderr=err.decode('utf-8', errors='surrogateescape'), returncode=proc.returncode)
     try:

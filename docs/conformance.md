@@ -535,7 +535,7 @@ CHECK
 ```
 
 Then run your program on the cases of `<group>.json`, write `results.jsonl`, and run `python3 -I check_case_results.py --group <group>.json results.jsonl expected.jsonl`.
-The expected results come from the same commit, and [provenance](#provenance) says how they were made.
+The expected results come from the same commit, and [provenance of the groups](#provenance-of-the-groups) says how to check them.
 
 The checker prints `PASS` with its mode and exits with status 0 when the results agree.
 It prints the first difference and exits with status 1 when they disagree.
@@ -704,6 +704,18 @@ The checker had to pass on the oracle's results against the harness's results, i
 The expected results are the harness's results.
 
 [`tests/generators.toml`](../tests/generators.toml) records the run of each group, and `tests/conformance/cases/SHA256SUMS` pins each file.
+
+The release holds only the groups.
+The expected results, `SHA256SUMS` and `tests/conformance/cases.json` are files of the DogeLib repository, and the same commit holds all of them.
+So a reader authenticates the expected results through a commit that they trust, such as the commit of a DogeLib release tag:
+
+1. Fetch `tests/conformance/cases/SHA256SUMS` and the expected results of the group from that commit, as in [Run a group](#run-a-group).
+2. Check them with `sha256sum -c --ignore-missing SHA256SUMS`, with each file at its path under that directory, such as `genesis-5/expected.jsonl`.
+3. Check the group asset against `cases.json` of the same commit, as the commands of [Run a group](#run-a-group) do.
+
+The tag of the release, `negative-corpus-2026-12-04`, points at commit `607a138` of `main`, which holds none of these files.
+So the tag does not authenticate the expected results.
+The SHA-256 values of `cases.json` bind the groups to the commit that holds the expected results.
 
 ## Versions
 

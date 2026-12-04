@@ -51,6 +51,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -434,11 +435,11 @@ def compare(args) -> int:
             (work / 'results' / f'{name}.{side}.jsonl').write_text(
                 ''.join(json.dumps(x, sort_keys=True) + '\n' for x in [head] + lines[side]))
         for mode in ([], ['--verdict-only']):
-            done = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/check_case_results.py'), *mode,
-                                   '--group', str(path), str(work / 'results' / f'{name}.oracle.jsonl'),
-                                   str(work / 'results' / f'{name}.core.jsonl')], capture_output=True, text=True)
-            if done.returncode != 0:
-                failures.append(f'{name}: the checker fails on the oracle: {done.stdout.strip()}')
+            code, out, err = in_session([sys.executable, '-I', str(ROOT / 'scripts/check_case_results.py'), *mode,
+                                         '--group', str(path), str(work / 'results' / f'{name}.oracle.jsonl'),
+                                         str(work / 'results' / f'{name}.core.jsonl')], 600)
+            if code != 0:
+                failures.append(f'{name}: the checker fails on the oracle: {out.strip() or err.strip()}')
         summary[name].update(cases=len(group['cases']), group_sha256=group_sha256,
                              results_sha256=frb.sha256_file(work / 'results' / f'{name}.core.jsonl'))
         print(f"{name}: {len(group['cases'])} cases agree, each at its site; "
@@ -463,10 +464,13 @@ def run_raw(program: list[str], requests: list[dict], timeout: float, keep: path
     text = ''.join(json.dumps(r, sort_keys=True) + '\n' for r in requests)
     keep.mkdir(parents=True, exist_ok=True)
     (keep / 'requests.jsonl').write_text(text)
-    try:
-        done = subprocess.run(program, input=text.encode(), stdout=subprocess.PIPE, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        raise CorpusError(f'{program[0]} ran longer than {timeout} seconds') from None
+    with tempfile.TemporaryFile() as stdin:
+        stdin.write(text.encode())
+        stdin.seek(0)
+        try:
+            done = case_results.run_program(program, stdin, timeout)
+        except case_results.ResultsError as error:
+            raise CorpusError(f'{program[0]}: {error}') from None
     (keep / 'responses.jsonl').write_bytes(done.stdout)
     if done.returncode != 0:
         raise CorpusError(f'{program[0]} exited with status {done.returncode}')
@@ -669,41 +673,50 @@ def fetch(args) -> int:
 
 
 def in_session(command: list[str], timeout: float) -> tuple[int, str, str]:
-    """Run `command` in a session of its own, and stop its process group on every way out. At the
-    deadline or on a signal, the group first gets SIGTERM, so that `case_results.py` can kill the
-    program that it started, and SIGKILL after five seconds. After a normal end, what is left of the
-    group gets SIGKILL."""
-    child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                             start_new_session=True)
+    """Run `command` in a session of its own, and stop its process group on every way out. The
+    handled signals wait from the start of the command until the cleanup is in place
+    (`case_results.start_in_session`). At the deadline or on a signal, the group first gets SIGTERM,
+    so that `case_results.py` can kill the program that it started, and SIGKILL after five seconds.
+    After a normal end, what is left of the group gets SIGKILL."""
+    import signal
+    child, previous = case_results.start_in_session(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                                    text=True)
     try:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
         out, err = child.communicate(timeout=max(timeout, 0.1))
     except subprocess.TimeoutExpired:
-        stop_group(child)
+        stop_group(child, previous)
         try:
             out, err = child.communicate(timeout=5)
         except subprocess.TimeoutExpired:
             out, err = '', ''
         return 124, out, f'the group ran past the deadline: {err}'
     except BaseException:
-        stop_group(child)
+        stop_group(child, previous)
         raise
-    case_results.kill_group(child.pid)
+    case_results.end_session(child, previous)
     return child.returncode, out, err
 
 
-def stop_group(child: subprocess.Popen) -> None:
+def stop_group(child: subprocess.Popen, previous: set) -> None:
+    """SIGTERM to the group, SIGKILL after five seconds, with the handled signals blocked until the
+    child is reaped. Then restore the mask `previous`."""
     import os
     import signal
+    signal.pthread_sigmask(signal.SIG_BLOCK, case_results.handled_signals())
     try:
-        os.killpg(child.pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        pass
-    try:
-        child.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        pass
-    case_results.kill_group(child.pid)
-    child.wait()
+        try:
+            os.killpg(child.pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        case_results.kill_group(child.pid)
+        child.wait()
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 class Stopped(BaseException):
@@ -742,12 +755,13 @@ def run(args) -> int:
             failures.append(f"{entry['name']}: case_results.py: {err.strip()}")
             continue
         for mode in ([], ['--verdict-only']):
-            done = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/check_case_results.py'), *mode,
-                                   '--group', str(group), str(results),
-                                   str(CASES_DIR / entry['name'] / 'expected.jsonl')], capture_output=True, text=True)
-            print(done.stdout.strip())
-            if done.returncode != 0:
-                failures.append(f"{entry['name']}: {done.stdout.strip()}")
+            code, out, err = in_session([sys.executable, '-I', str(ROOT / 'scripts/check_case_results.py'), *mode,
+                                         '--group', str(group), str(results),
+                                         str(CASES_DIR / entry['name'] / 'expected.jsonl')],
+                                        deadline - time.monotonic())
+            print(out.strip())
+            if code != 0:
+                failures.append(f"{entry['name']}: {out.strip() or err.strip()}")
     for failure in failures:
         print('FAIL', failure)
     if failures:

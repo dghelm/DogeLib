@@ -76,7 +76,7 @@ HEADER_GROUP = {
     "request": {"op": "block.header_sequence", "network": "mainnet", "mode": "base", "adjusted_time": 4102444800,
                 "checkpoints_enabled": False, "index": [], "failed_blocks": []},
     "cases": [
-        {"case": "accepted", "class": "Control", "site": None, "replace": {}, "headers": ["00"]},
+        {"case": "control", "class": "Control", "site": None, "replace": {}, "headers": ["00"]},
         {"case": "time-too-new", "class": "Header fields", "site": "src/validation.cpp:3108",
          "replace": {"adjusted_time": 0}, "headers": ["00", "01"]},
     ],
@@ -105,7 +105,7 @@ def block_cases() -> list[dict]:
 
 def header_cases() -> list[dict]:
     return [
-        {"case": "accepted", "valid": True, "failed_at": None, "reject_reason": None, "dos": None, "reject_code": None},
+        {"case": "control", "valid": True, "failed_at": None, "reject_reason": None, "dos": None, "reject_code": None},
         {"case": "time-too-new", "valid": False, "failed_at": 1, "reject_reason": "time-too-new", "dos": 0,
          "reject_code": 16},
     ]
@@ -274,6 +274,10 @@ def test_malformed_groups(work: Path) -> None:
         ("an empty block", case_of(BLOCK_GROUP, 0, blocks_hex=[""]), "is not a list of hexadecimal"),
         ("a null class", case_of(BLOCK_GROUP, 0, **{"class": None}), "class is not a name"),
         ("a site that is a number", case_of(BLOCK_GROUP, 1, site=2001), "site is not a file and line"),
+        ("no case of the class Control", case_of(BLOCK_GROUP, 0, **{"class": "Subsidy and coinbase amount"}),
+         "exactly one case of the class 'Control'"),
+        ("two cases of the class Control", case_of(BLOCK_GROUP, 2, **{"class": "Control"}),
+         "exactly one case of the class 'Control'"),
     ]
     header_faults = [
         ("a null checkpoints_enabled", request_of(HEADER_GROUP, checkpoints_enabled=None),
@@ -285,6 +289,10 @@ def test_malformed_groups(work: Path) -> None:
          case_of(HEADER_GROUP, 1, replace={"index": [{"failed_valid": False, "failed_child": True}]}),
          "replace: the value of index"),
         ("a header that is not hexadecimal", case_of(HEADER_GROUP, 0, headers=["0g"]), "is not a list of hexadecimal"),
+        ("a control of the class of its plan", case_of(HEADER_GROUP, 0, **{"class": "Header index"}),
+         "exactly one case of the class 'Control'"),
+        ("a Control case under another name", case_of(HEADER_GROUP, 0, case="first"),
+         "exactly one case of the class 'Control'"),
     ]
     for number, (name, group, text) in enumerate(block_faults + header_faults):
         path = write_json(work / f"malformed-{number}.json", group)

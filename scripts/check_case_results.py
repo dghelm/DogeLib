@@ -10,7 +10,8 @@ program under test. EXPECTED is the committed expected results of the same group
 
 The check reads all three files strictly. A results file is a start line and then one line for
 each case of the group, in the order of the group, each a JSON object with exactly the keys of its
-kind. The SHA-256 of GROUP must be the `group_sha256` of both files. Each case line names the case
+kind. The group has exactly one case of the class `Control`, the case named `control`. The
+SHA-256 of GROUP must be the `group_sha256` of both files. Each case line names the case
 of the group at its position. A case of block cases has one block object for each block of its
 `blocks_hex`, in order. A case of header cases has the verdict of the whole sequence.
 
@@ -38,6 +39,7 @@ HEAD_KEYS = ("format", "group", "group_sha256")
 BLOCK_CASE_KEYS = ("case", "blocks", "end_set_digest_hex", "end_set_coins")
 HEADER_CASE_KEYS = ("case", "valid", "failed_at", "reject_reason")
 BLOCK_KEYS = ("hash_display", "valid", "reject_reason", "changes_digest_hex", "spent", "created")
+CONTROL = "Control"
 CODE_KEYS = ("dos", "reject_code")
 GROUP_KEYS = ("format", "group", "seed", "request", "cases")
 CASE_KEYS = ("case", "class", "site", "replace")
@@ -161,6 +163,10 @@ def read_group(path: str) -> tuple[dict, str]:
         items = case[field]
         if not isinstance(items, list) or not items or not all(is_bytes_hex(x) for x in items):
             raise Malformed(f"case {case['case']}: {field} is not a list of hexadecimal strings")
+    controls = [case["case"] for case in cases if case["class"] == CONTROL]
+    if controls != ["control"]:
+        raise Malformed(f"the group must have exactly one case of the class {CONTROL!r}, the case named control, "
+                        f"not {controls}")
     return group, hashlib.sha256(data).hexdigest()
 
 

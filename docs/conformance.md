@@ -580,8 +580,9 @@ A case is an object with exactly these keys:
 | `blocks_hex` | The blocks of the case in order, each one all of its bytes as Core serializes it on the network, in hexadecimal |
 
 Each group holds an accepted *control*, the case named `control`.
-In a group of block cases its class is `"Control"`.
-It holds the blocks from the state of the request to the seed block, and Core accepts each of them.
+Its class is `"Control"`, and no other case of the group has that class.
+In a group of block cases it holds the blocks from the state of the request to the seed block.
+Core accepts each of them.
 When the request supplies the chain and the coins below the seed, the control is the seed block alone.
 When the request starts from the empty chain and the empty coins, the control holds each block from the genesis block to the seed.
 Each other case of such a group holds the same blocks below its own, and a program must run them all.
@@ -616,7 +617,6 @@ Its `request` has exactly the keys `op`, `network`, `mode`, `adjusted_time`, `ch
 Each case has the key `headers` in the place of `blocks_hex`: the full headers in order, each in hexadecimal.
 
 The control of a group of header cases is a sequence that Core accepts.
-Its class is the class of the plan that made it.
 The corpus publishes only header cases whose index has no failure flag and whose `failed_blocks` is empty.
 Those flags are node state and not consensus data.
 The results of a header case hold only the parts of the verdict that do not read node state.

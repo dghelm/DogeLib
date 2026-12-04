@@ -23,3 +23,35 @@ The run is `python3 -I scripts/made_chain.py --mine --workers 4` at nice 19, on 
 Each must equal its committed bytes and hash, and its scrypt digest must meet the target.
 The check needs no node and no mining, and CI runs it through `scripts/test_campaign_node_blocks.py`.
 `SHA256SUMS` pins the file, and the gate *Pinned vectors* checks it.
+
+## The mined cases
+
+`cases.json` holds the 12 mined cases of the negative corpus ([design record 0013](../../../docs/design/0013-rejection-paths.md), stage 5, and decision 16).
+Each case is a candidate at height 31 on the 30 blocks of `blocks.json`.
+`campaign_node_blocks.candidates` of `scripts/campaign_node_blocks.py` builds the candidate, and fixes every byte except its nonce.
+There is one candidate for each class of section 5.3 that a chain below height 240 can hold, and one control that Core accepts:
+
+| Class | Case | Reject reason |
+| --- | --- | --- |
+| Transaction form | `inputs-duplicate` | `bad-txns-inputs-duplicate` |
+| Header fields | `time-too-old` | `time-too-old` |
+| Block structure and order | `cb-multiple` | `bad-cb-multiple` |
+| Sizes | `size-1000001` | `bad-blk-length` |
+| Signature operations | `sigops-p2sh` | `bad-blk-sigops`, the site of `ConnectBlock` |
+| Time and finality | `nonfinal-height-coinbase` | `bad-txns-nonfinal` |
+| Witness data | `witness` | `unexpected-witness` |
+| BIP30 and BIP34 | `bip30` | `bad-txns-BIP30` |
+| Coins and inputs | `premature-spend` | `bad-txns-premature-spend-of-coinbase` |
+| Subsidy and coinbase amount | `cb-amount` | `bad-cb-amount` |
+| Scripts | `script-op-return` | `mandatory-script-verify-flag-failed (OP_RETURN was encountered)` |
+| Control | `mature-spend` | None. Core accepts it |
+
+So each case has a real proof of work, and a program can run it with `check_pow` true.
+The file holds the nonce, the hash, the size and the SHA-256 of each block, and not its bytes.
+
+The run is `nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers 4`, on 2026-12-04, and took 756 seconds. The run was at a commit that a rebase replaced with DogeLib commit `70e273e34006e7ef65e13e32b4d6c1ead3b84ca3`, whose two scripts have the SHA-256 values of the run.
+`provenance` in `cases.json` records the command, the SHA-256 of both scripts at that run, the Python version and the machine.
+
+`python3 -I scripts/made_chain.py --check-cases` builds each block again from the chain, the builder and the committed nonce.
+Each block must have its committed hash, size and SHA-256, and its scrypt digest must meet the target.
+CI runs the check through `scripts/test_campaign_node_blocks.py`, and never mines.

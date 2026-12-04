@@ -1,0 +1,155 @@
+{
+ "format": "dogelib-made-cases/1",
+ "network": "mainnet",
+ "chain": "tests/block/made-chain/blocks.json",
+ "chain_sha256": "80b2400f6110ab80e860630a5154be8e67a8f93fdfa809596cfb08210805c3a1",
+ "bits": "0x1e0ffff0",
+ "provenance": {
+  "scripts": {
+   "made_chain.py": "06c14c29b4541202414e2474993728d686108d2810acbc0974a2840786c73d4b",
+   "campaign_node_blocks.py": "c37b282ba8771b942d4e904ef1b20e186d829f664a7e60731da5d1b1530e64de"
+  },
+  "dogelib_commit": "70e273e34006e7ef65e13e32b4d6c1ead3b84ca3",
+  "command": "nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers 4",
+  "workers": 4,
+  "nice": 19,
+  "python": "3.14.8",
+  "machine": "x86_64",
+  "date": "2026-12-04",
+  "seconds": 756
+ },
+ "cases": [
+  {
+   "name": "inputs-duplicate",
+   "cls": "Transaction form",
+   "height": 31,
+   "expected": "bad-txns-inputs-duplicate",
+   "site": "src/validation.cpp:552-557 through CheckBlock, line 2984",
+   "nonce": 389590,
+   "hash_display": "0d52337a9c1b1a57270f72f96f83aff639a0e172bce1b2f5bbc311431b62aff1",
+   "bytes": 265,
+   "sha256": "51a1563a4637a996f8f3ee422e03154afc0396db37358335069fab36d7d36b8f"
+  },
+  {
+   "name": "time-too-old",
+   "cls": "Header fields",
+   "height": 31,
+   "expected": "time-too-old",
+   "site": "src/validation.cpp:3103-3104, the time of the median",
+   "nonce": 538812,
+   "hash_display": "c3cd667158129ba8e92f2037f55a8ef16d2eaa04d9f354d9caf81fc950f87c37",
+   "bytes": 163,
+   "sha256": "c6fc37c90ee43fef84b3f3ae9acbee442a3d3cfa538275c38816cee471f30536"
+  },
+  {
+   "name": "cb-multiple",
+   "cls": "Block structure and order",
+   "height": 31,
+   "expected": "bad-cb-multiple",
+   "site": "src/validation.cpp:2978-2980",
+   "nonce": 4777842,
+   "hash_display": "cd506b6af33a57286d50336e3f76148b5fbc700feffacd7498bea8ee82b06e8f",
+   "bytes": 245,
+   "sha256": "df597ecd13b0529fd562048d596f41b8403daaf721da18972b77c4584b931775"
+  },
+  {
+   "name": "size-1000001",
+   "cls": "Sizes",
+   "height": 31,
+   "expected": "bad-blk-length",
+   "site": "src/validation.cpp:2972-2973, 1,000,001 base bytes",
+   "nonce": 1265793,
+   "hash_display": "be987e2e01f5881f7c0864d3a85ef2d92c61deaaacc8c93950285fa3127c253c",
+   "bytes": 1000001,
+   "sha256": "faa9fd571f4c8f74512b67ded16f5cc7bce0169fcee903909c96ebf836ec9808"
+  },
+  {
+   "name": "sigops-p2sh",
+   "cls": "Signature operations",
+   "height": 31,
+   "expected": "bad-blk-sigops",
+   "site": "src/validation.cpp:1966-1969, 39 P2SH inputs of 520 operations each on outputs of the coinbase. The count precedes CheckInputs (line 1978), which would reject the spend of the coinbase",
+   "nonce": 74376,
+   "hash_display": "69a0bfb0fbcdec48530ce1cbfb70bfe843014ba3f88ae8de99e9f07e5a6a4505",
+   "bytes": 23495,
+   "sha256": "56c8237439dedd5ed290f24d086c677674a074836d0e81f272371f83edde1437"
+  },
+  {
+   "name": "nonfinal-height-coinbase",
+   "cls": "Time and finality",
+   "height": 31,
+   "expected": "bad-txns-nonfinal",
+   "site": "src/validation.cpp:3139-3141, a coinbase with lock time at its height and sequence 0",
+   "nonce": 356006,
+   "hash_display": "f175faa10f389d9f358d90374057772ced71ea3e9fe06ef864ee2fb7c43a3074",
+   "bytes": 163,
+   "sha256": "8851f33e9ddad0e704f6c5f2224dabca140e33cd08fa2646c9e19f9847edeb2f"
+  },
+  {
+   "name": "witness",
+   "cls": "Witness data",
+   "height": 31,
+   "expected": "unexpected-witness",
+   "site": "src/validation.cpp:3184-3187",
+   "nonce": 3244872,
+   "hash_display": "24229ea614f0a3e303499b00b2fe5456eba6c44e6960df5935b2a4184d8cfa7c",
+   "bytes": 229,
+   "sha256": "47d30059e94edca52e49368e740dfa49a4d847772bb9a259b66ddc223b6762a9"
+  },
+  {
+   "name": "bip30",
+   "cls": "BIP30 and BIP34",
+   "height": 31,
+   "expected": "bad-txns-BIP30",
+   "site": "src/validation.cpp:1882-1886, the unspent coinbase of height 5 again",
+   "nonce": 1417372,
+   "hash_display": "0c6a7dd3ede5f08ffef3defc1d6ee83079793ad5f091a35463f3bfc7f974e4fe",
+   "bytes": 163,
+   "sha256": "0a4d962a659f67d462e0b0c0b0cd7f59a952d9fc7b473811cb504831b33407c4"
+  },
+  {
+   "name": "premature-spend",
+   "cls": "Coins and inputs",
+   "height": 31,
+   "expected": "bad-txns-premature-spend-of-coinbase",
+   "site": "src/validation.cpp:1433-1436, a coinbase coin at depth 29",
+   "nonce": 823748,
+   "hash_display": "80cb93e19fadf6250d5217bd58891a760af3edc4d8086582e2eb06052790902a",
+   "bytes": 224,
+   "sha256": "962bd294827eab3f05305f50dfe8556bd6385f2bc23c6833d5d6ee39034b44a1"
+  },
+  {
+   "name": "cb-amount",
+   "cls": "Subsidy and coinbase amount",
+   "height": 31,
+   "expected": "bad-cb-amount",
+   "site": "src/validation.cpp:1996-2001, 1,000,001 DOGE, above the largest random subsidy of 1,000,000 DOGE (src/dogecoin.cpp:138-141), with no fee",
+   "nonce": 3291317,
+   "hash_display": "4dd2f11a0ddab65a8463198402af04fa3758124a618efa4751b7499220a790a7",
+   "bytes": 163,
+   "sha256": "937757f7de70fbe159bca0c59d0b50c885c2486aea0754b658b312d61fecb8c9"
+  },
+  {
+   "name": "script-op-return",
+   "cls": "Scripts",
+   "height": 31,
+   "expected": "mandatory-script-verify-flag-failed (OP_RETURN was encountered)",
+   "site": "src/validation.cpp:1512, the scriptSig OP_RETURN on a coin of OP_TRUE",
+   "nonce": 1065903,
+   "hash_display": "9103d9ebd63e2956f44d1cfd87cba3aac3193521efad5e8a135a65f2d23f49b7",
+   "bytes": 225,
+   "sha256": "e9cd8e944071219afcf582c5d3f362a68953e5a68e7bac2755b6fc160a7b1769"
+  },
+  {
+   "name": "mature-spend",
+   "cls": "Control",
+   "height": 31,
+   "expected": null,
+   "site": "accepted: a coinbase coin at depth 30",
+   "nonce": 409394,
+   "hash_display": "890f71b943bd987259ec6f17f3f44ee8e9eacfc463630cc5b992d59eb97624c9",
+   "bytes": 224,
+   "sha256": "48d6f071aa3e6e0a60e5f979b202db45860a1c199bbb4ab84546340543f7c58f"
+  }
+ ]
+}

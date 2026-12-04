@@ -30,6 +30,7 @@ The construction also holds:
 
 - No listed module starts a process or sets a signal handler except through `children.py`.
 - `spawn` refuses outside `guard`, and `record` returns without raising.
+- An input of 2 MB, larger than the pipe buffer, reaches a child that starts to read late.
 """
 
 import ast
@@ -318,8 +319,30 @@ def construction() -> None:
           'spawn refuses outside guard')
 
 
+def large_input() -> None:
+    """A request larger than the pipe buffer reaches a child that starts to read late, in bytes and in
+    text. Before Python 3.13 the slices of `communicate` alone never wrote the rest of it."""
+    data = 'x' * 2_000_000 + '\n'
+    for text in (False, True):
+        children.reset()
+        with children.guard():
+            child = children.spawn(['sh', '-c', 'sleep 0.3; wc -c'], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=text)
+            try:
+                out, _ = children.communicate(child, data if text else data.encode(), timeout=20)
+            except subprocess.TimeoutExpired:
+                out = 'timeout'
+            finally:
+                children.reap(child)
+        if isinstance(out, bytes):
+            out = out.decode()
+        check(out.strip() == '2000001', f'a large input in {"text" if text else "bytes"}: {out!r}')
+    print('ok large input: 2 MB reaches a child that reads late, in bytes and in text')
+
+
 def main() -> int:
     construction()
+    large_input()
     boundaries()
     for failure in FAILURES:
         print('FAIL', failure)

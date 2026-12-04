@@ -168,15 +168,31 @@ def _sliced(call, timeout):
                 raise subprocess.TimeoutExpired('child', timeout) from None
 
 
+def feed(child: subprocess.Popen, data) -> None:
+    """Write `data` to the child's standard input from a thread of its own, then close it. The child's
+    `stdin` becomes None, so `communicate` only reads. Before Python 3.13, a call of `communicate` that
+    times out before it has written all its input never writes the rest on a later call. A child that
+    ends early only stops the thread."""
+    pipe, child.stdin = child.stdin, None
+
+    def write():
+        try:
+            pipe.write(data)
+        except (OSError, ValueError):
+            pass
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                pipe.close()
+    threading.Thread(target=write, daemon=True).start()
+
+
 def communicate(child: subprocess.Popen, data=None, timeout=None):
     """`child.communicate(data)` in slices of SLICE seconds, with a checkpoint before each. Raise
-    TimeoutExpired after `timeout` seconds. The output of the earlier slices is kept."""
-    first = [True]
-
-    def call(part):
-        payload, first[0] = (data if first[0] else None), False
-        return child.communicate(payload, timeout=part)
-    return _sliced(call, timeout)
+    TimeoutExpired after `timeout` seconds. The output of the earlier slices is kept. `feed` writes
+    `data`."""
+    if data is not None and child.stdin is not None:
+        feed(child, data)
+    return _sliced(lambda part: child.communicate(None, timeout=part), timeout)
 
 
 def wait(child: subprocess.Popen, timeout=None) -> int:

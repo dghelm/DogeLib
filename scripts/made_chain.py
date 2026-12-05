@@ -3,6 +3,8 @@
 Usage:
   python3 -I scripts/made_chain.py --mine [--workers 4] [--output tests/block/made-chain/blocks.json]
   python3 -I scripts/made_chain.py --check [tests/block/made-chain/blocks.json]
+  python3 -I scripts/made_chain.py --mine-cases [--workers 4] [--output tests/block/made-chain/cases.json]
+  python3 -I scripts/made_chain.py --check-cases [tests/block/made-chain/cases.json]
 
 The check B2 of section 6.5 replays a candidate on a node through `getblocktemplate` in the mode
 `proposal`, which judges a block on the node's tip. On mainnet the node needs a chain whose blocks have a
@@ -24,6 +26,13 @@ Each block is fixed except its nonce:
 The coinbase of height 1 can be spent from height 31 (nCoinbaseMaturity 30, src/chainparams.cpp line 92,
 and src/validation.cpp lines 1433 and 1434), so a candidate at height 31 can spend a mature and an
 immature coinbase.
+
+The mined cases of the negative corpus (design record 0013, stage 5, and decision 16) stand on the
+same chain. Each is a candidate at height 31 of `campaign_node_blocks.candidates('mainnet', ...)`: one
+for each class of section 5.3 that a chain below height 240 can hold, and the accepted control
+`mature-spend`. The builder fixes every byte of a candidate except its nonce, and `--mine-cases` mines
+the nonce alone. `cases.json` holds the nonce, the hash, the size and the SHA-256 of each block, and
+`--check-cases` builds each block again from the committed chain and its nonce.
 
 All citations refer to Dogecoin Core at e0a1c157791544e818c901bd9341896965afbf9d.
 """
@@ -51,6 +60,41 @@ SPACING = 60
 TAG = b'DogeLib made chain'
 REWARD = 100_000_000          # 1 DOGE, in koinu
 OP_TRUE = b'\x51'
+CASES_FORMAT = 'dogelib-made-cases/1'
+CASES_DEFAULT = ROOT / 'tests/block/made-chain/cases.json'
+CASES_HEIGHT = HEIGHTS + 1
+CASES_CHAIN = 'tests/block/made-chain/blocks.json'
+# The approved record of the one mining run of the cases (tests/block/made-chain/README.md). The commit is the
+# commit of the run, which a rebase replaced and the history of pull request 224 keeps. The two hashes are those
+# of the scripts at that commit. --check-cases requires the provenance of the file to be exactly this record.
+CASES_RECORD = {
+    'scripts': {'made_chain.py': '06c14c29b4541202414e2474993728d686108d2810acbc0974a2840786c73d4b',
+                'campaign_node_blocks.py': 'c37b282ba8771b942d4e904ef1b20e186d829f664a7e60731da5d1b1530e64de'},
+    'dogelib_commit': '70e273e34006e7ef65e13e32b4d6c1ead3b84ca3',
+    'command': 'nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers 4',
+    'workers': 4,
+    'nice': 19,
+    'python': '3.14.8',
+    'machine': 'x86_64',
+    'date': '2026-12-04',
+    'seconds': 756,
+}
+# One candidate for each class that the made chain can hold (docs/campaign.md, B2, the table of sites),
+# and the accepted control. The names are those of campaign_node_blocks.candidates.
+MINED = {
+    'Transaction form': 'inputs-duplicate',
+    'Header fields': 'time-too-old',
+    'Block structure and order': 'cb-multiple',
+    'Sizes': 'size-1000001',
+    'Signature operations': 'sigops-p2sh',
+    'Time and finality': 'nonfinal-height-coinbase',
+    'Witness data': 'witness',
+    'BIP30 and BIP34': 'bip30',
+    'Coins and inputs': 'premature-spend',
+    'Subsidy and coinbase amount': 'cb-amount',
+    'Scripts': 'script-op-return',
+    'Control': 'mature-spend',
+}
 
 
 def sha256d(data: bytes) -> bytes:
@@ -183,20 +227,151 @@ def check(path: pathlib.Path) -> int:
     return 0
 
 
+def mine_nonce(prefix: bytes, workers: int) -> int | None:
+    """The first nonce that one of `workers` interleaved workers finds for the 76 bytes `prefix`."""
+    found = multiprocessing.Value('q', 0)
+    procs = [multiprocessing.Process(target=worker, args=(prefix, w, workers, found)) for w in range(workers)]
+    for w in procs:
+        w.start()
+    for w in procs:
+        w.join()
+    return found.value - 1 if found.value else None
+
+
+def case_candidates() -> list[dict]:
+    """The candidates of MINED at height 31 on the committed chain, with nonce 0, in the order of MINED."""
+    if str(ROOT / 'scripts') not in sys.path:
+        sys.path.insert(0, str(ROOT / 'scripts'))
+    import campaign_node_blocks as nb
+    chain = nb.mainnet_chain()
+    by_name = {c['name']: c for c in nb.candidates('mainnet', chain, now=0)}
+    out = []
+    for cls, name in MINED.items():
+        c = by_name[name]
+        if (c['cls'] or 'Control') != cls or c['raw'] is None:
+            raise ValueError(f'the candidate {name} is not of the class {cls}')
+        out.append(dict(name=name, cls=cls, site=c['site'], expected=c['expected'], raw=c['raw']))
+    return out
+
+
+def with_nonce(raw: bytes, nonce: int) -> bytes:
+    return raw[:76] + nonce.to_bytes(4, 'little') + raw[80:]
+
+
+def mine_cases(args) -> int:
+    output = pathlib.Path(args.output)
+    started = time.monotonic()
+    rows = []
+    for c in case_candidates():
+        t0 = time.monotonic()
+        nonce = mine_nonce(c['raw'][:76], args.workers)
+        if nonce is None:
+            print(f"{c['name']}: no nonce below 2^32", file=sys.stderr)
+            return 1
+        raw = with_nonce(c['raw'], nonce)
+        rows.append(dict(name=c['name'], cls=c['cls'], height=CASES_HEIGHT, expected=c['expected'], site=c['site'],
+                         nonce=nonce, hash_display=sha256d(raw[:80])[::-1].hex(), bytes=len(raw),
+                         sha256=hashlib.sha256(raw).hexdigest()))
+        print(json.dumps(dict(name=c['name'], nonce=nonce, seconds=round(time.monotonic() - t0, 1))), flush=True)
+    commit = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    sources = {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest()
+               for name in ('made_chain.py', 'campaign_node_blocks.py')}
+    data = dict(format=CASES_FORMAT, network='mainnet', chain=CASES_CHAIN,
+                chain_sha256=hashlib.sha256(DEFAULT.read_bytes()).hexdigest(), bits=f'0x{BITS:08x}',
+                provenance=dict(scripts=sources, dogelib_commit=commit,
+                                command=f'nice -n 19 python3 -I scripts/made_chain.py --mine-cases --workers {args.workers}',
+                                workers=args.workers, nice=19, python=platform.python_version(),
+                                machine=platform.machine(), date=time.strftime('%Y-%m-%d', time.gmtime()),
+                                seconds=round(time.monotonic() - started)),
+                cases=rows)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(data, indent=1) + '\n')
+    # A new run has a record of its own, which becomes CASES_RECORD when its cases are committed.
+    return check_cases(output, record=data['provenance'])
+
+
+def mined_blocks(path: pathlib.Path = CASES_DEFAULT) -> list[dict]:
+    """The mined cases of `path`, each with its bytes in `raw`. It raises ValueError when the check fails."""
+    if check_cases(path, quiet=True) != 0:
+        raise ValueError(f'{path} fails its check')
+    rows = json.loads(pathlib.Path(path).read_text())['cases']
+    built = {c['name']: c['raw'] for c in case_candidates()}
+    return [dict(row, raw=with_nonce(built[row['name']], row['nonce'])) for row in rows]
+
+
+def same_json(a, b) -> bool:
+    """Whether two JSON values are equal with their types: 4.0 is not 4, and true is not 1."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
+def check_cases(path: pathlib.Path, quiet: bool = False, record: dict = CASES_RECORD) -> int:
+    """Check the mined cases: the provenance is exactly `record`, the chain is the committed made chain at its
+    path, and there is one case for each class of MINED, in order, each the candidate of its name with its nonce,
+    with its hash, size and SHA-256, and a scrypt digest at most the target. No mining."""
+    failures = []
+    try:
+        data = json.loads(pathlib.Path(path).read_text())
+    except (OSError, ValueError) as error:
+        data = {}
+        failures.append(f'cannot read {path}: {type(error).__name__}')
+    if data and (data.get('format') != CASES_FORMAT or data.get('network') != 'mainnet'
+                 or data.get('bits') != f'0x{BITS:08x}'):
+        failures.append('the file is not a list of mined cases of this format on mainnet at the genesis bits')
+    if data and (data.get('chain') != CASES_CHAIN
+                 or data.get('chain_sha256') != hashlib.sha256((ROOT / CASES_CHAIN).read_bytes()).hexdigest()):
+        failures.append(f'the cases do not stand on the committed made chain {CASES_CHAIN}')
+    if data and not same_json(data.get('provenance'), record):
+        failures.append('the provenance is not the approved record of the mining run')
+    rows = data.get('cases') or []
+    if [(r.get('cls'), r.get('name')) for r in rows] != list(MINED.items()):
+        failures.append(f'the cases are not the {len(MINED)} cases of MINED, in order')
+    if not failures:
+        for row, c in zip(rows, case_candidates()):
+            nonce = row.get('nonce')
+            if type(nonce) is not int or not 0 <= nonce < 1 << 32:
+                failures.append(f"{row['name']}: no nonce")
+                continue
+            raw = with_nonce(c['raw'], nonce)
+            if (row.get('expected'), row.get('site'), row.get('height')) != (c['expected'], c['site'], CASES_HEIGHT):
+                failures.append(f"{row['name']}: the expected reason, the site or the height differs from the builder")
+            if (row.get('bytes'), row.get('sha256')) != (len(raw), hashlib.sha256(raw).hexdigest()):
+                failures.append(f"{row['name']}: the block is not the candidate of its name with its nonce")
+            if row.get('hash_display') != sha256d(raw[:80])[::-1].hex():
+                failures.append(f"{row['name']}: the hash is not the hash of the header")
+            if scrypt_value(raw[:80]) > target(BITS):
+                failures.append(f"{row['name']}: the scrypt digest is above the target")
+    for message in failures:
+        print('FAIL', message)
+    if failures:
+        return 1
+    if not quiet:
+        print(f'ok mined cases: {len(rows)} candidates at height {CASES_HEIGHT} on the made chain, each the block of '
+              'its name and nonce, and each scrypt digest meets the target of 0x1e0ffff0')
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--mine', action='store_true', help='mine the chain once, outside CI')
     mode.add_argument('--check', nargs='?', const=str(DEFAULT), help='check a committed chain')
+    mode.add_argument('--mine-cases', action='store_true', help='mine the cases once, outside CI')
+    mode.add_argument('--check-cases', nargs='?', const=str(CASES_DEFAULT), help='check the committed cases')
     parser.add_argument('--workers', type=int, default=4)
-    parser.add_argument('--output', default=str(DEFAULT))
+    parser.add_argument('--output')
     args = parser.parse_args()
-    if args.mine:
+    if args.mine or args.mine_cases:
         if os.environ.get('CI'):
             parser.error('CI never mines (design record 0013, decision 16)')
         if not 1 <= args.workers <= 4:
             parser.error('at most four workers on the shared machine')
-        return mine(args)
+        if args.mine:
+            args.output = args.output or str(DEFAULT)
+            return mine(args)
+        args.output = args.output or str(CASES_DEFAULT)
+        return mine_cases(args)
+    if args.check_cases:
+        return check_cases(pathlib.Path(args.check_cases))
     return check(pathlib.Path(args.check))
 
 

@@ -296,6 +296,12 @@ Report what you ran, against which revision, and what it printed.
 Mark every other check as not run.
 Do not infer a pass from a successful compilation, an earlier run or another contributor's intent.
 
+## Security problems
+
+Report a security problem in DogeLib or in Dogecoin Core privately, as [SECURITY.md](SECURITY.md) says.
+Never open an issue or a pull request for one.
+SECURITY.md takes precedence over this file for such a problem.
+
 ## Branches, commits and pull requests
 
 A reviewer should know in fifteen seconds what the change does and where to look.

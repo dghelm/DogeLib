@@ -1,5 +1,7 @@
 <!-- Title: <type>(<scope>): <summary>   — see CONTRIBUTING.md, Titles and Bodies. Omit inapplicable sections. -->
 
+This change discloses no unresolved security problem ([SECURITY.md](https://github.com/dghelm/DogeLib/blob/main/SECURITY.md)).
+
 ## Purpose
 What behavior, property, or development problem does this change address?
 

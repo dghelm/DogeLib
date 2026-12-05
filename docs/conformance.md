@@ -535,7 +535,7 @@ CHECK
 ```
 
 Then run your program on the cases of `<group>.json`, write `results.jsonl`, and run `python3 -I check_case_results.py --group <group>.json results.jsonl expected.jsonl`.
-The expected results come from the same commit, and [provenance](#provenance) says how they were made.
+The expected results come from the same commit, and [provenance of the groups](#provenance-of-the-groups) says how to check them.
 
 The checker prints `PASS` with its mode and exits with status 0 when the results agree.
 It prints the first difference and exits with status 1 when they disagree.
@@ -552,6 +552,20 @@ The script starts the program once, and writes the request of each case to its s
 It reads one response line for each case, and writes the results file.
 A refused request, a missing record or a nonzero exit status fails the run, and the script writes no results file.
 It uses the Python standard library and `scripts/children.py`, which starts and stops the program.
+
+The committed assets file is `tests/conformance/cases.json`.
+To do the steps for every group with such a program, run:
+
+```bash
+python3 -I scripts/negative_corpus.py fetch
+python3 -I scripts/negative_corpus.py run .lake/build/bin/dogelib-oracle
+```
+
+`fetch` downloads each asset to `build/negative`, and checks both sizes and both SHA-256 values.
+Add the names of groups to fetch only those groups, or `--assets DIR` to read the assets from a directory.
+`run` runs the program on each group with `scripts/case_results.py`, then runs the checker in both modes.
+All groups share one deadline of 300 seconds, which `--seconds` changes.
+At the deadline, or on a signal, `run` kills the program and fails.
 
 ### The group: `dogelib-block-cases/1`
 
@@ -675,8 +689,35 @@ A committed file in the format `dogelib-case-assets/1` is a JSON object with the
 | `groups` | A list with one object for each group: `name`, `cases`, and `asset`, `asset_bytes`, `asset_sha256`, `bytes` and `sha256` |
 
 `asset`, `asset_bytes` and `asset_sha256` are the name, the size and the SHA-256 of the compressed asset.
+The name is `negative-<name>.json.xz`, or `negative-<name>-<n>.json.xz` with `n` 2 or more for a group that changed after its upload.
+A published asset keeps its bytes, and the assets file of a commit names the asset of each group at that commit.
 `bytes` and `sha256` are the size and the SHA-256 of the group file.
 The address of an asset is `https://github.com/<repository>/releases/download/<tag>/<asset>`.
+
+### Provenance of the groups
+
+`scripts/negative_corpus.py groups` built each group from the directed cases of the rejection search and the mined cases of `tests/block/made-chain/cases.json`.
+No expected value comes from the oracle.
+
+`scripts/negative_corpus.py compare` ran the oracle and the Core harness on each group.
+It required that their responses agree under the agreement functions of `scripts/compare_core.py`.
+It also required that each case that names a site gives Core's reason, score and code of that site.
+The checker had to pass on the oracle's results against the harness's results, in both modes.
+The expected results are the harness's results.
+
+[`tests/generators.toml`](../tests/generators.toml) records the run of each group, and `tests/conformance/cases/SHA256SUMS` pins each file.
+
+The release holds only the groups.
+The expected results, `SHA256SUMS` and `tests/conformance/cases.json` are files of the DogeLib repository, and the same commit holds all of them.
+So a reader authenticates the expected results through a commit that they trust, such as the commit of a DogeLib release tag:
+
+1. Fetch `tests/conformance/cases/SHA256SUMS` and the expected results of the group from that commit, as in [Run a group](#run-a-group).
+2. Check them with `sha256sum -c --ignore-missing SHA256SUMS`, with each file at its path under that directory, such as `genesis-5/expected.jsonl`.
+3. Check the group asset against `cases.json` of the same commit, as the commands of [Run a group](#run-a-group) do.
+
+The tag of the release, `negative-corpus-2026-12-04`, points at commit `607a138` of `main`, which holds none of these files.
+So the tag does not authenticate the expected results.
+The SHA-256 values of `cases.json` bind the groups to the commit that holds the expected results.
 
 ## Versions
 

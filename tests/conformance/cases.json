@@ -1,0 +1,286 @@
+{
+  "format": "dogelib-case-assets/1",
+  "repository": "dghelm/DogeLib",
+  "tag": "negative-corpus-2026-12-04",
+  "groups": [
+    {
+      "name": "A-145002",
+      "cases": 3,
+      "asset": "negative-A-145002.json.xz",
+      "asset_bytes": 104584,
+      "asset_sha256": "956eced50dbdab9fb60c64752e153e689835f6a9951b166d2009bb6c222c6343",
+      "bytes": 2055652,
+      "sha256": "42292939077a3b6098357e8b6a2724bedbce2732b31b6e464c7c4791ad4ef57c"
+    },
+    {
+      "name": "B-371337",
+      "cases": 3,
+      "asset": "negative-B-371337.json.xz",
+      "asset_bytes": 134996,
+      "asset_sha256": "6a6bca1badfcf6ee8453da6ed5a7d9250152cb9fb3f51e10d1ed9b660b559c5b",
+      "bytes": 1826967,
+      "sha256": "c509360614f38a29e02d19d963fa3c8604c4545f39d5b30e4fe3b3028661b443"
+    },
+    {
+      "name": "C-599001",
+      "cases": 3,
+      "asset": "negative-C-599001.json.xz",
+      "asset_bytes": 102368,
+      "asset_sha256": "d6df811b3226f042e22c23a68d0415bd20d6cbf11808271ced0aba77a7304795",
+      "bytes": 1729191,
+      "sha256": "5a53df2b27952fe9726d241395e2af79d70fd4d5ca73bab3395fa3fa97fbb7cc"
+    },
+    {
+      "name": "D-1034384",
+      "cases": 3,
+      "asset": "negative-D-1034384.json.xz",
+      "asset_bytes": 69384,
+      "asset_sha256": "70603e6f64978c4c322b7b3bb0f82a94ffc09cf3a35c1022c818b05b964a9ea9",
+      "bytes": 1286287,
+      "sha256": "d486e0c40f6822413f2398e8a3341a5bfe81b87df60bd13a85aa735cd672531b"
+    },
+    {
+      "name": "F-3464751",
+      "cases": 1,
+      "asset": "negative-F-3464751.json.xz",
+      "asset_bytes": 75316,
+      "asset_sha256": "65af1b004c8d8deffcae375aa9b36e4d5c8660800b6a5c5f77a9b3def88144b0",
+      "bytes": 671263,
+      "sha256": "41cd56403ffb83a2a9dcc0f340d87d58c0fb820f9d0537d45a4199758b3c8121"
+    },
+    {
+      "name": "H-5049002",
+      "cases": 1,
+      "asset": "negative-H-5049002.json.xz",
+      "asset_bytes": 169264,
+      "asset_sha256": "5fabdcabade382eddb082175ff4249f2fab54bdaf43006efeff0cc91b57ed100",
+      "bytes": 1323987,
+      "sha256": "581def8a5ebe7e5f76b2fe7203170939cacb6aa9c0176e23333afbc88df4e281"
+    },
+    {
+      "name": "genesis-15",
+      "cases": 5,
+      "asset": "negative-genesis-15.json.xz",
+      "asset_bytes": 1856,
+      "asset_sha256": "0a74640da1381c661b11a26d134b1227c95821a46e74d06c0e6a0d3bc9311666",
+      "bytes": 25152,
+      "sha256": "75b65ddb9f24ea37670c0c5eceacc65bc72ff31304af4ed7c564941148070b52"
+    },
+    {
+      "name": "genesis-5",
+      "cases": 2,
+      "asset": "negative-genesis-5.json.xz",
+      "asset_bytes": 1028,
+      "asset_sha256": "05e96daed169bd4c7739d64622f65086d1772af9d84176a246354ca00644117d",
+      "bytes": 4340,
+      "sha256": "70607f9c14f47b67da745cf6e5f37f84bc24587acd9dfc0ccc77bcff72a4a774"
+    },
+    {
+      "name": "headers-auxpow-activation",
+      "cases": 12,
+      "asset": "negative-headers-auxpow-activation-2.json.xz",
+      "asset_bytes": 2916,
+      "asset_sha256": "01a25f1f18beadee1a68822863d4de980c2e9ca2ad5e60ae74fcb022d0b38bc0",
+      "bytes": 36634,
+      "sha256": "2f13c7042120323edacf1121f666f5974265390dfa6339cc82a87db6498f1fc6"
+    },
+    {
+      "name": "headers-bip65",
+      "cases": 2,
+      "asset": "negative-headers-bip65-2.json.xz",
+      "asset_bytes": 2200,
+      "asset_sha256": "7d600268dd1de30570add063b83a007b21895a51bab91b89c59306b4d95bdd9d",
+      "bytes": 11369,
+      "sha256": "704b3c55585a795c1b70e5dd44293dec2e037f282596ce4ba8bacce2815a3d3c"
+    },
+    {
+      "name": "headers-bip66",
+      "cases": 1,
+      "asset": "negative-headers-bip66-2.json.xz",
+      "asset_bytes": 2092,
+      "asset_sha256": "5a90eeda32a52bdb9cbdf23a9a5825aba27abdaa5986381779f188b30c57c9c2",
+      "bytes": 6488,
+      "sha256": "6d23284b44f7c4af1ca7ab23c690a629646284f83edacbb224a3b2bf385d08a6"
+    },
+    {
+      "name": "headers-regtest",
+      "cases": 8,
+      "asset": "negative-headers-regtest-2.json.xz",
+      "asset_bytes": 4568,
+      "asset_sha256": "7bf44d10c02aed56b57c1682fb508fa4e0340f119fa017e6b2aca6e01cf84162",
+      "bytes": 27298,
+      "sha256": "f4af8daa074d4bd093a1ee4817588029b8ada075d036d272c332d0ba126ddb6f"
+    },
+    {
+      "name": "made-chain-31",
+      "cases": 12,
+      "asset": "negative-made-chain-31.json.xz",
+      "asset_bytes": 4644,
+      "asset_sha256": "4e716d39dfbd12a72cef6139032eab9d5c8a05c60d2a0778eafcab4b275f9f1b",
+      "bytes": 2176798,
+      "sha256": "eb84a73d75913bfc97535901ce13106b753883f5ef76835958a09f7ec457b08e"
+    },
+    {
+      "name": "rule-change-1034382",
+      "cases": 9,
+      "asset": "negative-rule-change-1034382.json.xz",
+      "asset_bytes": 32092,
+      "asset_sha256": "45b8ab456258efef4e4ea5f9accceb203ad43e58011a8bfd70fc5640019ff1fb",
+      "bytes": 355049,
+      "sha256": "801467a160d63e4d89b2080b6bf8c26eb7667226a11eed79adc04424486658ba"
+    },
+    {
+      "name": "rule-change-1034383",
+      "cases": 18,
+      "asset": "negative-rule-change-1034383.json.xz",
+      "asset_bytes": 33952,
+      "asset_sha256": "7a9c31df6d017f2f9d45cec010a62b6676a2ba692dfc4fc696d494e3d2f30cef",
+      "bytes": 371899,
+      "sha256": "d8c3271cff585c7c536c1fa30904d67d19d0b033459c333d1b7a038878cfa287"
+    },
+    {
+      "name": "rule-change-1034384",
+      "cases": 17,
+      "asset": "negative-rule-change-1034384.json.xz",
+      "asset_bytes": 33072,
+      "asset_sha256": "958fc6cb54a220a6bfa98a269d5cf9b0c1024da812e4f7224204d209e7588e0e",
+      "bytes": 378289,
+      "sha256": "8ae05e721fcfce059d01c50c8a526d2d2a30e784043ae829eb4067a70281f6ed"
+    },
+    {
+      "name": "rule-change-144998",
+      "cases": 6,
+      "asset": "negative-rule-change-144998.json.xz",
+      "asset_bytes": 17792,
+      "asset_sha256": "b3f37a7d5dd232b5b90b3407cd5de27c5f617c64afbaf2fa80f425b3ce44dd30",
+      "bytes": 228629,
+      "sha256": "8defc1fbd737732a8ceb43ef4b1f9e10076ae8c85786524ee33e6e45410148b8"
+    },
+    {
+      "name": "rule-change-144999",
+      "cases": 5,
+      "asset": "negative-rule-change-144999.json.xz",
+      "asset_bytes": 10140,
+      "asset_sha256": "fce8d3ed2d0a625d24944d71aece04ceaab85818a400163d966672995332bcdf",
+      "bytes": 210513,
+      "sha256": "df60992fd96b19c1602f42a3582007926f7ffad2863453eb222329c3dbc02f75"
+    },
+    {
+      "name": "rule-change-145000",
+      "cases": 69,
+      "asset": "negative-rule-change-145000.json.xz",
+      "asset_bytes": 38712,
+      "asset_sha256": "8c39d54c7901bfa61d78baa955e17f72fad612bf3527d7b382964c0cf5f04408",
+      "bytes": 4707499,
+      "sha256": "747c7d1c2723d1f49478eda0b014359ffcbadd30b6f41d91858bb8b4b9652451"
+    },
+    {
+      "name": "rule-change-145001",
+      "cases": 7,
+      "asset": "negative-rule-change-145001.json.xz",
+      "asset_bytes": 10244,
+      "asset_sha256": "5ba63f0f6e60cdf1dbae0330e1aee9829881141b5b444a586b4c2658f48cfa1e",
+      "bytes": 212781,
+      "sha256": "6828094f9e7ae5040311e782473061c16fb9103b91324eba6e6aa5ab15d4f274"
+    },
+    {
+      "name": "rule-change-3464750",
+      "cases": 3,
+      "asset": "negative-rule-change-3464750.json.xz",
+      "asset_bytes": 38488,
+      "asset_sha256": "780127c17f88330e0aa9642b7e8c3ebc2fd7756af5c1eef343a87d643e08d005",
+      "bytes": 402367,
+      "sha256": "8361abb8e16829c57b5cbce2cf783a79874222763b6c68fbafc44df238758756"
+    },
+    {
+      "name": "rule-change-3464751",
+      "cases": 21,
+      "asset": "negative-rule-change-3464751.json.xz",
+      "asset_bytes": 44884,
+      "asset_sha256": "332f2648c9f1a9f59ea82abfaeea7595fd1b1ae15da6e4e7641d8ed81d58920a",
+      "bytes": 465919,
+      "sha256": "fa4fe8684b075435903e94ea477e9ccf952e77911a6f3a0853c0c8e201ab5ad1"
+    },
+    {
+      "name": "rule-change-3464752",
+      "cases": 2,
+      "asset": "negative-rule-change-3464752.json.xz",
+      "asset_bytes": 38196,
+      "asset_sha256": "001f99ce6e730a316ae8b16d94e4726616aa5d280cce27a32aa37c982155d98f",
+      "bytes": 400112,
+      "sha256": "274f1c4356f4a4c57edcc69d9d868b7b695b33b8a3f2fc77c4fd3a7ff5a305ce"
+    },
+    {
+      "name": "rule-change-371336",
+      "cases": 3,
+      "asset": "negative-rule-change-371336.json.xz",
+      "asset_bytes": 79916,
+      "asset_sha256": "0dd2349e26f7949e75c56f0166338f3cf9c86f26635269113fd221498bb7db91",
+      "bytes": 517066,
+      "sha256": "4e6cb9ca46b3edf27b1694229519f05ecad2270e36c92506e79298710752172f"
+    },
+    {
+      "name": "rule-change-371337",
+      "cases": 7,
+      "asset": "negative-rule-change-371337.json.xz",
+      "asset_bytes": 52720,
+      "asset_sha256": "faa6a60b63cbf3cd15d15a2de7bf72fdfdfb8a8581479caf4688088651e5306a",
+      "bytes": 914440,
+      "sha256": "2c0c141f240710ffd8ff02d8dcbf921f0e63807568e429b987e532bf84db904e"
+    },
+    {
+      "name": "rule-change-371338",
+      "cases": 1,
+      "asset": "negative-rule-change-371338.json.xz",
+      "asset_bytes": 51012,
+      "asset_sha256": "e0ea13860e1c6cfcfe03e2a8a6cd616a0c88e7becaddfb3e94242b825e1dc1ed",
+      "bytes": 451128,
+      "sha256": "debd9d33aa96641ddcbf48bf2b24db63e4e629d5108b9a7aa6af27ac4ea85807"
+    },
+    {
+      "name": "rule-change-599998",
+      "cases": 1,
+      "asset": "negative-rule-change-599998.json.xz",
+      "asset_bytes": 28700,
+      "asset_sha256": "9594070b4dc9423873a30cffda6e33006724c380ed8ad943089382bdc99917c4",
+      "bytes": 283102,
+      "sha256": "66f84239f9db72ab0992831b2e3cc00257f6e747ad29c0b34e0d36b9dfb9bef1"
+    },
+    {
+      "name": "rule-change-599999",
+      "cases": 5,
+      "asset": "negative-rule-change-599999.json.xz",
+      "asset_bytes": 29068,
+      "asset_sha256": "a6dfc7645ab4669e2fb0d6ee49d1bf4341da14fb6b684faaa55112386750fa27",
+      "bytes": 291773,
+      "sha256": "7eb9bbcc9fd6fd27ab5916e57270cf82857a2835057cf476505c804e9dad7ad5"
+    },
+    {
+      "name": "rule-change-600000",
+      "cases": 5,
+      "asset": "negative-rule-change-600000.json.xz",
+      "asset_bytes": 28924,
+      "asset_sha256": "dea04af37ec38110b46a0574ce3ccd0ef6f347d5853125457bbe660eb1916a09",
+      "bytes": 289946,
+      "sha256": "b30643bef05bd847b616fd880dd7579e083778a5cd1fc0facf1fb4904a95ea5c"
+    },
+    {
+      "name": "rule-change-600001",
+      "cases": 22,
+      "asset": "negative-rule-change-600001.json.xz",
+      "asset_bytes": 30464,
+      "asset_sha256": "83c03bdef4c6b1fdb8816a9c01b571c7291c470eaf2abaf817d44349945b6dea",
+      "bytes": 299522,
+      "sha256": "485831c76589877471c918cca28cf1862c8f297d3bd551854293a5eb7a9720d6"
+    },
+    {
+      "name": "short-10000",
+      "cases": 17,
+      "asset": "negative-short-10000-2.json.xz",
+      "asset_bytes": 33276,
+      "asset_sha256": "609cf2c7dd17a779d2a55ef3db5e0d1e5259ec1193baae13ab7cbebf1a902b8a",
+      "bytes": 2487497,
+      "sha256": "9e909fd0aa5d88f9adf64cf424678aaafc4327b1fc08e4dc32a3102231fd8b6d"
+    }
+  ]
+}

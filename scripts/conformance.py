@@ -335,6 +335,11 @@ core_seconds = {result["core"]["seconds"]}
 oracle_seconds = {result["oracle"]["seconds"]}
 recorded_run = {toml_string(recorded)}
 """)
+    # Keep the tables of the negative corpus, which scripts/negative_corpus.py writes after these.
+    old = GENERATORS.read_text() if GENERATORS.is_file() else ""
+    marker = '\n[generators."tests/conformance/cases/'
+    if marker in old:
+        text.append(old[old.index(marker):])
     GENERATORS.write_text("".join(text))
     (CORPUS / "SHA256SUMS").write_text("".join(line + "\n" for line in sums))
     log(f"wrote {GENERATORS} and {CORPUS / 'SHA256SUMS'}")

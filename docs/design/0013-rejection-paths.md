@@ -903,6 +903,15 @@ They are mined once, outside CI, at low priority, and committed with their prove
 CI never mines; it checks the committed cases.
 The mined cases enter the corpus at stage 5.
 
+Section 8.4 is amended at stage 5.
+The control of a group is the case named `control`, and it is the only case of the class `Control`.
+It holds the sequence from the start state of the group to its seed, and Core accepts each block or header of it:
+
+- In short-10000 and the six ranges, the request supplies the derived state, and the control is the real seed block alone.
+- In the 17 groups of the rule-change blocks, the request supplies the chain below the seed. The control is the made block on the header and the chain of the seed (section 4).
+- genesis-5, genesis-15 and made-chain-31 start from the empty chain and the empty coins. Their controls hold each block from the genesis block to the seed: 6, 16 and 32 blocks. The seed of each is a made block.
+- In each of the four groups of header cases, the control is a header sequence that Core accepts.
+
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Scope | The six operations of section 3.1 and the 40 reject sites of section 3.2, with the exclusions of section 3.3. | The sites of `ConnectBlock` alone. Or `block.validate` alone, without the operations that reach one check. | Accepted |

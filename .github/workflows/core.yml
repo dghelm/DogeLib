@@ -267,3 +267,14 @@ jobs:
             time python3 -I scripts/range_results.py --range "$range" --request "build/conformance/$range/request.json" --blocks "build/conformance/$range/fixture/blocks.bin" --output "build/conformance/$range/results.jsonl" .lake/build/bin/dogelib-oracle
             python3 -I scripts/check_range_results.py "build/conformance/$range/results.jsonl" "tests/conformance/ranges/$range/expected.jsonl"
           done
+
+      # Design record 0013, stage 5, exit condition 5: the oracle runs every
+      # group of the negative corpus from the released assets, and the checker
+      # passes in both modes on its results against the committed expected
+      # results (docs/conformance.md, the negative corpus). Section 9.3 gives
+      # it five minutes; `timeout` ends the step there.
+      - name: fetch the groups of the negative corpus
+        run: time python3 -I scripts/negative_corpus.py fetch
+
+      - name: negative corpus groups
+        run: time timeout --kill-after=10s 300s python3 -I scripts/negative_corpus.py run .lake/build/bin/dogelib-oracle

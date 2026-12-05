@@ -1,0 +1,2 @@
+{"format": "dogelib-case-results/1", "group": "H-5049002", "group_sha256": "581def8a5ebe7e5f76b2fe7203170939cacb6aa9c0176e23333afbc88df4e281"}
+{"blocks": [{"changes_digest_hex": "3481d68e15ef60fd9697255c8c38474ddaa9dbb23d053eef0935b8ea3d198102", "created": 252, "dos": null, "hash_display": "e3614f33d579c8d7bea41fc0020bbf72dbbeda7966b0f363aa62a8e17e898385", "reject_code": null, "reject_reason": null, "spent": 188, "valid": true}], "case": "control", "end_set_coins": 6925, "end_set_digest_hex": "83907fe5c5525d4c920200861c055a103fe63779075222c3812082f1d26f20d1"}

@@ -20,7 +20,10 @@ Each entry point starts a stand-in program, which starts a descendant in its pro
 - rejection: `campaign.execute` inside `children.guard`, as a batch of `campaign.py run` runs it;
 - rejection twins: `campaign.execute` in a worker thread, as the twins of R4 run;
 - triage: `campaign_triage_blocks.harness_version` inside `children.guard`;
-- production replay: a `campaign_production.Node` of a stand-in node inside `children.guard`.
+- production replay: a `campaign_production.Node` of a stand-in node inside `children.guard`;
+- negative corpus: `negative_corpus.in_session` of `case_results.py` on a made group inside
+  `children.guard`, as `negative_corpus.py run` runs it. The stand-in is a grandchild in a session of
+  its own, and must be gone too.
 
 Each run must end in the stop. The guard raises `Stopped`, or the case runner exits with status 1,
 names the signal and writes no results file. The stand-in and its descendant must be gone, and the
@@ -40,6 +43,8 @@ The construction also holds:
 - The matrix requires its evidence: a child observed after each boundary but the first, and the
   stand-in's descendant after a run to the end. With the observations suppressed it fails.
 - An input of 2 MB, larger than the pipe buffer, reaches a child that starts to read late.
+- A signal while `case_results.py` waits for its program, under `negative_corpus.in_session`, also ends
+  the program, which `case_results.py` started in a session of its own.
 """
 
 import ast
@@ -62,6 +67,7 @@ import campaign  # noqa: E402
 import campaign_production as cp  # noqa: E402
 import campaign_triage_blocks as tb  # noqa: E402
 import case_results  # noqa: E402
+import negative_corpus as nc  # noqa: E402
 import children  # noqa: E402
 import test_campaign_node_blocks as tnb  # noqa: E402
 import test_case_corpus as tcc  # noqa: E402
@@ -71,7 +77,7 @@ FAILURES = []
 # The modules whose children must start through children.py, and only there.
 MODULES = ['case_results', 'campaign', 'campaign_blocks', 'campaign_production', 'campaign_node_blocks',
            'campaign_triage_blocks', 'campaign_reduce_blocks', 'campaign_states', 'campaign_headers',
-           'derive_states']
+           'derive_states', 'negative_corpus']
 # The signals that every entry point must handle. The test states them, so that a module without one fails.
 SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 BOUNDARIES = ['before spawn', 'before Popen', 'after Popen', 'before registration', 'on entry to cleanup',
@@ -333,9 +339,68 @@ def production(work: pathlib.Path):
     return call
 
 
+def negative(work: pathlib.Path):
+    group = tcc.write_json(work / 'corpus-group.json', tcc.BLOCK_GROUP)
+    standin = work / 'standin.py'
+    program = [sys.executable, '-I', str(standin), 'respond', json.dumps(tcc.answers(tcc.BLOCK_GROUP))]
+    command = [sys.executable, '-I', str(ROOT / 'scripts/case_results.py'), '--group', str(group),
+               '--output', str(work / 'corpus-results.jsonl'), '--timeout', '20', *program]
+
+    def call(seen):
+        with children.guard():
+            nc.in_session(command, 20)
+        return False
+    return call
+
+
+def grandchild() -> None:
+    """A signal while `case_results.py` waits for its program, under `negative_corpus.in_session`: the
+    grace SIGTERM to `case_results.py` must make it kill the program, which runs in a session of its own."""
+    import threading
+    with tempfile.TemporaryDirectory() as directory:
+        work = pathlib.Path(directory)
+        group = tcc.write_json(work / 'group.json', tcc.BLOCK_GROUP)
+        standin = work / 'standin.py'
+        standin.write_text(STANDIN)
+        pids = work / 'grandchildren'
+        pids.write_text('')
+        command = [sys.executable, '-I', str(ROOT / 'scripts/case_results.py'), '--group', str(group),
+                   '--output', str(work / 'results.jsonl'), '--timeout', '20', sys.executable, '-I', str(standin),
+                   'stall']
+
+        def signal_when_started():
+            limit = time.monotonic() + 20
+            while not pids.read_text().strip() and time.monotonic() < limit:
+                time.sleep(0.02)
+            os.kill(os.getpid(), signal.SIGTERM)
+        children.reset()
+        os.environ[PIDS_ENV] = str(pids)
+        timer = threading.Thread(target=signal_when_started)
+        stopped = False
+        started = time.monotonic()
+        try:
+            with children.guard():
+                timer.start()
+                nc.in_session(command, 20)
+        except children.Stopped:
+            stopped = True
+        finally:
+            del os.environ[PIDS_ENV]
+            timer.join()
+        elapsed = time.monotonic() - started
+        found = [int(p) for p in pids.read_text().split()]
+        check(stopped, 'negative corpus: a signal during the program does not end in the stop')
+        check(len(found) == 2, f'negative corpus: the program did not start ({found})')
+        check(elapsed < 10, f'negative corpus: the stop took {elapsed:.1f} seconds')
+        for pid in found:
+            check(dead(pid), f'negative corpus: the process {pid} of the program survived the stop')
+        children.reset()
+    print('ok grandchild: a signal while case_results.py waits ends its program, in a session of its own')
+
+
 # Each entry point, and whether its stand-in reports a descendant. The stand-in node does not.
 ENTRIES = {'case runner': (case_runner, True), 'rejection': (rejection, True), 'rejection twins': (twins, True),
-           'triage': (triage, True), 'production replay': (production, False)}
+           'triage': (triage, True), 'production replay': (production, False), 'negative corpus': (negative, True)}
 
 
 def boundaries() -> None:
@@ -618,6 +683,7 @@ def main() -> int:
     deadlocks()
     boundaries()
     suppressed()
+    grandchild()
     for failure in FAILURES:
         print('FAIL', failure)
     if FAILURES:

@@ -1,0 +1,38 @@
+name: scratch artifact round-trip
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: write representative report and logs
+        shell: python
+        run: |
+          import hashlib
+          from pathlib import Path
+
+          files = {
+              "report.md": b"# Validation report\n\nRevision: artifact smoke check\nResult: passed\n",
+              "logs/build/stdout.log": b"build start\n" + b"checked declaration\n" * 4096 + b"build end\n",
+              "logs/comparison/stderr.log": "comparison start\nUTF-8: Dogecoin \u00d0\ncomparison end\n".encode("utf-8"),
+          }
+          root = Path("build/validation")
+          for name, data in sorted(files.items()):
+              target = root / name
+              target.parent.mkdir(parents=True, exist_ok=True)
+              target.write_bytes(data)
+              print(f"ARTIFACT_FILE {hashlib.sha256(data).hexdigest()} {len(data)} {name}")
+
+      - name: upload report and logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-${{ github.sha }}
+          path: build/validation/
+          if-no-files-found: error

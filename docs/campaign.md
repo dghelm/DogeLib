@@ -1090,3 +1090,24 @@ On the development machine, that run took 8.7 seconds, with the counts above.
 The regtest replay of stage 4 stays a local gate.
 Its node build took 3 minutes and 51 seconds with 8 jobs, and it downloads Boost 1.70.0.
 These checks are finite regression evidence, and they add no theorem.
+
+### Rejection search results
+
+Stage 6 of [design record 0013](design/0013-rejection-paths.md) records one run of the [rejection search](#the-rejection-search) with the fresh seed 2066420930, outside CI.
+It completed 119,853 cases on the short range and range D in 2.8 hours, at nice level 19 on one core.
+It had no candidate, so it has no finding.
+The exclusions were 0 percent of the cases.
+[comparison-evidence.md](comparison-evidence.md#the-recorded-rejection-search) gives the revisions, the hashes, the command and the counts of each class.
+
+The coverage build measured the CI seed and the seed 528426420 together.
+The cases executed 298 of the 356 lines of the nine functions of section 3.2, and each of its 40 reject sites.
+58 lines of these functions ran in no case, and the evidence record lists each with its reason.
+No fixture was added, because the run had no finding.
+
+These counts have limits:
+
+- The search compares the two programs on the cases that it sends, and nothing about other blocks.
+- A case with `check_pow` false skips the proof-of-work test of line 2933 in both programs. The CI run has 224 such cases of 373, and the recorded run has 115,625 of 119,853. The recorded run on the nine ranges of stage 2 did not record these counts. [The evidence record](comparison-evidence.md#cases-with-check_pow-false) gives the counts of each operation, and of each group of the negative corpus.
+- The seeds are the blocks of section 4 and the derived states of short and D. The run tests no other mainnet block.
+- A line that gcov counts ran in at least one case. The count does not say that a case tested the rule of that line.
+- The search adds no theorem.

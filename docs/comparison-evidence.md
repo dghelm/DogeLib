@@ -1420,3 +1420,153 @@ The script first checked that the build is of the pin and that its `src/validati
 The recorded `report.json`, of DogeLib `e83bf09`, has the SHA-256 `b7e875cc17fc1edb62405918c029d925090bb03dcee6ea56d08106e4d729e070`.
 The counts equal those of the first run, before these checks existed.
 Section 9.2 sets the coverage target of a run of the search, which stage 6 measures.
+
+## The recorded rejection search
+
+Stage 6 of [design record 0013](design/0013-rejection-paths.md) records one run of the [rejection search](campaign.md#the-rejection-search) with a fresh seed, outside CI.
+It also records the coverage measurement of section 9.2.
+The runs were made on 8 December 2026, at nice level 19 on one core. The builds used four cores.
+The machine was a development machine with an AMD Ryzen AI MAX+ 395 (16 cores, 32 threads).
+Other jobs shared the machine.
+
+The coverage runs are of DogeLib `90d6ca47f0cdbbcca0bd42ba24169e135005087d`, and the recorded run is of `db645185cac0721c32d89f3b82bc4d8e8429bace`.
+Between the two revisions only the Python code of the search and its description in `docs/campaign.md` changed, in [#229](https://github.com/dghelm/DogeLib/pull/229) and [#230](https://github.com/dghelm/DogeLib/pull/230).
+The oracle was built at `90d6ca4`, and its build at `db64518` left it unchanged. The runs used these executables of the pin build and of `90d6ca4`.
+
+Core is the pin `e0a1c157791544e818c901bd9341896965afbf9d`, built with gcc 16.2.1 20260810 by `scripts/build_core_harness.sh --trap-overflow --coverage`.
+The inputs are the assets of the short range and range D, which `python3 -I scripts/conformance.py fetch short D` checks against [`tests/conformance/release.json`](../tests/conformance/release.json).
+The executables have these SHA-256 values:
+
+| Executable | SHA-256 |
+| --- | --- |
+| `.lake/build/bin/dogelib-oracle` | `d142d5c97d19fea93994ba5bb4e108c90c8315fc513c504ae74b690b7209de34` |
+| `build/core-harness/core-oracle-trap` | `23953cedce5ad8564a623388ec0c6f5ba2630c6af4a526e0948eb1787aa5dea7` |
+| `build/core-harness/core-oracle-coverage` | `3251c32e81ea56e47941bf17026e1ff0db4058f6c1e3d3da22a8a9fdf8f56e2b` |
+| `build/core-harness/core-signer` | `5c0e284dc0685120a917fa94c7c9c8fe2cd6f6b88f8ba08edd7e52bdfd32633e` |
+
+### The run with a fresh seed
+
+Fresh seeds found three faults of the driver before this run.
+Each was in the Python code of the search, not in a response of a program:
+
+- On the measurement seed 989124305, a free plan on the made chain built a block whose transaction has no inputs and one output. After its four-byte version, the transaction has the count bytes 0 and 1. They also read as the marker and the flag of a witness transaction. So the driver's reader of the R4 twin failed its round-trip test. The run ended without a summary. The fix of [#228](https://github.com/dghelm/DogeLib/pull/228) keeps every supplied coin in the twin of such a block.
+- The first run of the seed 2066420930 ended in case generation, after 72 seconds and before any case ran. A free header plan changed the nonce of a header and then reversed the headers. The plan check read the unchanged header at the first position. Its compact target `0x20800000` is zero, and the target helper failed an assertion. The fix of [#229](https://github.com/dghelm/DogeLib/pull/229) checks each header whose nonce changed, with Core's result of `CheckProofOfWork` for every compact target.
+- The second run of the seed 2066420930, at `3bdc127`, stopped after 48 minutes on one saved candidate. Both programs refused its request with the same error. `dup_tail` put one transaction at two positions, and the driver supplied a coin for each position. So the argument `coins` held one transaction ID twice, which both programs refuse. The fix of [#230](https://github.com/dghelm/DogeLib/pull/230) supplies one coin for each transaction ID. The run below repeats the seed at `db64518`.
+
+The seed 2066420930 was drawn for this run. No earlier run used it, except the two runs of the seed above.
+The command was:
+
+```bash
+taskset -c 7 nice -n 19 python3 -I scripts/campaign.py run --campaign rejection --signer build/core-harness/core-signer --seed 2066420930 --cases 120000 --free-derived 250 --free-headers 4000 --seconds 28800 --timeout 300 --batch-size 64 --jobs 1 --ranges D short --output build/campaign/recorded .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap
+```
+
+The run took 10,053 seconds of wall time, about 2.8 hours, within the budget of eight hours of section 9.3. Its peak resident memory was 2,951,136 KiB. `/usr/bin/time -v` measured both.
+It completed 119,853 of 119,853 cases:
+
+| Class | Cases |
+| --- | ---: |
+| Pass | 119,853 |
+| Known | 0 |
+| Exclusions | 0 |
+| Candidates | 0 |
+
+The run had no candidate, so it has no finding.
+The exclusions are 0 percent of the cases, under the limit of 2 percent of section 9.2.
+The report of the run met every exit condition of stages 1 to 3.
+`summary.json` has the SHA-256 `ff675a22f4208fabbef6459bdffcd5f014248a3dd1947372f32b11e9876f0b80`.
+
+### Coverage of the rejection search
+
+`scripts/core_coverage.py --campaign` ran the search on the CI seed 20261130 and then on the fresh seed 528426420 with `--keep-counts` ([the mode](core-harness.md#coverage-of-the-rejection-search)).
+In each run, `core-oracle-trap` and `core-oracle-coverage` gave equal summaries, transcripts, samples and derived states, with every case complete and no candidate.
+The CI seed gave 373 cases. The fresh seed, with `--cases 1000 --free-derived 4`, gave 999 cases.
+The commands were these, the CI seed first:
+
+```bash
+taskset -c 7 nice -n 19 python3 -I scripts/core_coverage.py --campaign --output build/core-coverage/ci-seed .lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer --seed 20261130 --cases 373 --seconds 600 --timeout 180 --batch-size 64 --ranges short D
+taskset -c 7 nice -n 19 python3 -I scripts/core_coverage.py --campaign --keep-counts --output build/core-coverage/fresh-seed .lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer --seed 528426420 --cases 1000 --free-derived 4 --seconds 3000 --timeout 300 --batch-size 64 --jobs 1 --ranges D short
+```
+
+The second command is the recorded parameter variant of the [coverage gate](../AGENTS.md#checks).
+The gate's command takes `--ranges short D` and the default of eight free plans on derived states.
+The first range decides which derived seed gives the free plans, so the variant sends other requests.
+The two runs together took 24 minutes, within the hour of section 9.3.
+gcov gave these counts for the union of both runs:
+
+| Function | Lines | Lines executed | Branches | Branches taken |
+| --- | ---: | ---: | ---: | ---: |
+| `CheckTransaction` (lines 527 to 574) | 29 | 29 | 82 | 57 |
+| `CheckBlockHeader` (lines 2927 to 2937) | 4 | 4 | 12 | 9 |
+| `CheckBlock` (lines 2939 to 3000) | 30 | 30 | 92 | 63 |
+| `ContextualCheckBlockHeader` (lines 3066 to 3119) | 28 | 28 | 96 | 65 |
+| `ContextualCheckBlock` (lines 3121 to 3203) | 38 | 27 | 106 | 47 |
+| `ConnectBlock` (lines 1783 to 2050) | 132 | 91 | 368 | 126 |
+| `Consensus::CheckTxInputs` (lines 1415 to 1459) | 28 | 25 | 68 | 33 |
+| `CheckInputs` (lines 1462 to 1519) | 25 | 22 | 52 | 30 |
+| `AcceptBlockHeader` (lines 3205 to 3267) | 42 | 42 | 106 | 64 |
+
+The counts of gcov include branches that the compiler adds, such as those of logging and of exceptions. So the branches not taken are not a list of untested conditions, and this record gives no such list.
+
+The runs executed each of the 40 reject sites of section 3.2, and none of the 7 sites of section 3.3.
+58 lines of these functions ran in no case.
+
+The table gives each group of these lines and the reason that no case reaches it.
+Each line number is of src/validation.cpp at the pin, unless a file is named.
+
+| Function | Lines | Count | Reason |
+| --- | --- | ---: | --- |
+| `ContextualCheckBlock` | 3131 | 1 | It runs only when the CSV state is `ACTIVE` (line 3130). `csv_never_lockedIn` excludes that state on a mainnet header chain whose headers pass `checkBlockHeader`, and section 3.3 puts an active CSV state out of scope |
+| `ContextualCheckBlock` | 3165 to 3168, 3172, 3173, 3175 to 3177, 3179 | 10 | They run only when the SegWit state is `ACTIVE` (line 3164): `segwit_never_active`, as section 3.3 states for lines 3173 and 3177 |
+| `ConnectBlock` | 1805, 1806, 1810, 1812 | 4 | The failure branch of `CheckBlock` at line 1804. The harness runs `CheckBlock` with `check_pow` and `check_merkle_root` before `ConnectBlock`, and stops at its failure (harness/core/core_block_validate.inc, lines 892 and 909). With both flags true, `CheckBlock` sets `fChecked` (lines 2996 to 2997), and line 1804 returns at lines 2943 to 2944. Otherwise line 1804 runs with both flags false, because `fJustCheck` is true, so it makes a subset of the checks that passed |
+| `ConnectBlock` | 1823 | 1 | `SetBestBlock` of the genesis block runs only when `fJustCheck` is false (line 1822). The harness passes true (core_block_validate.inc, line 909) |
+| `ConnectBlock` | 1834 to 1838, 1848 | 6 | They run only with a nonnull `hashAssumeValid` (line 1828). The harness leaves the null value of line 84 |
+| `ConnectBlock` | 1909, 1910 | 2 | The flags of an active CSV state (line 1908): `csv_never_lockedIn` |
+| `ConnectBlock` | 1915, 1916 | 2 | The flags of an active SegWit state (line 1914): `segwit_never_active` |
+| `ConnectBlock` | 1957, 1958 | 2 | The site `bad-txns-nonfinal` of `ConnectBlock` in section 3.3. The sequence locks constrain nothing without `LOCKTIME_VERIFY_SEQUENCE`, which needs an active CSV state |
+| `ConnectBlock` | 2004 | 1 | The rejection without a reason in section 3.3. With no check thread (`nScriptCheckThreads` is 0, line 69), the control has no queue (line 1924), so its wait succeeds |
+| `ConnectBlock` | 2012, 2014 to 2019, 2022, 2023, 2026, 2027, 2030 to 2032, 2035, 2037, 2038, 2041 to 2043, 2046, 2047, 2049 | 23 | They follow `if (fJustCheck) return true;` (lines 2008 to 2009): the undo data, the validity flags, the transaction index, the best block and the callbacks. The harness passes `fJustCheck` true, and section 3.3 puts every write to disk out of scope |
+| `Consensus::CheckTxInputs` | 1420 | 1 | The empty reason in section 3.3. `ConnectBlock` makes the same test first (line 1944) |
+| `Consensus::CheckTxInputs` | 1454, 1457 | 2 | `bad-txns-fee-negative` and `bad-txns-fee-outofrange` in section 3.3. The tests of the input values come first (lines 1442 to 1448) |
+| `CheckInputs` | 1470, 1490, 1491 | 3 | They run only with a nonnull `pvChecks`. `ConnectBlock` passes null when `nScriptCheckThreads` is 0 (lines 69 and 1978), so `CheckInputs` runs each check itself (line 1492) |
+
+Three groups of these lines are unreached because of the configuration of the harness, not because of a protocol rule:
+
+- The order of the steps: `CheckBlock` runs before `ConnectBlock`, and `ConnectBlock` runs with `fJustCheck` true. This group holds lines 1805, 1806, 1810, 1812 and 1823, and the 23 lines from 2012 to 2049.
+- `hashAssumeValid` is null. This group holds lines 1834 to 1838 and 1848.
+- There is no script-check thread, because `nScriptCheckThreads` is 0. This group holds lines 2004, 1470, 1490 and 1491.
+
+A node's defaults differ.
+src/init.cpp takes `hashAssumeValid` from the option `-assumevalid`, whose default is the `defaultAssumeValid` of the network (src/init.cpp, line 953). On mainnet that hash is not null (src/chainparams.cpp, line 117).
+The default of `-par` is 0. With it, a node on a machine with more than one core uses one script-check thread for each core, up to 16 (src/init.cpp, lines 974 to 981). On a machine with one core it uses none.
+So the comparison covers Core's code in the configuration of the harness, not in a node's default configuration.
+
+`report.json` has the SHA-256 `625b8ef46578702bb1ba37a7b0b71cc1454f7c0df1f86caf2b63ed146663b7a1`.
+
+### Cases with `check_pow` false
+
+A request of `block.validate` or `block.check` with `check_pow` false skips the proof-of-work test of line 2933, the site `high-hash`, in both programs.
+The generator sets `check_pow` true only on a real block of a seed or of a derived state (`scripts/campaign_blocks.py`).
+A mutation that changes the Merkle root of such a block clears it, because the header's proof of work no longer covers the block.
+A made block has no valid proof of work, and its cases set `check_pow` false.
+So in the cases with `check_pow` false, no program checks the proof of work of the candidate block.
+The directed cases of `high-hash` run with `check_pow` true.
+
+| Evidence | `check_pow` false | `check_pow` true | No such argument |
+| --- | ---: | ---: | ---: |
+| The rejection search in CI, seed 20261130, 373 cases | 196 of `block.validate`, 28 of `block.check` | 40 of `block.validate`, 10 of `block.check` | 99, of `tx.check`, `block.contextual_check`, `block.contextual_check_body` and `block.header_sequence` |
+| The recorded run, seed 2066420930 | 115,597 of `block.validate`, 28 of `block.check` | 251 of `block.validate`, 10 of `block.check` | 3,967, of `tx.check`, `block.contextual_check`, `block.contextual_check_body` and `block.header_sequence` |
+| The coverage runs, seeds 20261130 and 528426420, 1,372 cases | 1,023 of `block.validate`, 56 of `block.check` | 76 of `block.validate`, 20 of `block.check` | 197 |
+| The negative corpus, 31 groups of 274 cases | 198 of `block.validate` | 53 of `block.validate` | 23 of `block.header_sequence` |
+
+In the negative corpus, `genesis-5` and `genesis-15` have `check_pow` false in every case.
+So does each `rule-change` group, except 12 cases in all.
+The made blocks of a `rule-change` group take their header fields from a real seed and change the transactions. They can change the Merkle root without mining the new header, so its proof of work no longer covers the block.
+
+These cases have `check_pow` true: every case of the groups of the ranges A, B, C, D, F and H and of `made-chain-31`.
+So do 15 cases of `short-10000` and those 12 cases of the `rule-change` groups.
+The two other cases of `short-10000` have `check_pow` false.
+`made-chain-31` has blocks with mined proof of work.
+
+The recorded run on the nine ranges of stage 2 did not record its counts of `check_pow` and `check_merkle_root`.
+Its report had no key `flags` yet.
+So the table gives no counts for it.

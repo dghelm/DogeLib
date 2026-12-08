@@ -106,6 +106,15 @@ For `block.contextual_check` and `block.header_sequence`, it runs Core's functio
 The comparison shows agreement on the requests it sends, and nothing about other inputs.
 No person has recorded a line-by-line comparison of a definition with its source.
 
+The rejection search of [design record 0013](docs/design/0013-rejection-paths.md) sends generated rejected blocks and headers.
+The negative corpus keeps 274 cases as vectors, from the directed cases of the search and from mined blocks.
+These requests also establish nothing about other inputs.
+
+In CI, 224 of the 373 cases have `check_pow` false.
+So do 198 of the 274 cases of the corpus, and 115,625 cases of the recorded run.
+Those cases skip the proof-of-work test of line 2933 in both programs, so they compare no proof of work.
+58 lines of the nine functions of section 3.2 ran in no case of the search, so no case compared their behavior ([evidence](docs/comparison-evidence.md#coverage-of-the-rejection-search)).
+
 The real mainnet headers test next-work selection across DigiShield activation against historical `nBits` values.
 [Next-work selection and work parameters](docs/soundness/work.md#next-work-selection-and-work-parameters) states the exact branch counts.
 Hash links connect headers through 145000 to the pinned Core checkpoint, subject to the hash commitment assumption.

@@ -1449,7 +1449,7 @@ The executables have these SHA-256 values:
 Fresh seeds found three faults of the driver before this run.
 Each was in the Python code of the search, not in a response of a program:
 
-- On the measurement seed 989124305, a free plan on the made chain built a block whose transaction has no inputs and one output. That transaction starts with the bytes 0 and 1, the marker and the flag of a witness transaction. So the driver's reader of the R4 twin failed its round-trip test. The run ended without a summary. The fix of [#228](https://github.com/dghelm/DogeLib/pull/228) keeps every supplied coin in the twin of such a block.
+- On the measurement seed 989124305, a free plan on the made chain built a block whose transaction has no inputs and one output. After its four-byte version, the transaction has the count bytes 0 and 1. They also read as the marker and the flag of a witness transaction. So the driver's reader of the R4 twin failed its round-trip test. The run ended without a summary. The fix of [#228](https://github.com/dghelm/DogeLib/pull/228) keeps every supplied coin in the twin of such a block.
 - The first run of the seed 2066420930 ended in case generation, after 72 seconds and before any case ran. A free header plan changed the nonce of a header and then reversed the headers. The plan check read the unchanged header at the first position. Its compact target `0x20800000` is zero, and the target helper failed an assertion. The fix of [#229](https://github.com/dghelm/DogeLib/pull/229) checks each header whose nonce changed, with Core's result of `CheckProofOfWork` for every compact target.
 - The second run of the seed 2066420930, at `3bdc127`, stopped after 48 minutes on one saved candidate. Both programs refused its request with the same error. `dup_tail` put one transaction at two positions, and the driver supplied a coin for each position. So the argument `coins` held one transaction ID twice, which both programs refuse. The fix of [#230](https://github.com/dghelm/DogeLib/pull/230) supplies one coin for each transaction ID. The run below repeats the seed at `db64518`.
 
@@ -1480,6 +1480,16 @@ The report of the run met every exit condition of stages 1 to 3.
 `scripts/core_coverage.py --campaign` ran the search on the CI seed 20261130 and then on the fresh seed 528426420 with `--keep-counts` ([the mode](core-harness.md#coverage-of-the-rejection-search)).
 In each run, `core-oracle-trap` and `core-oracle-coverage` gave equal summaries, transcripts, samples and derived states, with every case complete and no candidate.
 The CI seed gave 373 cases. The fresh seed, with `--cases 1000 --free-derived 4`, gave 999 cases.
+The commands were these, the CI seed first:
+
+```bash
+taskset -c 7 nice -n 19 python3 -I scripts/core_coverage.py --campaign --output build/core-coverage/ci-seed .lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer --seed 20261130 --cases 373 --seconds 600 --timeout 180 --batch-size 64 --ranges short D
+taskset -c 7 nice -n 19 python3 -I scripts/core_coverage.py --campaign --keep-counts --output build/core-coverage/fresh-seed .lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer --seed 528426420 --cases 1000 --free-derived 4 --seconds 3000 --timeout 300 --batch-size 64 --jobs 1 --ranges D short
+```
+
+The second command is the recorded parameter variant of the [coverage gate](../AGENTS.md#checks).
+The gate's command takes `--ranges short D` and the default of eight free plans on derived states.
+The first range decides which derived seed gives the free plans, so the variant sends other requests.
 The two runs together took 24 minutes, within the hour of section 9.3.
 gcov gave these counts for the union of both runs:
 
@@ -1550,7 +1560,7 @@ The directed cases of `high-hash` run with `check_pow` true.
 
 In the negative corpus, `genesis-5` and `genesis-15` have `check_pow` false in every case.
 So does each `rule-change` group, except 12 cases in all.
-A `rule-change` group keeps a real header and changes the transactions, so the header's proof of work no longer covers the block.
+The made blocks of a `rule-change` group take their header fields from a real seed and change the transactions. They can change the Merkle root without mining the new header, so its proof of work no longer covers the block.
 
 These cases have `check_pow` true: every case of the groups of the ranges A, B, C, D, F and H and of `made-chain-31`.
 So do 15 cases of `short-10000` and those 12 cases of the `rule-change` groups.

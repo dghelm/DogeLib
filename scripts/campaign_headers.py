@@ -261,14 +261,33 @@ def build(plan: dict) -> list[dict]:
              'headers': d.headers}]
 
 
-def check_plan(p: dict, requests: list[dict]):
-    """The facts of a directed rule that the bytes alone decide: a changed nonce misses its target."""
-    import campaign_blocks as cb
-    for m in p['mutations']:
+def changed_nonces(plan: dict) -> list[str]:
+    """The headers of the request whose nonce a mutation of `plan` changed, as hexadecimal strings. A later
+    mutation can move a header (`reverse`, `repeat`), change it again or remove it, so the mutations run
+    again in order, and the result names the bytes, not the position."""
+    d = Draft(plan['seed'])
+    changed = set()
+    for m in plan['mutations']:
+        OPS[m['op']][1](d, m.get('value'))
         if m['op'] == 'nonce':
-            raw = bytes.fromhex(requests[0]['headers'][m['value']['header']])[:80]
-            if not cb.scrypt_of(raw) > cb.target_of(int.from_bytes(raw[72:76], 'little')):
-                raise Skip('the changed header meets its target')
+            changed.add(d.headers[m['value']['header']])
+    for drop in sorted(plan.get('drop_headers', ()), reverse=True):
+        del d.headers[drop]
+    return [h for h in dict.fromkeys(d.headers) if h in changed]
+
+
+def check_plan(p: dict, requests: list[dict]):
+    """The facts of a directed rule that the bytes alone decide: each header with a changed nonce fails
+    Core's `CheckProofOfWork` (`oracle_block_check.core_pow_fails`). A compact target that line 124 of
+    src/pow.cpp refuses fails it whatever the nonce."""
+    import campaign_blocks as cb
+    if not any(m['op'] == 'nonce' for m in p['mutations']):
+        return
+    for raw in changed_nonces(p):
+        if raw not in requests[0]['headers']:
+            raise ValueError('a changed header is not in the request')
+        if not cb.core_pow_fails(bytes.fromhex(raw)[:80], requests[0]['network']):
+            raise Skip('the changed header meets its target')
 
 
 # ---------------------------------------------------------------------------

@@ -47,12 +47,15 @@ The implementation never becomes the specification.
 | `proposal-test-oracle` | The test build of the proposal executable: the code of `dogelib-proposal-oracle`, whose argument `revision` also names the two examples. Its entry point is `tests/ProposalTestOracle.lean`. | — |
 | `proposal-replay` | A test executable that answers `script.verify_legacy` requests with the example `ExampleFaultyLocktime`, for the campaign's planted-fault search. It imports `Exports`, `Proposals` and `ProposalExamples`, and no library imports it. | — |
 
-Each library uses the Lean module system (`requiresModuleSystem := true`), as EthLib does.
+Each library in the table uses the Lean module system (`requiresModuleSystem := true`), as EthLib does.
+`lakefile.lean` also defines the executable `dogelib-oracle` and the test driver `known-answers` with its library `KnownAnswersTests`.
+It defines the self-test library `CheckDeclsTest` of the declaration check and the timing executable `bench-transaction-reader`.
+The two test libraries, the test driver and the timing executable allow files outside the module system (`allowNonModules := true`).
 Proofs live in their own library, so the specification builds and links without them.
 The oracle lives in `Exports`, so a Lean project that imports the specification gets no IO adapter.
 [docs/oracle.md](docs/oracle.md) defines its record format.
 
-The `Refinement` library belongs to a separate Lake package under `Refinement/`, which requires DogeLib, Aeneas and Mathlib.
+The `Refinement` library belongs to a separate Lake package under `Refinement/`, which requires DogeLib and Aeneas, and gets Mathlib through Aeneas.
 The root DogeLib package has no Lake dependencies.
 The specification, `Proofs` and `Exports` import neither dependency, and neither do `Proposals`, `ProposalProofs` and `ProposalExports`.
 The specification, `Exports` and `ProposalExports` import no module of a proof library.
@@ -65,6 +68,8 @@ Heavy mathematical and probabilistic dependencies stay outside the specification
 DogeLib/<Layer>/<Module>             the specification
 DogeLib/<Layer>/Proofs/<Module>      theorems about it
 DogeLib/<Layer>/Exports/             the oracle adapter for that layer
+DogeLib/Exports/                     the oracle entry point and its shared JSON code
+DogeLib/Proofs/                      the theorem tags, shared by every proof tree
 Refinement/                         optional Lake package
 Refinement/Refinement/              extracted Lean models and refinement proofs
 Refinement/Rust/                     Rust sources and extraction scripts
@@ -101,18 +106,23 @@ Bottom-up. Each layer imports only the layers above it in this list.
 | --- | --- |
 | `Base` | Bytes, fixed-width field meanings, endianness, hash representations |
 | `Serialization` | Codecs, prefix decoders, CompactSize, counted lists, packed representations |
-| `Cryptography` | SHA-1, SHA-256, double SHA-256, HMAC-SHA-256, PBKDF2-HMAC-SHA-256, RIPEMD-160 and Hash160, secp256k1 curve arithmetic, ECDSA verification on scalars, and libsecp256k1's public-key parser |
+| `Cryptography` | SHA-1, SHA-256, double SHA-256, HMAC-SHA-256, PBKDF2-HMAC-SHA-256, `scrypt_1024_1_1_256` (Dogecoin's proof-of-work digest), RIPEMD-160 and Hash160, secp256k1 curve arithmetic, ECDSA verification on scalars, and libsecp256k1's public-key parser |
 | `Work` | Proof-of-work arithmetic: 256-bit targets and word models, compact encoding, difficulty retargets, next-work selection, median time past, block proof, and work parameters |
 | `Transaction` | Raw transaction types, base and witness-allowed serialization, transaction IDs, legacy signature hashing, `CheckTransaction`, and the legacy signature-operation count |
+| `Script` | The instruction reader of the Script interpreter, the state of one `EvalScript` call, Script numbers (`CScriptNum`) and the truth value of a stack item. The interpreter's errors and flags, and one `EvalScript` call for the opcodes of stages 2 to 4, including the numeric, hash, signature and lock-time opcodes. The encoding checks of signatures and public keys, the signature checker that the evaluator takes as a parameter, and `coreVerifier`, Core's `CPubKey::Verify`. `VerifyScript` without a witness, and the spend predicate of one legacy input. The preparation of legacy signature code for `FindAndDelete`, and the worked multisig script with a time-locked recovery key of design record 0003. |
 | `Block` | Pure and full block headers with the AuxPoW payload and check, header proof of work, version gating, contextual parameters, checkpoints, and contextual header validation. Block hashes, transaction Merkle roots, the block-index model, single-step and sequence header acceptance, and chain work. Mainnet block subsidy (with Boost 1.70.0's `mt19937` and `uniform_int`), version bits, block serialization, `CheckBlock`, and `ContextualCheckBlock`. The coin set, `CheckTxInputs`, signature-operation cost, `ConnectBlock`, and `validateBlock` for mainnet blocks. |
-| `Script` | The instruction reader of the Script interpreter, the state of one `EvalScript` call, Script numbers (`CScriptNum`) and the truth value of a stack item. The interpreter's errors and flags, and one `EvalScript` call for the opcodes of stages 2 to 4, including the numeric, hash, signature and lock-time opcodes. The encoding checks of signatures and public keys, the signature checker that the evaluator takes as a parameter, and `coreVerifier`, Core's `CPubKey::Verify`. `VerifyScript` without a witness, and the spend predicate of one legacy input. |
+
+`Block` imports `Script` for `ConnectBlock`, the signature-operation cost and `ContextualCheckBlock`.
+Only the export module `Script.Exports.Oracle` imports a `Block` module, `Block.Exports.Oracle`.
 
 `Cryptography.Inverse` and `Cryptography.Jacobian` support `Cryptography.Secp256k1.Field`, `Curve` and `Ecdsa`.
 These specification modules adapt EthLib's arithmetic with Lean core as their only external dependency.
 `Ecdsa.verify` consumes coordinates, scalars and `Base.Hash256` directly.
 `Cryptography.Secp256k1.PubKey` holds `parsePubKey`, the byte-level key parser of libsecp256k1, written from Core's source.
 The curve layer has no Script dependency.
-The proof library adds one kernel-checked ECDSA known answer and no Mathlib dependency.
+
+The proof library adds one kernel-checked ECDSA known answer, theorems that compare `verify` with the final test of Core's libsecp256k1, and properties of `parsePubKey`.
+It has no Mathlib dependency.
 
 `Script` imports `Transaction`, because the interpreter and the legacy signature serializer share one instruction reader, `Transaction.readOp`.
 `Script.Eval` also imports the hash definitions of `Cryptography` for the hash opcodes.

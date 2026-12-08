@@ -1,6 +1,8 @@
 # Core comparison evidence and recorded runs
 
-This document records the finite comparison streams, request counts, mainnet replays, snapshot ranges, Core pass measurements and historical impact runs.
+This document records the finite comparison streams, request counts, mainnet replays, snapshot ranges and the Core pass.
+It also records the conformance corpus and Core with the CSV state forced to `ACTIVE`.
+It ends with the historical impact runs and the measurements and recorded runs of design record 0013.
 See [docs/oracle.md](oracle.md) for the wire protocol and [docs/core-harness.md](core-harness.md) for the harness build and comparator mechanics.
 See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for trust boundaries and [COVERAGE.md](../COVERAGE.md) for per-operation coverage.
 
@@ -412,7 +414,7 @@ Each time is the best of a few runs of the oracle on one core of a shared develo
 
 ## Contextual block body comparison evidence
 
-The harness calls Core's own `ContextualCheckBlock` (D33) on a `CBlock` that Core's stream code reads.
+The harness calls Core's own `ContextualCheckBlock` (D110) on a `CBlock` that Core's stream code reads.
 The harness builds the predecessor and the version-bits boundary from the chain.
 The comparator requires equal `ok` fields, except the oracle's `diagnostic`.
 It also checks both sides against Core's text: the score of each reason and the reject code 16.
@@ -645,6 +647,7 @@ The hypothesis of section 3.4 of the design record applies to every later range 
 Stage 0 of [design record 0011](design/0011-mainnet-ranges.md) measures the chain, the coin set at the tip, and the memory of the harness.
 The stage decides whether the Core pass fits the development machine, and whether the harness carries the set in its map or in Core's `CCoinsViewDB`.
 The measurements were made on 2026-11-20.
+These measurements are not a gate. `scripts/count_blocks.py` has the self-test *Block count tool tests*.
 
 **The node.**
 The node is `/Shibetoshi:1.14.9/`, and the measurements read it over read-only RPC.
@@ -918,7 +921,8 @@ Each result is one run.
 It holds under the hypothesis of section 3.4: the snapshot at the start is Core's coin set at its height.
 Both snapshots come from Core's replay from the genesis block: the first pass to 1,033,382, and the second pass from there.
 The oracle did not check the blocks between the ranges.
-On mainnet the CSV state is never active, so the walk changes no verdict of the ranges ([docs/soundness/blocks.md](soundness/blocks.md#version-bits)).
+
+The recorded passes give no active CSV state in the window, and `csv_never_lockedIn` excludes one on a mainnet header chain whose headers pass `checkBlockHeader`. So the walk changes no verdict of the ranges ([docs/soundness/blocks.md](soundness/blocks.md#version-bits)).
 The ranges compare the states that the walk reports, in the oracle and in Core.
 
 ### The conformance corpus
@@ -969,7 +973,8 @@ Each result is one run.
 It holds under the hypothesis of section 3.4: the snapshot at the start is Core's coin set at its height.
 
 **The assets.**
-`scripts/conformance.py pack` wrote the blocks, the block manifest and the range request of each range as release assets, 27 files of 256 MB in all.
+`scripts/conformance.py pack` wrote the blocks, the block manifest and the range request of each range as release assets.
+The 27 compressed files hold 267 MB in all, and 882 MB after decompression.
 They are in the release `conformance-corpus-2026-11-24`, and [`tests/conformance/release.json`](../tests/conformance/release.json) gives the size and the SHA-256 of each.
 In CI, the job `core` / `conformance` fetches the short range and range D from the release.
 The oracle runs each, and the checker compares its results with the expected results.
@@ -1173,7 +1178,7 @@ It does not show that the rule is right for Dogecoin, and a count says nothing a
 The comparison covers the rule of BIP 113 through `ContextualCheckBlock`, and the rules of BIP 112 and BIP 68 through `block.validate`, on made blocks and on mainnet heights 0 to 10,000.
 No forced run of `block.validate` covers a mainnet block above height 10,000.
 The time lock that is one second short, and the coins at heights 0 and 1, are on the made chain alone: the made blocks on real headers have the times of their headers.
-This state does not occur on mainnet (`csv_never_lockedIn`).
+`csv_never_lockedIn` excludes this state on a mainnet header chain whose headers pass `checkBlockHeader`.
 
 ## Historical impact runs
 
@@ -1410,7 +1415,7 @@ gcov gave these counts for the functions of section 3.2:
 | `AcceptBlockHeader` (lines 3205 to 3267) | 42 | 0 | 106 | 0 |
 
 The requests executed 13 of the 40 reject sites of section 3.2.
-They are all 9 sites of `ConnectBlock`, `CheckTxInputs` and `CheckInputs`, and `bad-txns-inputs-duplicate`, `bad-txnmrklroot`, `bad-diffbits` and `bad-txns-nonfinal` of `ContextualCheckBlock`.
+They are all 9 sites of `ConnectBlock`, `CheckTxInputs` and `CheckInputs`, and `bad-txns-inputs-duplicate` of `CheckTransaction`, `bad-txnmrklroot` of `CheckBlock`, `bad-diffbits` of `ContextualCheckBlockHeader` and `bad-txns-nonfinal` of `ContextualCheckBlock`.
 They executed no site of section 3.3.
 `block.validate` does not call `AcceptBlockHeader`, which has 4 of the other sites.
 
@@ -1570,3 +1575,18 @@ The two other cases of `short-10000` have `check_pow` false.
 The recorded run on the nine ranges of stage 2 did not record its counts of `check_pow` and `check_merkle_root`.
 Its report had no key `flags` yet.
 So the table gives no counts for it.
+
+## Recorded runs of the gates outside CI
+
+Three gates of the rejection search run only on a contributor's machine.
+Each ran once, on a development machine at nice level 19, at a commit of its pull request.
+The programs were built from that tree and from the pin.
+Each run predates the later stages of [design record 0013](design/0013-rejection-paths.md), and no later run is recorded.
+
+| Gate | Commit | Result |
+| --- | --- | --- |
+| *Rejection search on the nine ranges* | `5b9deb5` of [#215](https://github.com/dghelm/DogeLib/pull/215), stage 2 | Pass: 3,000 cases, every exit check met, 656 seconds on one core. The fetch took 23 seconds and wrote 842 MB. The derived states use 408 MB |
+| *Rejection reducer on every mutant* | `7f86c10` of [#216](https://github.com/dghelm/DogeLib/pull/216), stage 2 | Pass, 184 seconds, with the reductions of K1 to K6, K8 and K9. K7 came with stage 3 |
+| *Rejection node replay* | `471714c` of [#219](https://github.com/dghelm/DogeLib/pull/219), stage 4 | Pass: 67 blocks, the candidates and the controls, and no failure, in 3.8 seconds. The node was built with `scripts/build_core_node.sh --revision e0a1c157791544e818c901bd9341896965afbf9d` |
+
+The [checks table](../AGENTS.md#checks) gives the commands.

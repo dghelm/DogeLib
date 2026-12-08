@@ -5,6 +5,10 @@
 - DogeLib: 865754b. Core: e0a1c157791544e818c901bd9341896965afbf9d
 - Scope: `DogeLib/Transaction/{Types,Serialization,Witness,Txid,LegacySighash,LegacySighashReference}.lean`, against the Core transaction, serialization and signature-hash code that the [brief](briefs/sighash.md) names. Both working trees matched the requested revisions and were clean.
 
+**Stale for `legacySignatureHash`.** After this read, [#173](https://github.com/dghelm/DogeLib/pull/173) made `legacySignatureHash` hash `legacyPreimageBytes`, a packed writer.
+`toList_legacyPreimageBytes` proves that the packed preimage has the bytes of `legacyPreimage`.
+No new read covers the new definition.
+
 ## Result
 
 One domain boundary of an operation needs documentation.

@@ -55,8 +55,9 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
 `harness/core/core_oracle.cpp` answers the same requests by running Dogecoin Core's own code.
 It is built against Core v1.14.9 at commit `e0a1c15`, the pin in [SOURCES.md](../SOURCES.md).
 `scripts/compare_core.py` runs the harness and the oracle on one stream of requests and requires their responses to agree.
-CI runs workflow `core` with four jobs: `self-test`, `compare`, `csv-forced` and `impact`.
-They run the comparator self-test, the Core comparison, the forced-CSV comparison of `RelativeLockTime` and the historical impact checks.
+CI runs workflow `core` with five jobs: `self-test`, `compare`, `csv-forced`, `impact` and `conformance`.
+They run the comparator self-test, the Core comparison with the campaign and the rejection search, the forced-CSV comparison of `RelativeLockTime` and the historical impact checks.
+The job `conformance` runs the oracle on the short range and range D of the conformance corpus, and on the groups of the negative corpus.
 
 ```bash
 lake build dogelib-oracle
@@ -89,7 +90,7 @@ The compiler sees both files unchanged, and the unit can name what they keep int
 - The static variable `nTimeOffset`.
 
 The unit defines every symbol of both files, so the link takes neither `validation.o` nor `timedata.o` from the server library.
-Its four functions contain no validation logic.
+Its five functions contain no validation logic.
 The server library brings in Core's network, RPC, database and memory-pool objects.
 The harness runs none of that code: it opens no database, starts no thread and creates no data directory.
 
@@ -344,7 +345,9 @@ The `revised` verdicts have no Core comparison, and an empty report is not a com
 This evidence has its own label: Core at `e0a1c15` with the CSV state forced to `ACTIVE`.
 It is about the proposed revision `RelativeLockTime` alone. It is not a Core comparison of the baseline, and it is not evidence about mainnet.
 
-Dogecoin Core 1.14.9 holds the code of BIP 113, BIP 112 and BIP 68, and its version-bits state for CSV never becomes `ACTIVE` on mainnet (`csv_never_lockedIn`).
+Dogecoin Core 1.14.9 holds the code of BIP 113, BIP 112 and BIP 68.
+Its version-bits state for CSV never becomes `ACTIVE` on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`).
+
 `block.contextual_check_body` and `block.validate` of the Core harness take one more argument, the Boolean `force_csv_active` ([design record 0012](design/0012-relative-lock-time.md), section 10.2 and decision 12).
 With the value true, the harness seeds `THRESHOLD_ACTIVE` for CSV in Core's version-bits cache, at the boundary that the block reads.
 Core's own `ContextualCheckBlock` then takes the median time past of the predecessor as the lock-time cutoff (D110, lines 3134 and 3135).
@@ -463,7 +466,7 @@ Core writes the coins and the best block in one LevelDB batch.
 So the database always holds the set after one accepted block, and names that block.
 
 For `visitSet`, the harness first writes the cache, and then walks the database's cursor.
-The cursor visits the keys in LevelDB's byte order. A key is the byte `c` and the 32 bytes of the ID, so that is the order of the transaction IDs (`src/txdb.cpp`, lines 32 and 93 to 104).
+The cursor visits the keys in LevelDB's byte order. A key is the byte `c` and the 32 bytes of the ID, so that is the order of the transaction IDs (D119, `src/txdb.cpp`, lines 32 and 93 to 104).
 
 Without `coins_db_continue`, the harness empties the database first, and loads `coins` or `coins_file` into it.
 With `coins_db_continue` true, the request has neither, and the set is the one in the database.
@@ -501,6 +504,8 @@ The pass runs `core-oracle-trap`, which `scripts/build_core_harness.sh --trap-ov
 That build compiles Core's `src/validation.cpp` and `src/coins.cpp`, which hold the sums of `ConnectBlock`, with `-fsanitize=signed-integer-overflow -fno-sanitize-recover=signed-integer-overflow`.
 A signed overflow in those files then ends the program with a report, in the place of undefined behaviour (design record 0011, section 3.2).
 Its `--version` output has `"trap_overflow": true`.
+The rejection search of design record 0013 and its triage also run `core-oracle-trap` ([the rejection search](campaign.md#the-rejection-search)).
+`scripts/derive_states.py` runs it with `snapshot_heights` to write the derived states of the search.
 
 `scripts/test_core_pass.py` tests these parts in CI on the released heights 0 to 10,000:
 

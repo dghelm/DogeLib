@@ -154,7 +154,7 @@ This guide makes the recommendations that it names into requirements for DogeLib
   Give a step one instruction, except for actions that must occur together.
   (STE 4.1, 5.2)
 - **S3.** Put a condition before an instruction when the reader needs it first.
-  For example: "If you change Lean or C sources, run `uv sync --frozen --extra test` again."
+  For example: "If you change the toolchain, run `lake build --wfail` again."
   (STE 5.4)
 - **S4.** Use the imperative for a step.
   Keep an instruction, a requirement and a description apart.
@@ -235,7 +235,10 @@ DogeLib also counts a command, a URL and a citation key as one word.
 A citation of a document and its section, such as RFC 9380 §5.3.1, also counts as one word.
 This adaptation keeps exact references whole, so that the limit does not push a writer to shorten them.
 The text of an ordinary link keeps its words.
+
 The checker only approximates these rules, so read the sentence when its count is in doubt.
+For example, it groups only RFC, EIP, ERC, FIPS, SEC and SP citations, so it counts "BIP 68" as two words.
+It skips only the sections with a licence or copyright heading.
 
 ### Claims and evidence
 

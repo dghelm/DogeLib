@@ -69,7 +69,7 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 | Block validation and coin sets | [docs/soundness/blocks.md](docs/soundness/blocks.md) | Block subsidy, `CheckTransaction`, `CheckBlock`, version bits, contextual body, `ConnectBlock`, issuance bounds, and coin-set restriction |
 | Script execution | [docs/soundness/script.md](docs/soundness/script.md) | Instruction reading, execution state, signature code, script numbers, `EvalScript`, encodings, opcodes, `VerifyScript`, and worked properties, including malleability of a `scriptSig` |
 | Proposed revisions | [docs/soundness/proposals.md](docs/soundness/proposals.md) | Script and block frameworks, `RelativeLockTime`, and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime` |
-| Oracle and Core harness (B4) | [docs/soundness/oracle-and-harness.md](docs/soundness/oracle-and-harness.md) | Per-operation trust boundaries for `dogelib-oracle`, `dogelib-proposal-oracle`, `core-oracle`, `core-signer`, and snapshots |
+| Oracle and Core harness (B4) | [docs/soundness/oracle-and-harness.md](docs/soundness/oracle-and-harness.md) | Per-operation trust boundaries for `dogelib-oracle`, `dogelib-proposal-oracle`, `core-oracle`, `core-signer`, snapshots, the trap build, the rejection search and the replay on a node |
 
 ### What cannot be proved yet
 
@@ -190,10 +190,13 @@ The comparison of digests with Core's compiled scrypt covers only the requests t
 The three template theorems replace the second hypothesis by the template, `HasSingleHashType` for each signature and a verifier that decides every request on `legacyOne`.
 [The fixed digest of `SIGHASH_SINGLE`](docs/soundness/script.md#script-worked-property-the-fixed-digest-of-sighash_single) states each hypothesis.
 
-The malleability theorems take an input that `verifyLegacySpend` accepts, and a `scriptSig` that is `pushScript` of its items.
+The malleability theorems take an input that `verifyLegacySpend` accepts, a supported flag set and a `scriptSig` that is `pushScript` of its items.
 `verifyLegacySpend_p2pkh_negateS` assumes a flag set without `LOW_S`, the verifier `coreVerifier`, and that neither signature is the 20 bytes of the key hash.
-`verifyLegacySpend_multisig_dummy` assumes a flag set without `NULLDUMMY`, and the changed items stay within Core's limits.
-`connectScriptFlags_facts` discharges the two flag hypotheses at every height.
+`verifyLegacySpend_p2pkh_extraPushes` assumes only that the extra pushes stay within Core's limits.
+`verifyLegacySpend_multisig_dummy` and `verifyLegacySpend_p2shMultisig_dummy` assume a flag set without `NULLDUMMY`, `1 ≤ m ≤ n ≤ 16` for `n` keys, and that the changed item stays within Core's limits.
+The P2SH form also assumes the flag `P2SH`.
+
+`connectScriptFlags_facts` discharges these flag hypotheses at every height for `connectScriptFlags`, the model of the mainnet flags of `ConnectBlock` without CSV and SegWit.
 [Malleability of a `scriptSig`](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig) gives the reason for each hypothesis.
 
 DogeLib does not specify full header validity: [Header proof of work](docs/soundness/headers.md#header-proof-of-work) lists the checks that it omits.
@@ -211,7 +214,7 @@ The theorems of the block-index model take `WellFormed` as a hypothesis.
 
 `transactions_eq_of_merkleRoot_eq` takes two transaction lists with the same Merkle root.
 It assumes that each list starts with a coinbase and does not set the mutation flag.
-`checkBlock` establishes both hypotheses for a block that it accepts, and a verifier tests them on a list from another source.
+`checkBlock` establishes both hypotheses for a block that it accepts with the Merkle check, and a verifier tests them on a list from another source.
 The conclusion is not the equality of the lists alone: [Idealisations](#a4-idealisations) states its two other cases.
 
 ### A3. Side channels
@@ -590,3 +593,8 @@ Whether the main chain holds the block is a claim that nothing here supports.
 
 The two ranges are release assets, not committed files.
 The committed `tests/block/mainnet-blocks/release.json` holds the SHA-256 of each file, and the comparison refuses a file with another hash.
+
+The committed expected results of the conformance corpus and of the negative corpus are the results of the Core harness, not of DogeLib ([docs/conformance.md](docs/conformance.md)).
+A run of the oracle against them is a comparison with that recorded run of the harness.
+A person derived the reason, score and code of each site from Core's text.
+The harness gave them on each case of the negative corpus that aims at that site.

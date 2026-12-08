@@ -248,8 +248,8 @@ They do not establish equivalence on every input, and they do not replace an ana
 It keeps executable definitions, unconditional proofs, conditional proofs, comparison evidence, implementation refinements and unsupported cases apart.
 "Verified module" says nothing until it says which claims are verified.
 
-Incomplete research can stay in the excluded experimental area when it is useful.
-No release target imports it, and it never counts as verification.
+The repository has no experimental area.
+If one is added, no release target imports it, and it never counts as verification.
 
 Pin the Lean toolchain, the libraries, the reference sources and the extraction tools.
 Change an incompatible combination of versions on purpose, in its own change.
@@ -342,7 +342,7 @@ Commit subjects and pull request titles follow [Conventional Commits 1.0.0](http
 The scope names a layer or an operation in lowercase, such as `compactsize`, `tx`, `sighash`, `sha256`, `oracle` or `rust`.
 Leave it out when the change spans the repository.
 The summary is an imperative phrase that starts in lowercase, with no final period.
-The whole title fits in 72 characters.
+The whole title fits in 100 characters.
 
 A change to a public contract, a theorem statement or a fixture format adds `!` before the colon.
 Its commit body ends with a `BREAKING CHANGE:` footer that says what consumers change.
@@ -383,6 +383,13 @@ Write the pull request body for a reviewer who has never seen the change, with t
 
 Leave out a part that does not apply.
 A new module or a subtle proof deserves one concrete example, with real bytes traced step by step.
+
+### Review and merge
+
+Every pull request needs an independent review before merge, by a person or a model that did not write the change.
+The pull request records the verdict and the findings.
+A merge needs the maintainer's authorization, and CI must pass.
+[AGENTS.md](AGENTS.md#pull-requests) gives the steps.
 
 ### Deferred work
 

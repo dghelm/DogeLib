@@ -3,7 +3,7 @@
 This file holds the per-operation trust boundaries of `dogelib-oracle`, `dogelib-proposal-oracle`, the Core harness, and the comparator scripts under Gap B4.
 See [SOUNDNESS.md](../../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries) for the general B4 policy and Gaps A to D, and [docs/oracle.md](../oracle.md) for the wire protocol.
 
-- **Scope**: JSON and hexadecimal adapters in `Exports` and `ProposalExports`, `harness/core/core_oracle.cpp`, `core-signer`, `scripts/compare_core.py`, and snapshot and forced-CSV comparisons.
+- **Scope**: JSON and hexadecimal adapters in `Exports` and `ProposalExports`, `harness/core/core_oracle.cpp`, `core-signer`, `scripts/compare_core.py`, and snapshot and forced-CSV comparisons. Also `scripts/campaign.py` with its rejection search, `core-oracle-trap` and `scripts/campaign_node_blocks.py`.
 - **Adapter and harness code**: `DogeLib.Exports`, `DogeLib.Proposals.Exports`, `harness/core/*`, and `scripts/compare_*.py`.
 - **Key boundaries**: No theorem covers the JSON adapters, the Core harness, or file IO, and comparisons give finite evidence on sent inputs only (B4).
   Digests of coin sets and block hashes establish equal data only under collision resistance of double SHA-256 (A4).
@@ -313,3 +313,20 @@ These arguments support it, range by range:
 - **The blocks.** The pass required each checkpoint of Core. The committed hash list of each range is on the chain of the first checkpoint above it ([fixtures](../../tests/block/mainnet-blocks/README.md#range-hash-lists)).
 
 The request of 10,001 real blocks has about 88 MB of JSON.
+
+## The rejection search and the replay on a node
+
+[Design record 0013](../design/0013-rejection-paths.md) adds negative evidence: requests that both programs reject.
+[docs/campaign.md](../campaign.md#the-rejection-search) describes the tools.
+A user of that evidence trusts these parts, and no theorem covers them:
+
+- The rule of each directed case. A person derived its reason, score and code from Core's text at the pin, and no program supplies them.
+- The trap build `core-oracle-trap`. It compiles Core's `src/validation.cpp` and `src/coins.cpp` with `-fsanitize=signed-integer-overflow`, so its object code is not that of `core-oracle`.
+- The exclusions. The driver confirms from the request that a case is outside the comparison domain. For a sum outside the `int64_t` range, it uses its own walk of `ConnectBlock` in Python. A wrong decision can hide a candidate, and the self-test checks the exclusions on planted cases only.
+- The generator and `core-signer`, which build the made blocks and sign their spends. The check of the inventory compares the names of the constructor paths with the Lean error types, not their meaning.
+- The triage. Its carriers are harness code, and each label other than `harness-fault` rests on a derivation that a person wrote ([triage](../campaign.md#triage-of-a-block-failure)).
+- The replay on a node. `getblocktemplate` in the mode `proposal` runs Core's `TestBlockValidity` with `fCheckPOW` false, on a node built at the pin and on a made chain. It shows Core's reason for each listed candidate on that chain, and nothing about the main chain ([B2](../campaign.md#b2-a-node)).
+
+Agreement shows that both programs reject each sent case at one site, with one reason, score and code.
+It does not show that the inventory of paths or the table of sites is complete.
+It shows nothing about a request that the search did not send.

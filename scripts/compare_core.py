@@ -3,7 +3,7 @@
 Usage: python3 -I scripts/compare_core.py [--timeout SECONDS] [--quick] <dogelib-oracle> <core-oracle>
 
 The harness, harness/core/core_oracle.cpp, runs Dogecoin Core's own code and
-answers a projection of dogelib-oracle/1 (docs/oracle.md, "The Core harness").
+answers a projection of dogelib-oracle/1 (docs/core-harness.md, "The Core harness").
 This script builds a deterministic stream of well-formed requests, runs each
 program on it, and requires the two responses to every
 supported request to be equal as JSON values, except for the preimage projection: Core does not expose
@@ -91,7 +91,7 @@ MAX_REPORTS = 10
 # The number of stream requests per operation in a full run, without --quick,
 # --rust-compactsize or --mainnet-blocks. The adapter-limit cases and the two-call compositions
 # run outside the stream and are not counted here.
-# docs/oracle.md, "The comparison", quotes this table and its sum.
+# docs/comparison-evidence.md, "The comparison", quotes this table and its sum.
 EXPECTED_OPERATION_COUNTS = {
     "auxpow.check": 404,
     "block.check": 2232,
@@ -1158,7 +1158,7 @@ def check_operation_counts(requests: list[dict], expected: dict[str, int] | None
             failures.append("REQUEST_COUNT")
             print(f"FAIL REQUEST_COUNT {op}: {actual.get(op, 0)} requests, expected {expected.get(op, 0)}. "
                   f"If the change is intended, update {source} "
-                  "and the counts that docs/oracle.md quotes.")
+                  "and the counts that docs/comparison-evidence.md quotes.")
     if not failures:
         print(f"operation counts: {len(expected)} operations and {sum(expected.values())} stream requests match {source.split()[0]}")
     return failures

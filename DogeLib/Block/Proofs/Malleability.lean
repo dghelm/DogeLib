@@ -47,7 +47,8 @@ open DogeLib.Transaction DogeLib.Script DogeLib.Serialization DogeLib.Cryptograp
 /-! ## The flags of `ConnectBlock` -/
 
 /--
-For every height, the script flags of `ConnectBlock` are supported, have `P2SH`, and have neither `LOW_S` nor `NULLDUMMY`.
+For every height, the script flags of the model `connectScriptFlags` are supported, have `P2SH`, and have neither `LOW_S` nor `NULLDUMMY`.
+The model gives the flags of `ConnectBlock` on mainnet, without CSV and SegWit.
 The flags are `P2SH`, with `DERSIG` from `BIP66Height` and `CHECKLOCKTIMEVERIFY` from `BIP65Height` (D101, lines 1890 to 1904).
 -/
 theorem connectScriptFlags_facts (height : Nat) :

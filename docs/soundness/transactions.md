@@ -324,6 +324,7 @@ Then a transaction with two inputs has the same preimage at indices 0 and 1, as 
 The production forward direction takes `hParse` from the transfer to the reference. A direct proof on the production body could drop it, and is not done.
 
 `legacySignatureHash_eq_of_allFields` gives equal digests from equal committed fields.
+`legacySignatureHash_eq_of_scriptSigs` gives equal digests from equal `legacyAllFields` for every script code, input index and hash type, with no other hypothesis ([malleability of a `scriptSig`](script.md#script-worked-property-malleability-of-a-scriptsig)).
 No theorem goes from equal digests to equal fields: that needs collision resistance of double SHA-256, which DogeLib does not assume (A4).
 The forward theorems are about the bytes that are hashed, so they need no assumption about the hash.
 

@@ -5,7 +5,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 
 - **Scope**: Instruction reading, execution state, signature-code preparation, script numbers, `EvalScript`, DER and key encodings, signature and lock-time opcodes, `VerifyScript`, and worked properties.
 - **Specification modules**: `DogeLib.Script.*` (`Instruction`, `State`, `SignatureCode`, `Number`, `Error`, `Flags`, `Eval`, `SignatureEncoding`, `Signature`, `Verify`, `MultisigRecovery`).
-- **Proof modules**: `DogeLib.Script.Proofs.*` (`Instruction`, `State`, `SignatureCode`, `Number`, `Eval`, `SignatureEncoding`, `Signature`, `Verify`, `MultisigRecovery`, `CheckerExtension`, `FixedDigest`, `Malleability`).
+- **Proof modules**: `DogeLib.Script.Proofs.*` (`Instruction`, `State`, `SignatureCode`, `Number`, `Eval`, `SignatureEncoding`, `Signature`, `Verify`, `MultisigRecovery`, `CheckerExtension`, `FixedDigest`, `Malleability`, `Segment`, `SkippedBlock`, `AltstackCounter`).
 - **Key boundaries**: Evaluation covers `SIGVERSION_BASE` and seven supported flags, while unsupported flags return `unsupported` and say nothing about Core (A5).
   Claims about `verifyLegacySpend` hold relative to the verifier parameter, and `coreVerifier` inherits the secp256k1 arithmetic claim in [cryptography.md](cryptography.md#secp256k1-public-key-parser-and-cores-verifier).
 
@@ -241,6 +241,110 @@ By `#print axioms` with Lean `v4.35.0`:
 | --- | --- |
 | `readInstruction_progress`, `evalScript_unsupportedFlags`, `evalScript_scriptSize`, `evalScript_flags_congr`, `evalLoop_atEnd`, `evalLoop_truncated`, `evalLoop_instruction`, the `evalInstruction_*` theorems except `evalInstruction_wellFormed`, `execOpcode_frame`, `execOpcode_flags_congr`, `execOpcode_checker_congr`, `checkSignatureEncoding_flags_congr`, `checkPubKeyEncoding_flags_congr`, `encode_ofBool`, the `execOpcode_*` effect, underflow and decode theorems, `numericOperand_ne_int64Min`, `numericOperand_add_one_le`, `numericOperand_sub_one_ge` | `propext`, `Quot.sound` |
 | `evalInstruction_wellFormed`, `evalLoop_ok`, `evalScript_ok`, `execOpcode_addSub_length`, `execOpcode_numeric_length_le_four`, `numericOperand_addSub_mem` | `propext`, `Classical.choice`, `Quot.sound` |
+
+## Script evaluation: parts of a run
+
+`DogeLib.Script.Proofs.Segment`, `SkippedBlock` and `AltstackCounter` prove what the loop of `EvalScript` does on a part of a script.
+A proof about a script that is built from parts uses them part by part.
+They add no definition to the specification.
+Their definitions are in the proof library and serve the statements.
+
+`evalUntil checker flags script stop s` runs the instructions of `evalLoop` from the state `s` until the cursor is at or after `stop`.
+It reads the whole script, and it does not check the conditional stack at its end, so it is not a call of `EvalScript`.
+
+### Composition
+
+- `evalLoop_eq_evalUntil_andThen`: for every checker, flag set, script, cursor and state, the loop is the run to that cursor, and then the loop from the state that the run gives.
+  A rejection or an unsupported result of the run is the result of the loop. The theorem has no hypothesis.
+- `evalUntil_eq_evalUntil_andThen`: the same for a run to a later cursor. `evalLoop_eq_evalUntil_length`: the loop is the run to the end of the script, and then the check of the conditional stack.
+- `evalLoop_append`: for a script `a ++ b`, the loop is the run to `a.length`, and then the loop from that state.
+  `evalUntil_append_ok_pc`: let `a.length` and the start cursor be instruction boundaries of `a ++ b`, with the start cursor at most `a.length`. Then a successful run ends with the cursor `a.length`.
+- `evalLoop_append_shift`, `evalLoop_append_right`: from a state whose cursor and separator cursor are both at or after `a.length`, the loop over `a ++ b` is the loop over the script `b` alone.
+  Both cursors are `a.length` lower in the run of `b`, and `a.length` higher again in its final state.
+  The theorem covers every opcode, the signature opcodes and `OP_CODESEPARATOR` included, and every checker.
+
+The hypothesis on the separator cursor is needed.
+A signature opcode hashes the script from the separator cursor to its end (`effectiveScriptCode`).
+With the separator cursor inside `a`, a signature opcode of `b` hashes bytes of `a`, which a run of `b` alone does not have.
+For the same reason no theorem here gives the run of `a` alone: the script code of a signature opcode in `a` extends over `b`.
+`evalLoop_append` has neither limit, because both of its sides read the whole script.
+
+### Skipped blocks
+
+Core checks each instruction before it tests `fExec` (D3, lines 280 to 304), and checks the two stacks after it (lines 1033 and 1034).
+So an instruction in a branch that does not execute can still fail.
+`SkippedBlock d block d' n` holds for bytes that pass these checks:
+
+- `block` is a sequence of whole instructions, so no push is short (`BAD_OPCODE`).
+- Each push has at most 520 bytes (`PUSH_SIZE`).
+- No opcode is disabled (`DISABLED_OPCODE`).
+- No opcode is `OP_VERIF` or `OP_VERNOTIF`, which give `BAD_OPCODE` in a skipped branch too (`evalInstruction_verif`).
+- `OP_IF`, `OP_NOTIF`, `OP_ELSE` and `OP_ENDIF` take the nesting depth from `d` to `d'`, and `OP_ELSE` and `OP_ENDIF` occur only at a depth of at least 1.
+- `n` of the opcodes are above `OP_16`, and count toward `MAX_OPS_PER_SCRIPT`.
+
+The theorems take two more hypotheses: the opcode count plus `n` is at most 201 (`OP_COUNT`), and the start state is within the stack limit (`STACK_SIZE`).
+
+- `evalUntil_skippedBlock`: let the conditional stack be `v ++ w`, where `v` has a false entry and `w` has `d` entries.
+  The run over the block succeeds, and gives the same state with the cursor after the block, the opcode count raised by `n`, and the conditional stack `v ++ w'`, where `w'` has `d'` entries.
+- `evalUntil_skipped`: for `d = d' = 0` and a skipped branch, only the cursor and the opcode count change. The main stack, the altstack, the conditional stack and the separator cursor are those of the start.
+- `evalUntil_if_skipped`: `OP_IF body OP_ENDIF` on a top item that `CastToBool` makes false, and `OP_NOTIF body OP_ENDIF` on one that it makes true, pop that item and skip `body`, a block from depth 0 to depth 0.
+- `evalUntil_else_skipped`: when the last entry of the conditional stack is true, `OP_ELSE body OP_ENDIF` skips `body` and removes that entry.
+
+Each result holds for every checker, also for no checker, with the same state.
+With no checker, an executed signature opcode is unsupported, and so is an executed lock-time opcode with its flag set (`execOpcode_signature_none`, `execOpcode_cltv`, `execOpcode_csv`).
+So no instruction of a skipped block reaches a checker call.
+A skipped `OP_CHECKMULTISIG` adds no key count (`evalInstruction_signature_skipped`), and a skipped `OP_CODESEPARATOR` leaves the separator cursor.
+A block from depth 0 has no `OP_ELSE` or `OP_ENDIF` for a conditional that was open before it, so the theorems do not cover a `body` that switches the conditional of its own `OP_IF`.
+
+### An altstack counter loop
+
+A counter slot is `OP_IF body OP_FROMALTSTACK OP_1ADD OP_TOALTSTACK OP_ENDIF` (`counterSlot`).
+It pops a selector, and on a true selector it runs `body` and adds one to the number on top of the altstack.
+
+- `evalUntil_counterSlot_false`: on a false selector the slot pops the selector and leaves the altstack. `body` must be a `SkippedBlock` from depth 0 to depth 0.
+- `evalUntil_counterSlot_true`: on a true selector, let the run over `body` succeed and keep the conditional stack, and let the top item `x` of the altstack decode as the four-byte script number `a`.
+  Then the slot replaces `x` by `encode (a + 1)`.
+  A body that fails gives its rejection or its unsupported result, by `evalUntil_eq_evalUntil_andThen`.
+- `evalUntil_counterSlots`: the loop over a list of slots.
+
+The loop theorem describes each body by a function `run` of the main stack, in a `CounterSlot`.
+`CounterSlot.Sound` is the contract between `run` and the interpreter, and each use of the theorem proves it for its bodies.
+It requires that the skipped body is a `SkippedBlock`, and that the executed body changes only the main stack, the cursor and the opcode count.
+It fixes the conditional stack, the separator cursor and the number of altstack items at the start of the body.
+`runCounterSlots` applies the slots to the main stack with no interpreter state: each slot pops its selector, and a true selector applies `run`.
+Under these hypotheses the run over the slots is `runCounterSlots`:
+
+- The branch executes, and the start state is within the stack limit.
+- The altstack is `A ++ [x]`, where `x` decodes as `a`, and `a + slots.length ≤ 2^31 − 1`.
+- The opcode count leaves room for the opcodes of every body and five for each slot.
+- Every slot meets its contract at its cursor (`CounterSlotsSound`).
+
+On success the altstack is `A ++ [counterTop x a k]`, where `k` is the number of true selectors: `x` itself for `k = 0`, and `encode (a + k)` otherwise.
+The first failure of an executed body is the result, and a slot that finds the main stack empty gives `UNBALANCED_CONDITIONAL`.
+
+The bound on `a` is sufficient, not exact: it counts every slot as if its selector were true.
+`OP_1ADD` decodes four bytes, and `encode (2^31)` has five, so a counter that reaches 2^31 makes the next executed slot give `UNKNOWN_ERROR`.
+A run whose false selectors keep the counter below 2^31 succeeds outside the bound, and so does one whose last executed slot leaves 2^31.
+The hypothesis on the start state is sufficient in the same way: a state of 1,001 items passes the first `OP_IF`, which pops one.
+The counter decodes without the minimal requirement, because `MINIMALDATA` is unsupported.
+No `int64_t` operation of Core overflows on a four-byte operand (`numericOperand_add_one_le`).
+An executed `OP_CHECKMULTISIG` adds its key count to the opcode count, so a body in which it succeeds with a key count above 0 does not meet the contract.
+`OP_CHECKLOCKTIMEVERIFY` and `OP_CHECKSEQUENCEVERIFY` in a body are part of the contract of that body, which its user proves for the flags and the checker of the run.
+
+`hashGuardSlot` is a worked use: the body `OP_HASH160 <h> OP_EQUALVERIFY`.
+`hashGuardSlot_sound` proves its contract for every `h` of at most 520 bytes, and `evalUntil_hashGuardSlots` is the loop theorem with every contract discharged.
+Its `run` gives `STACK_SIZE` when the push of `h` would leave more than 1,000 items, which depends on the number of altstack items.
+
+These theorems are about `evalLoop` and `evalInstruction`.
+They add no hypothesis about Core and no axiom, and they inherit the boundaries of [Script evaluation, one `EvalScript` call](#script-evaluation-one-evalscript-call).
+By `#print axioms` with Lean `v4.35.0`:
+
+| Theorem | Axioms |
+| --- | --- |
+| `EvalResult.andThen_ok`, `EvalResult.andThen_rejected`, `EvalResult.andThen_unsupported`, `SkippedBlock.lift`, `SkippedBlock.conditional` | None |
+| `counterSlot_length`, `instructionEncoding_opcode`, `fExec_eq_false_iff`, `SkippedBlock.opcode` | `propext` |
+| `evalUntil_of_le`, `evalUntil_atEnd`, `evalUntil_truncated`, `evalUntil_instruction`, `evalLoop_eq_evalUntil_andThen`, `evalUntil_eq_evalUntil_andThen`, `evalLoop_of_evalUntil_ok`, `evalUntil_of_evalUntil_ok`, `evalUntil_step`, `evalUntil_ok_stackLimit`, `countOp_eq_add`, `evalInstruction_run`, `pushHeader_cons_opcode_le`, `pushOpcode_skipFacts`, `evalLoop_append`, `effectiveScriptCode_append_shift`, `readInstruction_append_shift`, `execOpcode_append_shift`, `evalInstruction_append_shift`, `evalLoop_append_shift`, `SkippedBlock.push`, `counterSlotsOps_hashGuard` | `propext`, `Quot.sound` |
+| `evalUntil_ok_pc`, `evalUntil_ok_wellFormed`, `evalUntil_ok_pc_eq`, `evalLoop_eq_evalUntil_length`, `readInstruction_of_drop`, `readInstruction_opcode`, `evalUntil_op`, `evalUntil_push`, `evalUntil_append_ok_pc`, `evalLoop_append_right`, `evalUntil_skippedBlock`, `evalUntil_skipped`, `evalUntil_else_skipped`, `evalUntil_if_skipped`, `evalUntil_counterTail`, `evalUntil_counterSlot_false`, `evalUntil_counterSlot_enter`, `evalUntil_counterSlot_true`, `evalUntil_counterSlots`, `hashGuardSlot_sound`, `hashGuardSlots_sound`, `evalUntil_hashGuardSlots` | `propext`, `Classical.choice`, `Quot.sound` |
 
 ## Script signature and public-key encoding
 

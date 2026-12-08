@@ -159,6 +159,12 @@ The ordered-matching theorems of that subsection also assume a checker answer an
 The worked property of [multisig with recovery](docs/soundness/script.md#script-worked-property-multisig-with-recovery) assumes a checker answer only on the pairs that Core visits, and its soundness direction assumes none.
 Its converses also assume a bound on the stack below the redeem script.
 
+The theorems on [parts of a run](docs/soundness/script.md#script-evaluation-parts-of-a-run) of `EvalScript` state each limit of Script as a hypothesis.
+A skipped block must hold whole instructions with pushes of at most 520 bytes, no disabled opcode, and neither `OP_VERIF` nor `OP_VERNOTIF`.
+The opcode count must stay at most 201, and the start state must be within the limit of 1,000 stack items.
+The loop theorem for an altstack counter also assumes a counter that stays within four bytes, and a contract for each slot body that its user proves.
+The theorem that runs the second part of a script as a script of its own assumes a separator cursor in that part.
+
 `verifyLegacySpend` requires an `InputContext`, whose index selects an input and whose transaction has fewer than 2^32 inputs and outputs.
 Core's transaction reader gives the two count bounds, and `InputContext.ofDecoded` takes them from a successful `decodeBaseComplete`.
 A caller that builds a transaction from fields must supply them.

@@ -415,6 +415,41 @@ The self-test plants two more mutants on the derived state of short at 10,000:
 
 The runs of K1 to K4, K8 and K9 skip the twins, which the search itself runs on every case.
 
+#### The request domain
+
+A request that one program refuses as a request, or that ends in a documented adapter error, has no verdict to compare.
+The search reports such a request as a candidate, but the fault is in the generator.
+`scripts/request_domain.py` states the request domain of the six operations of the search, so that a sweep can find such requests without either program.
+
+`faults` checks one request against the conditions of `CONDITIONS`.
+Each condition names its source. The source is a section of [the oracle format](oracle.md), or the line of the adapter or the harness that gives the error.
+The domain is the intersection of the two programs' domains, so an argument that only one program reads, such as `coins_in_memory`, is outside it.
+A request of another operation, and a request that the checker cannot decide, such as `block.contextual_check` on a network other than mainnet, is a fault.
+
+The sweep makes the cases of one seed as the search makes them, with `core-signer` and the derived states.
+It checks each request and each R4 and R3 twin:
+
+```bash
+python3 -I scripts/conformance.py fetch short D
+python3 -I scripts/request_domain.py sweep --signer build/core-harness/core-signer --seed 20261130 --cases 373 --ranges short D --output build/request-domain/20261130
+```
+
+The R4 twin of a derived case names a file of blocks and a snapshot.
+The sweep writes them under `--output` and checks them as the oracle reads them.
+An exception of `build` or `check_plan` other than the skips that `make_cases` counts is a generation error.
+The sweep exits with status 1 on a generation error or a request fault.
+
+The sweep checks the requests, not the answers of the programs.
+It also leaves out the conditions that depend on a verdict or on a state that a program builds:
+
+- The link of a block to the last accepted block. The sweep requires only that each block names the supplied predecessor or an earlier block of the request.
+- The adapter errors of `block.header_sequence` after its index is read: the `work_view` errors of the oracle and the preflight of the harness (`sequencePreflight`). Both read the index as the earlier headers of the call change it.
+- The `outside_model` errors of `block.validate`, which follow from the run of `validateBlock`.
+
+`scripts/test_request_domain.py` plants one fault of each condition on a copy of a real request.
+Each copy must give the fault of its own condition, and a condition without a planted fault fails the test.
+The faults include one transaction ID twice in `coins`, on a made case and on its R4 twin.
+
 ### Reduction
 
 `campaign.py reduce <failure> <oracle> <harness> [<signer>]` reduces a saved failure of one generated or proposal case.

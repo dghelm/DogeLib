@@ -201,6 +201,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_core_coverage.py
 
+      # The request domain of the rejection search, on the requests of the CI
+      # seed with placeholder signatures and on one planted fault per condition.
+      - name: request domain self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_request_domain.py
+
       - name: rule-change block fixture
         if: ${{ !cancelled() }}
         run: python3 -I scripts/fetch_blocks.py --check tests/block/mainnet-blocks/rule-changes

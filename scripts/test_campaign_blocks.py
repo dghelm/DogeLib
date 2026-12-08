@@ -1162,6 +1162,32 @@ def stage2_checks(tmp: pathlib.Path, oracle: str, harness: str, corpus: pathlib.
               'program and not without it')
 
 
+def twin_checks():
+    """The twin of R4 on a made case keeps every coin when the Python reader cannot read a block of it.
+    A transaction without inputs and with one output starts with the bytes 0 and 1, the marker and the
+    flag of a witness transaction, so `split_block` fails its test that the reading gives the block again.
+    A free plan of a fresh seed built such a block, and the run ended in the twin."""
+    from oracle_block_check import transaction, txout
+    from oracle_block_validate import Base, Coins, coin_id
+    b = Base(600001)
+    coins = Coins()
+    for n in range(2):
+        coins.add(coin_id(n), 0, 1000)
+    raw = b.block([b.coinbase(script=b'\x51'), transaction([], [txout(0)])])
+    try:
+        cb.split_block(raw)
+        tripped = False
+    except AssertionError:
+        tripped = True
+    check(tripped, 'the construction no longer trips the reading test of split_block')
+    req = dict(b.request([raw], coins), id='twin-0')
+    plan = {'op': 'block.validate', 'seed': {'kind': 'made', 'height': 600001}}
+    twins = cb.twins_of({'plan': plan, 'requests': [req]}, ROOT / 'build/campaign')
+    check([k for k, _ in twins] == ['r4'], f'twins {[k for k, _ in twins]}')
+    check(twins[0][1]['coins'] == req['coins'] and len(req['coins']) == 2,
+          'the twin of a block that does not read lost a coin')
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == '--wrap':
         return wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
@@ -1197,6 +1223,8 @@ def checks():
     walk_checks()
     print('ok walk: the sums of GetValueIn and of the reward leave int64_t, a spent coin and the genesis output stop the walk, and an '
           'unknown script or header leaves the path unknown')
+    twin_checks()
+    print('ok twins: a block that the Python reader cannot read keeps every coin in the twin of R4')
     unsupported_checks(oracle, harness)
     print('ok unsupported: a malformed result of Core and an undocumented oracle error are verdict candidates')
     base = ROOT / 'build/campaign'
@@ -1216,6 +1244,11 @@ def checks():
         check(counts['unsupported'] == 1 and counts['refusal'] == 1 and counts['out-of-domain'] == 2
               and counts['pass_count'] == 1 and summary['failures'] == 0, summary['counts'])
         check(all(len(v) >= 1 for v in summary['report']['outcomes']['samples'].values()), 'an exclusion has no sample')
+        flags = summary['report']['flags']
+        check(sum(n for by in flags.values() for n in by.values()) == summary['completed'] and set(flags) == {'block.validate'}
+              and set(flags['block.validate']) <= {'check_pow false, check_merkle_root true', 'check_pow true, check_merkle_root true',
+                                                   'check_pow false, check_merkle_root false', 'check_pow true, check_merkle_root false'},
+              f'the flag counts {flags} do not count each case once')
         print('ok exclusions: unsupported, refusal and out-of-domain pass their domain checks and keep a sample')
         # An out_of_domain_at where Core reaches no sum outside the int64_t range fails its domain check:
         # on the control, where Core stops at HaveInputs before the sum of ten coins, and after a

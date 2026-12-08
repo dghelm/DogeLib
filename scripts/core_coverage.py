@@ -1,6 +1,11 @@
 """Measure the lines of Core's src/validation.cpp that a comparison executes.
 
 Usage: python3 -I scripts/core_coverage.py [--op OP] [--timeout SECONDS] --output DIR <dogelib-oracle> <build-dir>
+       python3 -I scripts/core_coverage.py --campaign [--keep-counts] [--timeout SECONDS] --output DIR <dogelib-oracle> <build-dir> -- <arguments of the search>
+
+With `--campaign`, the script runs the rejection search of `scripts/campaign.py` in place of the requests of
+the full comparison, with the arguments after `--`. `scripts/campaign_coverage.py` describes that mode. The
+build checks below apply to both modes.
 
 <build-dir> is a directory of `scripts/build_core_harness.sh --coverage`, such as build/core-harness.
 It holds core-oracle, core-oracle-coverage and coverage/, the object of the unit that includes
@@ -25,6 +30,8 @@ script requires the first line of `<build-dir>/core.stamp` to name the pin, as a
 pin. It also requires the notes file to be newer than that source. After step 5 it requires the first
 line of each function in gcov's record to declare that function. A failure of these checks is
 `FAIL REVISION`. A run that writes no counts file to `<build-dir>/coverage` fails with `FAIL GCOV`.
+So does a gcov record without the lines of one of the functions, or with no executed line in any of them.
+gcov runs through `scripts/children.py`, within `--timeout`.
 
 DIR then holds `validation.cpp.gcov`, gcov's line and branch counts of the whole file, and
 `report.json` and `report.md`. The report gives, for each function of design record 0013, section 3.2,
@@ -40,11 +47,16 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from compare_core import RunError, compare, compare_refused, harness_refused, request_sets, run_stream
 from oracle_block_validate import harness_request
+import children
+
+# The gcov program. The self-test puts a stand-in in its place.
+GCOV = ["gcov"]
 
 PIN = "e0a1c157791544e818c901bd9341896965afbf9d"
 # SHA-256 of src/validation.cpp at the pin: `git show PIN:src/validation.cpp | sha256sum`.
@@ -87,15 +99,26 @@ def fail(code: str, message: str) -> int:
     return 1
 
 
-def gcov(build: pathlib.Path, output: pathlib.Path) -> dict:
-    """Run gcov on the counts of the coverage unit, and return its JSON record of validation.cpp."""
+def gcov(build: pathlib.Path, output: pathlib.Path, timeout: float) -> dict:
+    """Run gcov on the counts of the coverage unit within `timeout` seconds, and return its JSON record of
+    validation.cpp. It runs inside `children.guard`, so a signal stops gcov too."""
     covdir = build / "coverage"
     obj = covdir / "core_validation.o"
     if not (covdir / "core_validation.gcda").is_file():
         raise RunError("GCOV", f"core-oracle-coverage wrote no counts to {covdir}: it belongs to another build")
+    deadline = time.monotonic() + timeout
     for flags in (["-b", "-c"], ["-j", "-b"]):
-        subprocess.run(["gcov", *flags, "-o", str(covdir), str(obj)], cwd=output, check=True,
-                       stdout=subprocess.DEVNULL)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise RunError("GCOV", "no time is left for gcov")
+        try:
+            done = children.run([*GCOV, *flags, "-o", str(covdir), str(obj)], timeout=left, cwd=output)
+        except subprocess.TimeoutExpired:
+            raise RunError("GCOV", f"gcov passed its limit of {timeout:.0f} seconds") from None
+        if done.returncode != 0:
+            raise RunError("GCOV", f"gcov exited with status {done.returncode}: "
+                           f"{done.stderr.decode(errors='replace').strip()[-300:]}")
+    children.checkpoint()
     data = json.loads(gzip.decompress((output / "core_validation.gcov.json.gz").read_bytes()))
     for f in data["files"]:
         if f["file"].endswith("/src/validation.cpp"):
@@ -116,6 +139,8 @@ def report(record: dict, source: list[str]) -> dict:
             raise RunError("REVISION", f"line {f['start_line']} of the source does not declare {name}: "
                            "the counts belong to another source")
         span = [lines[n] for n in range(f["start_line"], f["end_line"] + 1) if n in lines]
+        if not span:
+            raise RunError("GCOV", f"the gcov record gives no line of {name}")
         branches = [b for line in span for b in line.get("branches", [])]
         functions.append({
             "function": name, "start_line": f["start_line"], "end_line": f["end_line"],
@@ -125,6 +150,8 @@ def report(record: dict, source: list[str]) -> dict:
             "unexecuted": [{"line": line["line_number"], "text": source[line["line_number"] - 1].strip()}
                            for line in span if not line["count"]],
         })
+    if not any(f["lines_executed"] for f in functions):
+        raise RunError("GCOV", "no line of the functions of section 3.2 ran: the counts hold no measurement")
     sites = [{"line": n, "reason": reason, "in_scope": scope, "count": lines[n]["count"] if n in lines else None,
               "text": source[n - 1].strip()} for n, reason, scope in SITES]
     return {"functions": functions, "sites": sites}
@@ -144,29 +171,54 @@ def write_markdown(path: pathlib.Path, header: list[str], rep: dict) -> None:
     path.write_text("\n".join(out) + "\n")
 
 
+def check_build(build: pathlib.Path) -> tuple[str, str] | None:
+    """The checks of the build before any run: a coverage build of the pin, with a notes file newer than
+    the source. Return the failure code and message, or None."""
+    if not (build / "core-oracle-coverage").is_file() or not (build / "coverage" / "core_validation.gcno").is_file():
+        return "BUILD", f"{build} has no coverage build. Run scripts/build_core_harness.sh --coverage first."
+    source_path = build / "core" / "src" / "validation.cpp"
+    stamp = build / "core.stamp"
+    first = stamp.read_text().splitlines()[0] if stamp.is_file() and stamp.read_text() else ""
+    if first != f"pin {PIN}":
+        return "REVISION", f"{stamp} names {first or 'nothing'}, not pin {PIN}"
+    if not source_path.is_file() or hashlib.sha256(source_path.read_bytes()).hexdigest() != VALIDATION_SHA256:
+        return "REVISION", f"{source_path} is not src/validation.cpp at {PIN}"
+    if (build / "coverage" / "core_validation.gcno").stat().st_mtime < source_path.stat().st_mtime:
+        return "REVISION", f"the notes file is older than {source_path}. Rebuild with --coverage."
+    return None
+
+
 def main() -> int:
+    argv = sys.argv[1:]
+    campaign_args = argv[argv.index("--") + 1:] if "--" in argv else None
+    argv = argv[:argv.index("--")] if "--" in argv else argv
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--op", default="block.validate", help="the operation of the requests, or `all`")
-    parser.add_argument("--timeout", type=float, default=3600.0, help="seconds for each program run")
+    parser.add_argument("--timeout", type=float, default=3600.0,
+                        help="seconds for each program run; with --campaign, for the whole mode")
+    parser.add_argument("--campaign", action="store_true",
+                        help="run the rejection search with the arguments after `--`, in place of the requests")
+    parser.add_argument("--keep-counts", action="store_true",
+                        help="with --campaign: add the counts of this run to those of the runs before it")
     parser.add_argument("--output", required=True, help="the directory of the gcov output and the report")
     parser.add_argument("oracle")
     parser.add_argument("build", help="the build directory of scripts/build_core_harness.sh --coverage")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if (campaign_args is not None) != args.campaign:
+        return fail("ARGUMENTS", "--campaign needs the arguments of the search after `--`, and only it takes them")
+    if args.keep_counts and not args.campaign:
+        return fail("ARGUMENTS", "--keep-counts is an option of --campaign")
     build = pathlib.Path(args.build).resolve()
     output = pathlib.Path(args.output).resolve()
     ordinary, coverage = build / "core-oracle", build / "core-oracle-coverage"
-    if not coverage.is_file() or not (build / "coverage" / "core_validation.gcno").is_file():
-        return fail("BUILD", f"{build} has no coverage build. Run scripts/build_core_harness.sh --coverage first.")
+    failure = check_build(build)
+    if failure:
+        return fail(*failure)
     source_path = build / "core" / "src" / "validation.cpp"
-    stamp = build / "core.stamp"
-    first = stamp.read_text().splitlines()[0] if stamp.is_file() else ""
-    if first != f"pin {PIN}":
-        return fail("REVISION", f"{stamp} names {first or 'nothing'}, not pin {PIN}")
-    if not source_path.is_file() or hashlib.sha256(source_path.read_bytes()).hexdigest() != VALIDATION_SHA256:
-        return fail("REVISION", f"{source_path} is not src/validation.cpp at {PIN}")
-    if (build / "coverage" / "core_validation.gcno").stat().st_mtime < source_path.stat().st_mtime:
-        return fail("REVISION", f"the notes file is older than {source_path}. Rebuild with --coverage.")
     output.mkdir(parents=True, exist_ok=True)
+    if args.campaign:
+        import campaign_coverage
+        return campaign_coverage.main(args, campaign_args, build, output, source_path)
 
     sets, _ = request_sets()
     requests = [r for _, reqs in sets for r in reqs if args.op == "all" or r["op"] == args.op]
@@ -198,14 +250,18 @@ def main() -> int:
         return 1
 
     try:
-        record = gcov(build, output)
+        with children.guard():
+            record = gcov(build, output, args.timeout)
+            revision = children.run(["git", "rev-parse", "HEAD"], timeout=60, cwd=ROOT).stdout.decode().strip()
         source = source_path.read_text().splitlines()
         rep = report(record, source)
+    except children.Stopped as error:
+        print(f"core_coverage: stopped by {error}; every child was killed and reaped", file=sys.stderr)
+        return 128 + error.signum
     except RunError as e:
         return fail(e.code, str(e))
-    except (subprocess.CalledProcessError, OSError, KeyError) as e:
+    except (subprocess.TimeoutExpired, OSError, KeyError) as e:
         return fail("GCOV", str(e))
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     header = [f"# Coverage of src/validation.cpp: {len(requests)} requests of {args.op}", "",
               f"DogeLib revision {revision}, Core {PIN}, coverage build {coverage}.",
               "The oracle, core-oracle and core-oracle-coverage agreed on every request."]

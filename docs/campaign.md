@@ -214,6 +214,15 @@ Each one is an exclusion only when the driver confirms its condition from the re
 It counts the cases that ended at each site in each mode, and the cases and the sites of each mutation class.
 It also counts the constructor path of each Lean rejection.
 It lists the sites and the paths that no case reached.
+
+The key `flags` counts the cases of each operation by `check_pow` and `check_merkle_root`.
+A case with `check_pow` false skips the proof-of-work test of line 2933.
+
+`transcript.jsonl` has one line for each completed case, in order.
+The line gives the SHA-256 of the requests and the responses of both programs, of the twins too.
+Before the hash, the paths of the run, of its derived states and of the harness become the names `<run>`, `<derived>` and `<harness>`.
+So two runs of one search with two builds of the harness give equal lines ([coverage of the rejection search](core-harness.md#coverage-of-the-rejection-search)).
+
 The key `exit` holds the exit conditions of stage 1.
 The run exits with status 1 when one of them fails:
 
@@ -356,10 +365,12 @@ Two block mutations change the transactions of a derived seed.
 One puts a real spend before the transaction that funds it, and one adds a spend of a missing coin.
 Each such request has `check_pow` false, and holds the real block of the same height after the candidate.
 Eight free cases draw state mutations on the seeds of the first range.
+`--free-derived N` sets their number, and `--free-headers N` sets the number of free header plans, 16 by default.
+So a longer run outside CI can draw more of both, and CI keeps its cases.
 
 Each case of `block.validate` has twin requests:
 
-- **R4.** The same blocks on the whole carried set, through `coins_file` and `blocks_file`, for a derived seed. For a made block, the same blocks on its supplied coins whose ID a block names. Each program must give the same block records on both requests, under the projection of section 6.2. Both programs must also agree on the twin, under the full comparison.
+- **R4.** The same blocks on the whole carried set, through `coins_file` and `blocks_file`, for a derived seed. For a made block, the same blocks on its supplied coins whose ID a block names. If the driver's Python reader cannot read a block, the twin keeps every supplied coin. A transaction without inputs and with one output is an example. Its bytes 0 and 1 read as the marker and the flag of a witness transaction. Each program must give the same block records on both requests, under the projection of section 6.2. Both programs must also agree on the twin, under the full comparison.
 - **R3.** For a candidate before the real block, the real block alone on the same coins. Each program must reach the same coins after both requests. The real block must give its line of the expected results, and so must the control of each seed.
 
 A failure of R3 or R4 names the program that differs from itself, so the search can name the failing side of a digest difference.

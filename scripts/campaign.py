@@ -636,6 +636,14 @@ def positive(text):
     return value
 
 
+def count(text):
+    """Accept a count that may be zero."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError('must not be negative')
+    return value
+
+
 def positive_int(text):
     """Accept a positive count."""
     value = int(text)
@@ -669,6 +677,11 @@ def main():
                      help='rejection: the directory of the derived states that the harness writes')
     run.add_argument('--jobs', type=positive_int, default=4,
                      help='rejection: the whole-set twins of R4 that run at once')
+    run.add_argument('--free-derived', type=count, default=8,
+                     help='rejection: the free plans on the derived seeds of the first range of --ranges, each with a '
+                          'whole-set twin')
+    run.add_argument('--free-headers', type=count, default=16,
+                     help='rejection: the free header plans, within --cases after the directed plans')
     run.add_argument('--inputs', nargs='+', choices=INPUTS, default=list(INPUTS[:3]))
     run.add_argument('--output', required=True, help='parent directory for fresh runs under build/campaign/')
     again = commands.add_parser('replay')
@@ -719,6 +732,9 @@ def dispatch(parser, args):
             parser.error('--script requires --campaign proposal')
         if args.command == 'run' and args.campaign in ('generated', 'rejection') and not args.signer:
             parser.error(f'--campaign {args.campaign} requires --signer')
+        if args.command == 'run' and args.campaign != 'rejection' and (
+                args.free_derived != 8 or args.free_headers != 16):
+            parser.error('--free-derived and --free-headers are options of --campaign rejection')
         if args.command == 'replay' and not args.level and (args.revision or args.node or args.candidate_harness or
                                                           args.target != 'pin'):
             parser.error('--target, --revision, --node and --candidate-harness require --level')

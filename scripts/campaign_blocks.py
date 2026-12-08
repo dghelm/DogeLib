@@ -1916,8 +1916,10 @@ def named_coins(req: dict) -> list[dict]:
                 base_bytes, inputs, _, _ = parse_transaction(tx, 0)
                 ids.add(sha256d(base_bytes))
                 ids.update(point[:32] for point in inputs)
-    except (FetchError, ValueError, IndexError):
-        # A block that does not read names no set of IDs, so the twin keeps every coin.
+    except (FetchError, ValueError, IndexError, AssertionError):
+        # A block that does not read names no set of IDs, so the twin keeps every coin. `split_block`
+        # asserts that its reading gives the block's bytes again. A transaction without inputs whose
+        # next byte is 1 reads as the marker and flag of a witness transaction, and fails that test.
         return list(req['coins'])
     return [e for e in req['coins'] if bytes.fromhex(e['txid_hex']) in ids]
 
@@ -2091,7 +2093,7 @@ def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
         take(p)
     # The free header plans take their slots of the budget after the directed plans (section 5.2).
     room = max(0, args.cases - len(cases) - len(derived_free))
-    header_free = campaign_headers.free_plans(args.seed, campaign_headers.FREE_COUNT)[:room] if room else []
+    header_free = campaign_headers.free_plans(args.seed, getattr(args, 'free_headers', campaign_headers.FREE_COUNT))[:room] if room else []
     free = free_plans(args.seed, 10 * args.cases)
     while len(cases) < args.cases - len(derived_free) - len(header_free):
         take(next(free))
@@ -2139,7 +2141,11 @@ def derived_cases(args, stats: dict, deadline: float | None) -> tuple[list[dict]
     stats['derived_seeds'] = [f'{n}@{h}' for n, h in seeds]
     stats['sigops_1969_bound'] = {f'{n}@{h}': cs.sigop_bound(cs.state(n, h)) for n, h in seeds}
     return (cs.derived_plans(seeds, rejected, script_rejected, ACCEPTED),
-            cs.free_derived(args.seed, seeds) if args.cases > 0 else [])
+            cs.free_derived(args.seed, seeds, getattr(args, 'free_derived', cs.FREE_DERIVED)) if args.cases > 0 else [])
+
+
+# The file of a run's directory that holds its transcript, one line for each completed case.
+TRANSCRIPT = 'transcript.jsonl'
 
 
 # Section 9.3 gives the search and its self-test one budget. CI sets this variable to one deadline, in
@@ -2201,6 +2207,25 @@ def run(args, cases=None, revisions=None) -> dict:
     report = new_report()
     saved, samples = [], {k: 0 for k in EXCLUSIONS}
     completed = 0
+    # The transcript: for each completed case, in order, the SHA-256 of what each program got and gave.
+    # The paths of this run, of its derived states and of the harness become names, so that two runs of
+    # one search with two builds of the harness give equal lines (scripts/campaign_coverage.py).
+    import campaign_states as cs
+    derived = pathlib.Path(getattr(args, 'derived', None) or cs.DERIVED_DIR)
+    places = sorted({(str(output.resolve()), '<run>'), (str(output), '<run>'),
+                     (str(derived.resolve()), '<derived>'), (str(derived), '<derived>'),
+                     (str(pathlib.Path(args.harness).resolve()), '<harness>'), (str(args.harness), '<harness>')},
+                    key=lambda pair: -len(pair[0]))
+    transcript = (output / TRANSCRIPT).open('w')
+
+    def note(case, **parts):
+        line = {'case': case['case_index']}
+        for key, value in parts.items():
+            text = campaign.canonical(value)
+            for place, name in places:
+                text = text.replace(place, name)
+            line[key] = hashlib.sha256(text.encode()).hexdigest()
+        transcript.write(json.dumps(line, sort_keys=True) + '\n')
 
     def save(batch, result, runs, harness_requests, history, directory='failures', twins=None):
         kind, side, message, code, prop = result
@@ -2308,6 +2333,8 @@ def run(args, cases=None, revisions=None) -> dict:
             counts[kind] += 1
             completed += 1
             record_case(report, batch[0], None, None, kind)
+            note(batch[0], requests=requests, oracle=runs['lean'].get('responses', runs['lean'].get('error')),
+                 harness_requests=harness_requests, core=runs['core'].get('responses', runs['core'].get('error')))
             save(batch, (kind, side, '; '.join(e['message'] for _, e in errors), errors[0][1]['code'], 'R1'),
                  runs, harness_requests, history)
             return True
@@ -2345,6 +2372,9 @@ def run(args, cases=None, revisions=None) -> dict:
             counts[kind or 'pass_count'] += 1
             completed += 1
             record_case(report, case, ours, theirs, kind)
+            note(case, requests=case['requests'], oracle=ours, harness_requests=harness_requests[offset:offset + size],
+                 core=theirs, twins=[r for _, r in own], twin_oracle=[lean_twins.get(r['id']) for _, r in own],
+                 twin_core=[core_twins.get(r['id']) for _, r in own], twin_error=twin_errors.get(case['case_index']))
             if result:
                 evidence = {side: dict(run, responses=run['responses'][offset:offset + size],
                                        stdout_requests=[r['id'] for r in requests]) for side, run in runs.items()}
@@ -2360,9 +2390,12 @@ def run(args, cases=None, revisions=None) -> dict:
             offset += size
         return True
 
-    for batch in batches(cases, args.batch_size):
-        if not visit(batch, []):
-            break
+    try:
+        for batch in batches(cases, args.batch_size):
+            if not visit(batch, []):
+                break
+    finally:
+        transcript.close()
     failures = sum(counts[k] for k in CANDIDATES) + sum(batch_counts.values())
     stats['twins'] = getattr(args, 'twins', True)
     finish_report(report, counts, completed, stats)
@@ -2388,7 +2421,7 @@ def new_report() -> dict:
             'rejections_without_path': 0,
             'validate_cases': 0, 'whole_set_twin_timeouts': 0, 'r4': {'cases': 0, 'held': 0}, 'r3': {'cases': 0, 'held': 0},
             'r5': {'cases': 0, 'held': 0}, 'controls': {'cases': 0, 'held': 0},
-            'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': [], 'header_sites': {}}
+            'derived': {}, 'moved': {}, 'real_sites': {}, 'condition_4': [], 'header_sites': {}, 'flags': {}}
 
 
 # The sites that exit condition 2 of stage 2 asks for with a real block and both flags true.
@@ -2450,6 +2483,12 @@ def record_case(report: dict, case: dict, ours, theirs, kind):
     for cls in classes:
         report['classes'].setdefault(cls, {'cases': 0, 'sites': {}})['cases'] += 1
     report['validate_cases'] += op == 'block.validate'
+    # The proof-of-work and Merkle flags of each operation, for the statement of what a run leaves
+    # unchecked: a case with `check_pow` false skips line 2933 (docs/campaign.md).
+    req = case['requests'][-1]
+    flags = ', '.join(f'{k} {str(req[k]).lower()}' for k in ('check_pow', 'check_merkle_root') if k in req) or 'none'
+    by_op = report['flags'].setdefault(op, {})
+    by_op[flags] = by_op.get(flags, 0) + 1
     if ours is None:
         return
     lean_records, core_records = records(op, ours[-1]), records(op, theirs[-1])

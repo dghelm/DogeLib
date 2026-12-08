@@ -49,6 +49,7 @@
     "rejection-triage-self-test",
     "rejection-node-replay-self-test",
     "child-process-self-test",
+    "coverage-tool-self-test",
     "mainnet-block-ranges",
     "replay-tool-self-test",
     "snapshot-range-short-form",
@@ -76,6 +77,7 @@
     "snapshot-range-s": "Needs the blocks to height 145,000 from the maintainer's node.",
     "core-pass": "Reads about 180 GB of blocks from the maintainer's node.",
     "mainnet-range": "Needs the Core pass and the range fixtures from the maintainer's node.",
-    "conformance-corpus-comparison": "Needs the Core harness, and the oracle takes hours for all ranges on one core. CI runs the short range and range D against the committed results."
+    "conformance-corpus-comparison": "Needs the Core harness, and the oracle takes hours for all ranges on one core. CI runs the short range and range D against the committed results.",
+    "rejection-search-coverage": "Needs the coverage build of scripts/build_core_harness.sh --coverage, a measurement tool outside CI (design record 0013, decision 13), and a fresh seed."
   }
 }

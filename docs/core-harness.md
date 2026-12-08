@@ -549,6 +549,57 @@ The report gives the executed lines and the taken branches of each function of d
 It lists the lines of those functions that no request executed.
 It also gives the count of each reject site of sections 3.2 and 3.3.
 
+#### Coverage of the rejection search
+
+Section 9.2 measures the lines of Core that a run of the [rejection search](campaign.md#the-rejection-search) executes.
+`--campaign` runs that search in place of the requests of the full comparison.
+The arguments of the search follow `--`:
+
+```bash
+scripts/build_core_harness.sh --trap-overflow --coverage <dogecoin-git-clone> build/core-harness
+python3 -I scripts/core_coverage.py --campaign --output build/core-coverage/ci-seed .lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer --seed 20261130 --cases 373 --seconds 600 --timeout 180 --batch-size 64 --ranges short D
+```
+
+The mode makes the build checks above, and needs `core-oracle-trap` in the same directory.
+It runs the search twice with the same arguments: first with `core-oracle-trap`, the harness of the search, then with `core-oracle-coverage`.
+Each run derives its own states from its own harness, in a directory under the output.
+
+Each run must complete every case, with no candidate and with every exit condition of its report met.
+Then the two runs must be equal, with the paths of each run, of its derived states and of its harness replaced by names:
+
+- The summaries, in every field except the output directory, the time and the version of the harness.
+- The transcripts, case by case ([the rejection search](campaign.md#the-rejection-search)).
+- Each saved sample of an exclusion, except in the version of the harness.
+- The derived states: the same states, each `state.json` equal, and each snapshot with the size and the SHA-256 that its `state.json` gives.
+  Each run must derive the state of each height of `derive_states.HEIGHTS` in each range of `--ranges`, and no other.
+  Its report must name exactly those seeds. A search without `--ranges` must derive none.
+
+Otherwise the script fails with `FAIL CAMPAIGN` or `FAIL COVERAGE_DIFFERS`.
+Then gcov writes the same files as above.
+The report needs a measurement: gcov's record must give lines of each function, and at least one of those lines must have run.
+
+`--timeout` bounds the whole mode, 3,600 seconds by default.
+Each search and gcov get the time that is left.
+At the limit or on a signal, the search gets SIGTERM. It can then stop the programs that it started in sessions of their own.
+It gets SIGKILL five seconds later.
+gcov runs through `scripts/children.py` too.
+
+The mode sets `--campaign`, `--derived` and `--output` of the search itself, and refuses them after `--`.
+The search must have `--seed`, `--cases` and `--signer`.
+
+Without `--keep-counts`, the mode removes the old counts first.
+`--keep-counts` adds the counts of a second run to those of the first, so the report gives the lines that either run executed.
+`<build-dir>/coverage/runs.json` lists the runs whose counts the counts file holds, and the report names each one with its seed and its arguments.
+`--keep-counts` fails with `FAIL GCOV` without the counts and that list.
+
+The mode writes `runs.json` only after the report.
+On every failure it restores the counts and the list that it found.
+While it runs, the file `<build-dir>/coverage/incomplete` marks the counts as unknown.
+A run that ends without its cleanup, such as one that gets SIGKILL, leaves that mark, and `--keep-counts` then fails with `FAIL GCOV`.
+A run without `--keep-counts` starts again from no counts.
+
+`scripts/test_core_coverage.py` checks each of these rules on a planted build directory, with stand-ins of the search and of gcov and no build of Core.
+
 ### The planted set-fault build
 
 The planted set-fault build is a harness with a known fault in its own code.

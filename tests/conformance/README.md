@@ -1,13 +1,17 @@
 # The conformance corpus
 
 This directory holds the expected results of the conformance corpus ([design record 0011](../../docs/design/0011-mainnet-ranges.md), stage 5).
+It also holds those of the negative corpus ([design record 0013](../../docs/design/0013-rejection-paths.md), section 8).
 [docs/conformance.md](../../docs/conformance.md) defines the formats and the steps of a run.
 
 | File | Content |
 | --- | --- |
 | `ranges/<range>/expected.jsonl` | The expected results of one range, in the format `dogelib-range-results/1`. They are the results of the Core harness |
 | `release.json` | The release of the blocks and the range requests, in the format `dogelib-corpus-assets/1`. It gives the size and the SHA-256 of each asset and of each file |
-| `SHA256SUMS` | The SHA-256 of each expected-results file |
+| `SHA256SUMS` | The SHA-256 of each expected-results file of the ranges |
+| `cases.json` | The release of the groups of the negative corpus, in the format `dogelib-case-assets/1` |
+| `cases/<group>/expected.jsonl` | The expected results of one group, in the format `dogelib-case-results/1`. They are the results of the Core harness |
+| `cases/SHA256SUMS` | The SHA-256 of each expected-results file of the groups |
 
 [`tests/generators.toml`](../generators.toml) records the run that wrote each expected-results file: the programs, their commits, the SHA-256 of the inputs and the times.
 

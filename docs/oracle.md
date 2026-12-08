@@ -110,9 +110,12 @@ Results use these types:
 | `adapter` | A Script request fails an adapter bound before execution. | `reason`: `resource_limit`, `input_index_out_of_range` or `context_bounds`. An adapter error is not a Script rejection. |
 | `request` | The oracle could not interpret the request. Examples: invalid JSON, an unknown `op`, a missing or unknown argument, or a value out of range. | `message`, free text for a person. It is not part of the format. |
 | `read` | The reader of the specification rejects the bytes, as Core's stream would. | `reason`: `truncated` (the input ends early), `non_canonical` (a CompactSize value in a longer form than needed), `too_large` (a CompactSize value above `MAX_SIZE`, `0x02000000`), or `unknown_optional_data` (a transaction flag bit other than bit 0 remains after the input and output lists and any stacks). For `sighash.legacy`, `argument` names the argument that failed. |
-| `work_view` | The finite work view cannot supply a result. The view errors describe the adapter, not consensus rejection codes. | `reason`: `height_out_of_range`, `inconsistent_heights`, `missing_ancestor`, `first_height_underflow`, `zero_interval`, `empty_view` or `short_view`. `first_height_underflow` and `zero_interval` are unreachable with these network parameters and checked views. |
+| `work_view` | The finite work view cannot supply a result. The view errors describe the adapter, not consensus rejection codes. | `reason`: `height_out_of_range`, `inconsistent_heights`, `missing_ancestor`, `first_height_underflow`, `zero_interval`, `empty_view`, `short_view` or `short_boundary_window`. `short_boundary_window`: for `block.contextual_check_body` and `block.validate`, the chain reaches the aligned version-bits boundary but not the entries for its median time. `first_height_underflow` and `zero_interval` are unreachable with these network parameters and checked views. |
 | `trailing_bytes` | A transaction or a block was read and bytes remain. | `count`: the number of bytes after the transaction or the block. For `sighash.legacy`, `argument`. |
 | `subsidy` | The draw of `block.subsidy` rejected every word that its fuel allows. Core has no such result. | `reason`: `fuel_exhausted`. `index`: the position of the case in `cases`. |
+| `block_validate` | A `block.validate` request that the operation cannot run. | `reason`, and `index` or `record` when a block or a snapshot record causes it. See the errors of [`block.validate`](#errors-1). |
+| `version_bits` | The version-bits state of a boundary is outside the domain of the operation. | `reason`: `gap` (an aligned boundary in the case-3 gap of design record 0010, section 4, where the shortcut gives no state, [the CSV window](#the-csv-window)) or `first_period` (the backward walk of `block.validate` reaches the first period with a median time at or after the CSV start). |
+| `contextual_body` | `block.contextual_check_body` reached a result of the body check that is not a Core rejection. | `reason`: `no_coinbase` or `segwit_active`. |
 
 `work_view` errors describe the finite-view adapter in the specification.
 They do not describe Core consensus rejection.
@@ -609,7 +612,7 @@ The operations do not run `ContextualCheckBlock`, so a block with witness data c
 
 ### Contextual block body
 
-`block.contextual_check_body` runs `Block.contextualCheckBlockBody`, Core's `ContextualCheckBlock` on mainnet (SOURCES.md D33, design record 0010, stage 0010a).
+`block.contextual_check_body` runs `Block.contextualCheckBlockBody`, Core's `ContextualCheckBlock` on mainnet (SOURCES.md D110, design record 0010, stage 0010a).
 It checks the finality of every transaction, the BIP34 coinbase height from 1,034,383, the absence of witness data, and the block weight.
 It has three required fields:
 
@@ -715,7 +718,7 @@ On mainnet the base of the whole window is the boundary at 1,189,439.
 So the chain of a block near the CSV timeout has about 515,000 entries.
 The oracle keeps the state of the last boundary that it walked, so a request walks each boundary once.
 SegWit has a timeout of 0, and its shortcut gives its state at every boundary.
-The walk can give `ACTIVE` on a made chain that signals, never on mainnet (`csv_never_lockedIn`). A block in that context gets the error `outside_model` with the detail `csv_active`, before its checks, because the context holds the aligned boundary's median time in the place of the predecessor's.
+The walk can give `ACTIVE` on a made chain that signals. It never does on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`). A block in that context gets the error `outside_model` with the detail `csv_active`, before its checks, because the context holds the aligned boundary's median time in the place of the predecessor's.
 `block.contextual_check_body` still returns the adapter error `{kind: "version_bits", reason: "gap"}` in the gap.
 
 Each record has these fields:
@@ -1050,7 +1053,8 @@ The test does not run a revision on the mainnet ranges of design record 0011. [H
 
 ## Not in this format
 
-A request to build a transaction from its fields would need another format name.
+The format has no operation that builds a transaction from its fields.
+Such an operation would be an addition under [format stability](#format-stability).
 
 ## Tests
 
@@ -1060,6 +1064,6 @@ A request to build a transaction from its fields would need another format name.
 ## Related documents
 
 - [Core harness and comparators](core-harness.md): build, boundary contract card, harness operations, response projections and Core pass mechanics.
-- [Comparison evidence](comparison-evidence.md): request stream counts, replays, snapshot ranges, forced-CSV results and recorded historical impact runs.
-- [Bug-finding campaign](campaign.md): campaign driver, generator, reducer, L1 and L3 replay and regression fixtures.
+- [Comparison evidence](comparison-evidence.md): request stream counts, replays, snapshot ranges, forced-CSV results, recorded historical impact runs and the measurements and recorded run of design record 0013.
+- [Bug-finding campaign](campaign.md): campaign driver, generator, reducer, L1 and L3 replay, the rejection search of design record 0013 with its triage and node replay, and regression fixtures.
 - [Oracle and harness trust boundaries](soundness/oracle-and-harness.md): per-operation Gap B4 boundaries and assumptions.

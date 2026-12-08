@@ -7,7 +7,7 @@ The maintainer decides when to release and creates the tag.
 
 ## 1. Choose the release-candidate commit
 
-1. Select a commit on `main` whose `ci` and `core` workflows passed.
+1. Select a commit on `main` whose `ci`, `core` and `replay` workflows passed.
 2. Make sure that [COVERAGE.md](../COVERAGE.md), [SOUNDNESS.md](../SOUNDNESS.md), [README.md](../README.md) and the [release notes](#4-write-the-release-notes) describe that commit.
    A documentation fix is a normal pull request, and it gives a new candidate commit.
 3. Do not merge other pull requests until the release is tagged, or choose a new candidate after the merge.
@@ -50,7 +50,7 @@ A manual dispatch runs on the head of a branch, not on an arbitrary commit.
    The report records two kinds of gate as **not run**.
    The two manual gates are source and coverage review, and soundness review.
    A reviewer does these two reviews on the candidate commit.
-   The other gates under `not_run` need the maintainer's node, a regtest node, or more time than the workflow has.
+   The other gates under `not_run` need the maintainer's node, a node build of `scripts/build_core_node.sh`, or more time than the workflow has.
    They run outside the workflow, on a contributor's machine, with `scripts/validation_report.py --gates`.
    Record the result of each gate that ran with the release.
    Name each gate that did not run.
@@ -75,11 +75,14 @@ The release notes are a committed file, `docs/release-notes/<version>.md`, such 
 Write them before you choose the candidate, in the documentation pull request of step 1, so that the candidate commit contains them.
 Do not write the candidate's own hash into the notes. The tag and the validation report identify it.
 
-List the merged pull requests since the previous release, or all of them for 0.1.0:
+List the pull requests merged since the previous release.
+Replace `<date>` with the date of the previous tag, from `git log -1 --format=%as <previous-tag>`:
 
 ```bash
-gh pr list --state merged --limit 200 --json number,title,mergedAt
+gh pr list --state merged --search "merged:>=<date>" --limit 500 --json number,title,mergedAt
 ```
+
+The search includes the day of the previous tag, so leave out each pull request that the previous tag already contains.
 
 Group the entries by layer, and link each capability to its row in [COVERAGE.md](../COVERAGE.md#operations).
 Name each breaking change, from the titles with `!`.

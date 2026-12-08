@@ -5,6 +5,10 @@
 - DogeLib: 8748567. Core: e0a1c157791544e818c901bd9341896965afbf9d
 - Scope: `Coins.lean`, `TxInputs.lean`, `SigOpCost.lean`, `Connect.lean`, `Validate.lean`, `Script/Error.lean`, validation oracle glue and Core harness, with the listed dependencies
 
+**Stale for `getSigOpCountAccurate`.** After this read, [#183](https://github.com/dghelm/DogeLib/pull/183) defined `getSigOpCountAccurate` over `scanOps` and added `lastPushLoop`.
+`getSigOpCountAccurate_eq_scanOps` and `lastPushFrom_eq_lastPushLoop` relate the new definitions to the earlier forms.
+No new read covers the new definitions.
+
 ## Result
 
 I found no consensus-verdict discrepancy inside the stated supported domain. I found three domain-boundary or state-model discrepancies and one incorrect documentation claim. Confidence is high from line-by-line source inspection.

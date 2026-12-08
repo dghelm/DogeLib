@@ -1,8 +1,9 @@
 # Bug-finding campaign and replay
 
 This document describes the differential campaign driver, the signed-spend generator, the planted proposal search, the reducer, L1 and L3 production replay and campaign regression fixtures.
+It also describes the rejection search of design record 0013 and the triage of a block failure.
 See [docs/oracle.md](oracle.md) for the `dogelib-oracle/1` wire format and [docs/core-harness.md](core-harness.md) for the Core harness build.
-See [design record 0009](design/0009-bug-finding-campaign.md) for the campaign design and [COVERAGE.md](../COVERAGE.md#campaign-infrastructure) for the campaign status summary.
+See [design record 0009](design/0009-bug-finding-campaign.md) for the campaign design, [design record 0013](design/0013-rejection-paths.md) for the rejection search and [COVERAGE.md](../COVERAGE.md#campaign-infrastructure) for the campaign status summary.
 
 ## Campaign runs and replay
 
@@ -118,7 +119,8 @@ Signer checks cover repeated-request determinism, refusal replay and malformed-r
 The `core` workflow runs the generated campaign at seed `20261108` with 3,000 cases, the command above.
 A person reviewed the results of that seed, so a CI log shows no new candidate ([design record 0009, section 9.4](design/0009-bug-finding-campaign.md#94-a-real-finding)).
 A run with a fresh seed stays on a contributor's machine.
-The other campaign commands do not run in CI.
+Of the other campaign commands, CI runs the rejection search, its two self-tests ([the rejection search](#the-rejection-search)) and the self-test of the node replay.
+The other commands do not run in CI.
 
 ### The planted proposal search
 
@@ -173,8 +175,14 @@ The search takes about 66 seconds on a development machine. The self-test, with 
 At the base of stage 3 the two took 67 and 149 seconds on the same machine and load.
 
 The CI step of stage 2a took 473 seconds, 2.2 times its local time.
-At that ratio the step of 218 seconds takes about 480 of its 600 seconds.
+With the triage self-test of stage 4, the step takes 230 seconds locally, about 510 of its 600 seconds at that ratio.
 A run with more cases, such as `--cases 3000`, runs more free cases outside CI.
+
+The gate *Rejection search on the nine ranges* of [AGENTS.md](../AGENTS.md#checks) derives a state in each of the nine ranges of the conformance corpus.
+It reaches each moved height of the class *Supplied state* with a real block.
+It fetches about 840 MB and writes about 410 MB of derived states.
+Run it on one core at low priority with `--jobs 1` and `--timeout 300`, because the oracle reads the whole set of A in about 45 seconds.
+`--jobs` sets how many whole-set twins of R4 run at once, 4 by default.
 
 `scripts/campaign_blocks.py` holds the plans, the classification and the report.
 
@@ -244,8 +252,8 @@ It also holds `harness_requests`, the requests that the harness got.
 It checks the exclusions on requests that pass their domain checks.
 It also checks that a malformed result of Core, an undocumented oracle error and an out-of-domain end where Core reaches no such sum are candidates.
 
-Section 9.3 gives the search and its self-test ten minutes together.
-In CI both commands read one deadline, in seconds since the epoch, from `DOGELIB_REJECTION_DEADLINE`.
+Section 9.3 gives the search, its self-test and the [triage self-test](#the-triage-self-test) ten minutes together.
+In CI the three commands read one deadline, in seconds since the epoch, from `DOGELIB_REJECTION_DEADLINE`.
 Each run, each replay and each child process stops at it, and the command fails.
 Each child gets only the time left when it starts, and no child starts after the deadline.
 The children are the oracle and the harness of each batch and replay, `core-signer`, and the version queries and `git` commands of the metadata.
@@ -683,7 +691,7 @@ L3 evidence also keeps the funding transaction, the new outpoints and the signer
 It keeps the end of the node's `debug.log` and the time of the replay.
 Keep this evidence private under `build/campaign/`, as [SECURITY.md](../SECURITY.md) requires.
 
-#### The stage 4 self-test
+#### The self-test of design record 0009, stage 4
 
 ```bash
 python3 -I scripts/test_campaign_production.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle --node build/core-node --upstream-harness build/core-harness-upstream/core-oracle
@@ -723,7 +731,7 @@ Each L3 replay took about 1.5 seconds, and the search and reduction took about 1
 [Design record 0013, section 6.5](design/0013-rejection-paths.md#65-triage) gives a finding of the rejection search one of six labels.
 It also gives three checks that separate a fault of the harness from a behaviour of Core.
 `scripts/campaign_triage_blocks.py` implements the check B1, the check B3 and the labels.
-`scripts/campaign_node_blocks.py` implements the check B2 for the made chains of stage 4.
+`scripts/campaign_node_blocks.py` implements the check B2 for the made chains of design record 0013, stage 4.
 Each check appends its evidence to `triage.replays` of the saved failure, and the console line shows only the level, the outcome and the counts.
 
 ```bash
@@ -905,7 +913,7 @@ The run checks that the table below has a row for each unit of the inventory, an
 Some sites also have a control that each chain accepts.
 The controls are a block of exactly 1,000,000 base bytes and a block of 20,000 legacy operations.
 On regtest, a coinbase of exactly the subsidy is a third.
-The run has 67 candidates.
+The run sends 67 blocks to the nodes: the candidates and the controls.
 
 The script fails when a required candidate, a candidate of the table or a control is missing, or when an answer differs from Core's text.
 It also fails when a node does not accept its chain.
@@ -1045,7 +1053,7 @@ Every case of this space is supported, so an `unsupported` result also makes the
 
 ### Production replay results
 
-`scripts/test_campaign_production.py` runs the exit check of stage 4 with the planted harness fault M3.
+`scripts/test_campaign_production.py` runs the exit check of design record 0009, stage 4, with the planted harness fault M3.
 The generated campaign at seed `20261108` detects M3 at case 1,907 as a Q3 `verdict` failure on the Core side.
 The reducer reduces it with the label `minimal` to one input, no outputs, lock time 500,000,000 and flags 513.
 
@@ -1068,13 +1076,13 @@ After funding, the tip is at height 1,353, and L3 compares only spends that are 
 A valid recovery spend (Q2) is never final there, because the template's operand is height 1,000,000.
 The generator's acceptance cases use lock time 1,000,000 with a nonfinal sequence, so most generated Q1, Q4 and Q5 cases are not final either.
 For these spends the node reports `non-final`, and the replay labels the case `not-comparable`.
-With the L1 part of stage 4, `scripts/test_campaign.py` passes 47 cases.
+With the L1 part of design record 0009, stage 4, `scripts/test_campaign.py` passes 47 cases.
 These results test the replay procedure, and they add no theorem.
 
 ### Regression fixture results
 
 [`tests/script/campaign/`](../tests/script/campaign/README.md) keeps the two understood counterexamples of the campaign, as design record 0009, section 10, requires.
-Both come from planted faults. The campaign found no fault in Core or in DogeLib.
+Both come from planted faults. The campaign of design record 0009 found no fault in Core or in DogeLib.
 
 - `proposal-faulty-locktime-5100b3`: the stage 3 search finds `51 00 b3` at lock time 2 and sequence `0xfffffffe`. The faulty rule of `ExampleFaultyLocktime` accepts it, and the baseline rejects it with `EVAL_FALSE`.
 - `harness-fault-m3-locktime-500000000`: the reduced M3 candidate of stage 4, labelled `harness-fault`. The baseline rejects it with `UNSATISFIED_LOCKTIME`.
@@ -1087,7 +1095,7 @@ The known behaviours of design record 0009, section 7.5, get no fixture, because
 
 The `core` workflow runs the generated campaign at the reviewed seed `20261108` with 3,000 cases.
 On the development machine, that run took 8.7 seconds, with the counts above.
-The regtest replay of stage 4 stays a local gate.
+The regtest replay of design record 0009, stage 4, stays a local gate.
 Its node build took 3 minutes and 51 seconds with 8 jobs, and it downloads Boost 1.70.0.
 These checks are finite regression evidence, and they add no theorem.
 
@@ -1096,6 +1104,8 @@ These checks are finite regression evidence, and they add no theorem.
 Stage 6 of [design record 0013](design/0013-rejection-paths.md) records one run of the [rejection search](#the-rejection-search) with the fresh seed 2066420930, outside CI.
 It completed 119,853 cases on the short range and range D in 2.8 hours, at nice level 19 on one core.
 It had no candidate, so it has no finding.
+Fresh seeds found three faults of the search's own driver before this run, which [#228](https://github.com/dghelm/DogeLib/pull/228) to [#230](https://github.com/dghelm/DogeLib/pull/230) fixed.
+The search found no disagreement between Core and DogeLib on the cases that it sent.
 The exclusions were 0 percent of the cases.
 [comparison-evidence.md](comparison-evidence.md#the-recorded-rejection-search) gives the revisions, the hashes, the command and the counts of each class.
 

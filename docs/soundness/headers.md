@@ -5,7 +5,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 
 - **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, and `processNewBlockHeaders`.
 - **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
-- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules.
+- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`.
 - **Key boundaries**: Adjusted time, checkpoint flags, and initial block indexes are caller inputs, and no theorem establishes hash collision resistance (A4, D1).
   Source correspondence to Core's header checks and little-endian, arithmetic-shift host assumptions remain A1 claims.
 

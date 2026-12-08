@@ -5,7 +5,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 
 - **Scope**: Instruction reading, execution state, signature-code preparation, script numbers, `EvalScript`, DER and key encodings, signature and lock-time opcodes, `VerifyScript`, and worked properties.
 - **Specification modules**: `DogeLib.Script.*` (`Instruction`, `State`, `SignatureCode`, `Number`, `Error`, `Flags`, `Eval`, `SignatureEncoding`, `Signature`, `Verify`, `MultisigRecovery`).
-- **Proof modules**: `DogeLib.Script.Proofs.*` (`Instruction`, `State`, `SignatureCode`, `Number`, `Eval`, `SignatureEncoding`, `Signature`, `Verify`, `MultisigRecovery`, `CheckerExtension`, `FixedDigest`).
+- **Proof modules**: `DogeLib.Script.Proofs.*` (`Instruction`, `State`, `SignatureCode`, `Number`, `Eval`, `SignatureEncoding`, `Signature`, `Verify`, `MultisigRecovery`, `CheckerExtension`, `FixedDigest`, `Malleability`).
 - **Key boundaries**: Evaluation covers `SIGVERSION_BASE` and seven supported flags, while unsupported flags return `unsupported` and say nothing about Core (A5).
   Claims about `verifyLegacySpend` hold relative to the verifier parameter, and `coreVerifier` inherits the secp256k1 arithmetic claim in [cryptography.md](cryptography.md#secp256k1-public-key-parser-and-cores-verifier).
 
@@ -655,7 +655,7 @@ By `#print axioms` with Lean `v4.35.0`:
 
 A transaction is *malleable* when someone can change its bytes so that it stays acceptable and gets another transaction ID.
 The question here is which changes a third party can make, without a private key, to a transaction that passes the script checks of `ConnectBlock`.
-`DogeLib.Transaction.Proofs.Malleability`, `DogeLib.Script.Proofs.Malleability` and `DogeLib.Block.Proofs.Malleability` state the answer for two output templates.
+`DogeLib.Transaction.Proofs.Malleability`, `DogeLib.Script.Proofs.Malleability` and `DogeLib.Block.Proofs.Malleability` state three such changes for two output templates.
 The statements add no definition to the specification.
 
 ### The two hashes
@@ -711,7 +711,7 @@ The original signature need not be strict DER. The twin is strict DER, so it als
 
 ### The flags of `ConnectBlock`
 
-`connectScriptFlags height` is `P2SH`, with `DERSIG` from height 1,034,383 and `CHECKLOCKTIMEVERIFY` from height 3,464,751 (D101, lines 1890 to 1904).
+`connectScriptFlags height` is the mainnet flag set: `P2SH`, with `DERSIG` from height 1,034,383 and `CHECKLOCKTIMEVERIFY` from height 3,464,751 (D101, lines 1890 to 1904).
 `connectScriptFlags_facts` shows that every such flag set is supported and has neither `LOW_S` nor `NULLDUMMY`.
 Core sets `NULLDUMMY` in `ConnectBlock` only with the SegWit deployment (D101, lines 1913 to 1917), which `connectScriptFlags` does not model and which is not active on mainnet.
 

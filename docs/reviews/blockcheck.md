@@ -5,6 +5,10 @@
 - DogeLib: 6ca6373. Core: e0a1c157791544e818c901bd9341896965afbf9d
 - Scope: `Transaction/{Check,SigOps}.lean`, `Block/{Block,Check}.lean`, and the specified dependencies, against the pinned Core source.
 
+**Stale for `hasDuplicate` and the legacy signature-operation count.** After this read, [#183](https://github.com/dghelm/DogeLib/pull/183) defined `hasDuplicate` over a `Std.TreeSet` and the count over `foldOps`.
+`hasDuplicate_eq_hasDuplicateScan` and `foldOps_eq` relate the new definitions to the earlier forms.
+No new read covers the new definitions.
+
 ## Result
 
 No consensus discrepancy found within the documented domains. One documentation discrepancy concerns deserialization and `fChecked`. Confidence is high in the compared validation and codec logic, subject to the exclusions below.

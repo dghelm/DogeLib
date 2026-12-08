@@ -3,6 +3,11 @@
 **Date:** 2026-11-06
 **Companion:** [design record 0004](../design/0004-header-proof-of-work.md), *Header proof of work*, stages 0 and 1.
 
+**Status:** Historical. The plan is complete.
+SOURCES.md pins EthLib at `bb6dfe5` and pyca/verified-garbage at `28428ba` under BSD-3-Clause, which the maintainer authorized on 2026-11-06.
+`powHash_eq_spec` proves Dogecoin's scrypt digest equal to the RFC 7914 model.
+The present tense below describes the state of 2026-11-06.
+
 This assessment answers one question for the lanes of design record 0004.
 How much of the existing Lean work on HMAC, PBKDF2 and scrypt can DogeLib adapt, and what must DogeLib still write and prove?
 

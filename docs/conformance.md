@@ -725,7 +725,8 @@ Each format has a name with a version: `dogelib-blocks/1`, `dogelib-coins/1`, `d
 The negative corpus adds `dogelib-block-cases/1`, `dogelib-case-results/1` and `dogelib-case-assets/1`.
 The range request is a request of the protocol `dogelib-oracle/1`.
 The assets belong to a release with a dated tag.
-A change of a published file is a new release with a new tag, and the old tag stays.
+A change of a published file of the ranges is a new release with a new tag, and the old tag stays.
+A changed group of the negative corpus gets a new asset name in its release, as [the assets](#the-assets-dogelib-case-assets1) say.
 
 ## Related documents
 

@@ -22,7 +22,7 @@ The run is `python3 -I scripts/made_chain.py --mine --workers 4` at nice 19, on 
 `python3 -I scripts/made_chain.py --check` builds each block again from its height, the hash of the block below and its committed nonce.
 Each must equal its committed bytes and hash, and its scrypt digest must meet the target.
 The check needs no node and no mining, and CI runs it through `scripts/test_campaign_node_blocks.py`.
-`SHA256SUMS` pins the file, and the gate *Pinned vectors* checks it.
+`SHA256SUMS` pins `blocks.json`, `cases.json` and this README, and the gate *Pinned vectors* checks them.
 
 ## The mined cases
 

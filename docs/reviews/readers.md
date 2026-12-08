@@ -5,6 +5,10 @@
 - DogeLib: 865754b. Core: e0a1c157791544e818c901bd9341896965afbf9d
 - Scope: `DogeLib/Serialization/{Bytes,Reader,CompactSize,CountedList,Codec,PackedCodec}.lean` and `DogeLib/Base/{Bytes,ByteSlice}.lean`, against the Core code that the [brief](briefs/readers.md) names.
 
+**Stale for `decodeBytes` and `readBytes`.** After this read, [#173](https://github.com/dghelm/DogeLib/pull/173) changed the length test of `decodeBytes` and `readBytes`.
+`decodeBytes_eq_dite` and `readBytes_eq_ite` state each read with the test `n ≤ bs.length`.
+No new read covers the new definitions.
+
 ## Result
 
 The read found one domain-boundary discrepancy, which involves the cursor of Core's stream above 4 GiB.

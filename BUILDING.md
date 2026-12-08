@@ -89,7 +89,8 @@ The build script uses `JOBS` parallel jobs, 8 by default.
 With `--coverage` it also builds `core-oracle-coverage`, a measurement tool outside CI ([the coverage build](docs/core-harness.md#the-coverage-build)).
 It reuses Boost and the Core libraries when the build directory's stamp matches the pin, the scripts, the compilers and the flags.
 A first build takes about 2 minutes on 8 cores and uses about 360 MB, and the comparison takes about 1 minute.
-The self-test runs four cases at a time and takes about 7 minutes.
+The self-test runs four cases at a time and takes about 7 minutes on a development machine.
+In CI it took 10 to 19 minutes on four cores.
 Its two full-stream cases hold about 3.5 GB of memory each, and `--jobs N` before the oracle path changes the number of parallel cases.
 
 ### Real mainnet blocks
@@ -135,6 +136,9 @@ The Rust crate has no encoder.
 The comparator reads the oracle version at runtime and checks the Rust adapter's projection label.
 The Core CI job builds the adapter and runs this comparison, with elapsed times in its logs.
 
+The campaign and the rejection search run on the same harness.
+[docs/campaign.md](docs/campaign.md) gives their commands, and the [checks table](AGENTS.md#checks) gives their gates.
+
 ## The declaration check
 
 After a change to the check itself, run its self-test:
@@ -174,7 +178,7 @@ The script replays every module: the root `DogeLib.lean` and each `.lean` file u
 With the argument `tests/ProposalExamples` it replays the test-only library of the proposal examples, the root `tests/ProposalExamples.lean` and each file under `tests/ProposalExamples/`.
 On 2026-11-24 its 14 modules took 4 seconds with two jobs.
 
-On 2026-11-23, the replay of all 220 modules of `DogeLib` took 217 seconds with two jobs on a development machine.
+On 2026-11-23, the replay of the 220 modules that `DogeLib` then had took 217 seconds with two jobs on a development machine.
 The slowest module took between 66 and 83 seconds in the recorded runs.
 `DogeLib.Block.Proofs.Subsidy` used the most memory, 7.4 GB.
 The workflow `replay` runs both replays on each push to `main` and every Monday, not on pull requests.
@@ -237,6 +241,7 @@ bash scripts/test_import_boundaries.sh
 
 The self-test plants a module under `DogeLib/` that imports `DogeLib.Proposals`, and then one that imports `DogeLib.Proposals.Exports`. It requires a failure that names the proposal modules each time.
 It also plants a module under `DogeLib/Proposals/` that imports the test-only `ProposalExamples`, and requires a failure that names the example modules.
+It also plants a module under `DogeLib/` that imports a proof module, and requires a failure that names the proof modules.
 
 The test-only `ProposalExamples` library holds the two examples of the proposal framework. The production declaration check does not load it, so it has its own check:
 
@@ -426,7 +431,7 @@ The runner refuses a manifest before it runs a gate in three cases:
 
 - The manifest leaves out an automated gate of the table, names one twice, or names a manual gate.
 - A gate under `run` needs the maintainer's node, a fixture from it, or the Core pass. The runner finds such a gate by its cells. They name the node, `build/core-node`, `build/core-pass`, `build/ranges/`, `build/range-runs`, the blocks above height 10,000, or a run of more than a day.
-- A gate under `run` reads an input that neither the gate nor an earlier gate makes. The inputs are the downloaded blocks, the harness, the harness with the overflow trap, the oracle, the proposal oracle and `proposal-replay`.
+- A gate under `run` reads an input that neither the gate nor an earlier gate makes. The inputs are the downloaded blocks, the harness, the harness with the overflow trap, the oracle, the proposal oracle, the test build `proposal-test-oracle`, `proposal-replay` and the library build that the kernel replay reads.
 
 The `validation` workflow runs on manual dispatch and tag pushes, and uploads the report and logs even after gate failures.
 It installs the pinned Rust extraction tools with `Refinement/Rust/setup-tools.sh`.
@@ -435,8 +440,10 @@ The workflow builds the committed Lean model with the Mathlib cache.
 
 The manifest runs both Rust gates and both Core comparisons.
 It also runs the CSV comparison with the forced state, and the impact runs to height 10,000 and on the short range.
+It runs the campaign gates, the rejection search with its self-tests, its reducer on every mutant and its run on the nine ranges, and the gates of the negative corpus.
 It does not run the gates that need the maintainer's node, such as the Core pass and the replay above height 10,000.
-It also leaves out the regtest replay of the campaign, which needs a node build.
+It also leaves out the two replays on a node build, of the campaign and of the rejection search.
+It leaves out the full comparison of the conformance corpus, and the coverage of the rejection search, which needs the coverage build and a fresh seed.
 The subsidy seeds take about 85 minutes on a runner, so they do not run either.
 Run those gates on a contributor's machine, and keep their reports with the release.
 

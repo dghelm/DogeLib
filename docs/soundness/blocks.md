@@ -5,7 +5,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 
 - **Scope**: Block subsidy, block codec, `CheckTransaction`, `CheckBlock`, version bits, `ContextualCheckBlock`, `ConnectBlock`, `validateBlock`, issuance bounds, and coin-set restriction.
 - **Specification modules**: `DogeLib.Block.Subsidy`, `Block`, `Check`, `VersionBits`, `ContextualBody`, `Coins`, `TxInputs`, `SigOpCost`, `Connect`, `Validate`, and `DogeLib.Transaction.Check` and `SigOps`.
-- **Proof modules**: `DogeLib.Block.Proofs.*` (`Subsidy`, `Block`, `Check`, `VersionBits`, `ContextualBody`, `SigOpCost`, `Connect`, `ConnectProperties`, `Restrict`), `DogeLib.Transaction.Proofs.Check`, and `SigOps`.
+- **Proof modules**: `DogeLib.Block.Proofs.*` (`Subsidy`, `Block`, `Check`, `VersionBits`, `ContextualBody`, `SigOpCost`, `Connect`, `ConnectProperties`, `Restrict`, `Malleability`), `DogeLib.Transaction.Proofs.Check`, and `SigOps`.
 - **Key boundaries**: `ContextualCheckBlock`, `ConnectBlock`, `validateBlock`, and `getDogecoinBlockSubsidy` model mainnet rules only, with random subsidies pinned to Boost 1.70.0 (A5, D2).
   No theorem proves that the real mainnet chain satisfies `csv_never_lockedIn` or that C++ signed sums never overflow outside `connect_fits`.
 
@@ -129,7 +129,7 @@ Two records of `tx_invalid.json` have comments that name `MAX_MONEY`, with amoun
 Dogecoin's bound is `10^18`, so `CheckTransaction` accepts both records, and they fail Core's test for another reason.
 The oracle operations `tx.check` and `block.check` compare the definitions with Core's own functions ([B4](../../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries)).
 
-`block.check` also runs on 11,018 real mainnet blocks, with both flags.
+`block.check` also runs on 11,018 real mainnet blocks with both flags: 11,001 with `--mainnet-blocks` and the 17 rule-change blocks of the full run.
 [D3](../../SOUNDNESS.md#d3-wrong-fixtures) states how each block is authenticated.
 It also states what the comparison shows for a block with no pinned hash.
 [docs/reviews/blockcheck.md](../reviews/blockcheck.md) records a model read of the definitions against Core.
@@ -320,6 +320,7 @@ No theorem states this, and no comparison request reaches the result.
 `connectBlock` takes the elliptic-curve check as the parameter `verify`, as `verifyLegacySpend` does.
 The oracle passes `coreVerifier`.
 The agreement of `coreVerifier` with Core is the A1 claim of [Secp256k1 public-key parser and Core's verifier](cryptography.md#secp256k1-public-key-parser-and-cores-verifier).
+The theorems of `DogeLib.Block.Proofs.Malleability` state that the script loop accepts three changes of a `scriptSig` under `connectScriptFlags` ([malleability of a `scriptSig`](script.md#script-worked-property-malleability-of-a-scriptsig)).
 
 The definition describes Core with no script-check threads and no assumed-valid block, where Core checks every script in input order.
 With check threads, the reject reason is that of the first failing check that a thread reports.

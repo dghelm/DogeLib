@@ -189,7 +189,7 @@ The planted fault is an invented rule. This section applies the same activities 
 Discussion 3509 of `dogecoin/dogecoin` proposed their activation (SOURCES.md, P4).
 DogeLib takes no position on that proposal.
 
-Dogecoin Core 1.14.9 holds the code of the three rules, and their version-bits deployment cannot activate on mainnet (`csv_never_lockedIn`).
+Dogecoin Core 1.14.9 holds the code of the three rules, and their version-bits deployment cannot activate on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`).
 So the revision defines no new rule text. It turns on Core's dormant branches:
 
 | Rule | What the revision changes at the block level |
@@ -347,6 +347,12 @@ The theorem is about the Lean definition, and it does not show that Core's `Chec
 Core's comment gives a second shape, in which the last two leaves of six repeat.
 `MerkleDuplication` covers both shapes, so `checkBlock_rejects_merkleDuplication` covers both.
 
+`checkBlock_transactions_eq_of_merkleRoot_eq` covers every other list with the Merkle root of a block that `checkBlock` accepts with the Merkle check.
+The list must start with a coinbase and must not set the mutation flag.
+Then the two lists are equal, or two named inputs of the two trees collide.
+Otherwise the serialization of one coinbase is the 64 bytes of two nodes of the other tree ([transaction lists with one Merkle root](soundness/headers.md#transaction-lists-with-one-merkle-root)).
+The theorem assumes no property of SHA-256.
+
 ## Comparing with Core and reading a disagreement
 
 [BUILDING.md](../BUILDING.md#comparison-with-dogecoin-core) gives the commands of the full comparison, and [docs/comparison-evidence.md](comparison-evidence.md#the-comparison) describes its streams:
@@ -391,6 +397,7 @@ That includes the two header operations, which earlier revisions answered from t
 For both, the harness builds the block index in memory from the request.
 A mistake in that construction gives Core a context other than the one that the request describes.
 So read the index construction before you report a suspected Core bug on these operations, or replay the input against a node.
+For `block.validate`, the check B2 of [triage](campaign.md#b2-a-node) asks a node at the pin. It does not reach `AcceptBlockHeader`.
 
 `block.check_version` is still a transcription: the harness copies the two version branches of `ContextualCheckBlockHeader`.
 A transcription can have a mistake that the specification shares, or a mistake that Core does not have.
@@ -409,16 +416,20 @@ A theorem establishes a claim about the Lean definitions, under its hypotheses a
 ## Searching with the campaign
 
 `scripts/campaign.py` searches for counterexamples to stated properties, under [design record 0009](design/0009-bug-finding-campaign.md).
+It also searches rejection paths, under [design record 0013](design/0013-rejection-paths.md).
 [docs/campaign.md](campaign.md#campaign-runs-and-replay) gives its commands, budgets and limits:
 
 - **Signed-spend generation.** The generator mutates a spend of the multisig-with-recovery template in two modes. One mode mutates the transaction and then signs it with Core's signer, so each signature is over the mutated transaction. The other mode signs first and keeps the signatures, so it tests what a signature commits to. Some cases also change a signature after the signer returns it. They change it to a high S value, or change its hash-type byte, the order of the signatures or the DER padding. Those cases do not keep the signer's signatures.
 - **Saved failures and reduction.** The campaign saves each failure as a record that `campaign.py replay` can run again. `campaign.py reduce` reduces the plan of a saved generated failure to a smaller plan that still fails ([reduction](campaign.md#reduction)).
 - **Production replay.** `campaign.py replay --level` sends a saved signed-spend failure to a harness build again, or submits the spend to a regtest node ([production replay](campaign.md#production-replay)).
+- **Rejection search.** `campaign.py run --campaign rejection` changes real and made blocks, their coin sets and header sequences. It requires the oracle and Core to reject each directed case with the reason, score and code of its site ([the rejection search](campaign.md#the-rejection-search)). The checks B1 to B3 give a block failure its label ([triage](campaign.md#triage-of-a-block-failure)). B2 asks a node at the pin through `getblocktemplate` in the mode `proposal`.
 
-The campaign found no fault in Core or in DogeLib.
+The campaign of design record 0009 found no fault in Core or in DogeLib.
 Its two regression fixtures come from planted faults ([fixtures](../COVERAGE.md#campaign-regression-fixtures)).
-The production replay covers signed spends only.
-It does not replay `block.contextual_check` or `block.header_sequence` requests.
+The rejection search found no disagreement between Core and DogeLib on the cases that it sent.
+Fresh seeds found three faults of the search's own driver, which [#228](https://github.com/dghelm/DogeLib/pull/228) to [#230](https://github.com/dghelm/DogeLib/pull/230) fixed ([the run with a fresh seed](comparison-evidence.md#the-run-with-a-fresh-seed)).
+The production replay of design record 0009 covers signed spends only.
+For blocks, the check B2 replays made candidates on a node, and it cannot reach the sites of `AcceptBlockHeader` ([B2](campaign.md#b2-a-node)).
 
 ## Further directions
 

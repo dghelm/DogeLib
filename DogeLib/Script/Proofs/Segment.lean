@@ -18,7 +18,7 @@ It keeps the whole script, because a signature opcode hashes the script from the
 - `evalLoop_of_evalUntil_ok`, `evalUntil_of_evalUntil_ok`: the forms for a run that succeeded.
 - `evalLoop_eq_evalUntil_length`: the loop is the run to the end of the script, and then the check of the conditional stack.
 - `evalLoop_append`: for a script `a ++ b`, the loop is the run to `a.length`, and then the loop from that state.
-  `evalUntil_append_ok_pc`: when `a` ends at an instruction boundary, that state has the cursor `a.length`.
+  `evalUntil_append_ok_pc`: when `a` ends at an instruction boundary and the run starts at a boundary at or before it, that state has the cursor `a.length`.
 
 ## The state after a run
 

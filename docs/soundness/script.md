@@ -258,7 +258,7 @@ It reads the whole script, and it does not check the conditional stack at its en
   A rejection or an unsupported result of the run is the result of the loop. The theorem has no hypothesis.
 - `evalUntil_eq_evalUntil_andThen`: the same for a run to a later cursor. `evalLoop_eq_evalUntil_length`: the loop is the run to the end of the script, and then the check of the conditional stack.
 - `evalLoop_append`: for a script `a ++ b`, the loop is the run to `a.length`, and then the loop from that state.
-  `evalUntil_append_ok_pc`: when `a.length` and the start cursor are instruction boundaries of `a ++ b`, a successful run ends with the cursor `a.length`.
+  `evalUntil_append_ok_pc`: let `a.length` and the start cursor be instruction boundaries of `a ++ b`, with the start cursor at most `a.length`. Then a successful run ends with the cursor `a.length`.
 - `evalLoop_append_shift`, `evalLoop_append_right`: from a state whose cursor and separator cursor are both at or after `a.length`, the loop over `a ++ b` is the loop over the script `b` alone.
   Both cursors are `a.length` lower in the run of `b`, and `a.length` higher again in its final state.
   The theorem covers every opcode, the signature opcodes and `OP_CODESEPARATOR` included, and every checker.
@@ -322,11 +322,13 @@ Under these hypotheses the run over the slots is `runCounterSlots`:
 On success the altstack is `A ++ [counterTop x a k]`, where `k` is the number of true selectors: `x` itself for `k = 0`, and `encode (a + k)` otherwise.
 The first failure of an executed body is the result, and a slot that finds the main stack empty gives `UNBALANCED_CONDITIONAL`.
 
-The bound on `a` is needed.
+The bound on `a` is sufficient, not exact: it counts every slot as if its selector were true.
 `OP_1ADD` decodes four bytes, and `encode (2^31)` has five, so a counter that reaches 2^31 makes the next executed slot give `UNKNOWN_ERROR`.
+A run whose false selectors keep the counter below 2^31 succeeds outside the bound, and so does one whose last executed slot leaves 2^31.
+The hypothesis on the start state is sufficient in the same way: a state of 1,001 items passes the first `OP_IF`, which pops one.
 The counter decodes without the minimal requirement, because `MINIMALDATA` is unsupported.
 No `int64_t` operation of Core overflows on a four-byte operand (`numericOperand_add_one_le`).
-The contract excludes a body with an executed `OP_CHECKMULTISIG`, which adds its key count to the opcode count.
+An executed `OP_CHECKMULTISIG` adds its key count to the opcode count, so a body in which it succeeds with a key count above 0 does not meet the contract.
 `OP_CHECKLOCKTIMEVERIFY` and `OP_CHECKSEQUENCEVERIFY` in a body are part of the contract of that body, which its user proves for the flags and the checker of the run.
 
 `hashGuardSlot` is a worked use: the body `OP_HASH160 <h> OP_EQUALVERIFY`.

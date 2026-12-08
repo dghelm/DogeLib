@@ -31,7 +31,7 @@ A list of slots, one after another, counts the true selectors.
 
 | Limit | What happens outside the hypothesis |
 | --- | --- |
-| `a + slots.length ≤ 2^31 − 1` | A counter above four bytes makes the next `OP_1ADD` give `UNKNOWN_ERROR` |
+| `a + slots.length ≤ 2^31 − 1`, a sufficient bound | A counter above four bytes makes the next `OP_1ADD` give `UNKNOWN_ERROR` |
 | The opcode count leaves room for every slot | `OP_COUNT`, in an executed or a skipped slot |
 | The start state is within the stack limit | `STACK_SIZE` after the first instruction |
 | The bodies are skippable (`SkippedBlock`) | A skipped body can give `BAD_OPCODE`, `PUSH_SIZE` or `DISABLED_OPCODE`, or change the conditional stack |
@@ -266,7 +266,7 @@ The context is the conditional stack `v` and the separator cursor `bch` at the s
    A success changes only the main stack, the cursor and the opcode count, which grows by `ops`.
 
 So an executed body keeps the altstack, the conditional stack and the separator cursor, and counts the same opcodes as when skipped.
-A body with an executed `OP_CHECKMULTISIG`, which adds its key count, does not meet the contract.
+An executed `OP_CHECKMULTISIG` adds its key count, so a body in which it succeeds with a key count above 0 does not meet the contract.
 `run` can depend on `m`, for a body whose pushes can reach the limit of 1,000 stack items.
 -/
 def CounterSlot.Sound (checker : Option SignatureChecker) (flags : UInt32) (script : List UInt8)
@@ -349,8 +349,8 @@ Then for every checker the run over the slots is `runCounterSlots slots` on the 
   So the counter is the initial counter plus the number of true selectors.
 - A failure of an executed body, or a missing selector, is the result of the run.
 
-The bound on `a` keeps every intermediate counter within four bytes.
-Without it, `OP_1ADD` of a later slot would give `UNKNOWN_ERROR` on a five-byte counter.
+The bound on `a` keeps every intermediate counter within four bytes, whichever selectors are true.
+It is sufficient, not exact: `OP_1ADD` gives `UNKNOWN_ERROR` only on a counter that has reached five bytes.
 -/
 theorem evalUntil_counterSlots (slots : List CounterSlot) :
     ∀ {s : ExecState} {tail : List UInt8} {A : List (List UInt8)} {x : List UInt8} {a : Int},

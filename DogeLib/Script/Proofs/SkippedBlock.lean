@@ -321,4 +321,13 @@ theorem evalUntil_if_skipped {n : Nat} {o : UInt8} {body tail : List UInt8} {s :
   simp
   omega
 
+/-! ## Example
+
+A real block meets the predicate: `OP_IF OP_NOP OP_ENDIF` is a skipped block from depth 0 to depth 0 with three counted opcodes.
+-/
+
+example : SkippedBlock 0 [0x63, 0x61, 0x68] 0 3 :=
+  SkippedBlock.conditional (inner := [0x61]) (.inl rfl)
+    (SkippedBlock.opcode 1 (o := 0x61) (by decide) (by decide) (.inl (by decide)))
+
 end DogeLib.Script

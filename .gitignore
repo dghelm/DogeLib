@@ -10,6 +10,10 @@
 lake-packages/
 lakefile.olean
 build/
+# The downstream package resolves DogeLib from the working tree on each build,
+# and Lake writes the root's toolchain beside it.
+tests/downstream/lake-manifest.json
+tests/downstream/lean-toolchain
 
 # Rust (Refinement/Rust/)
 target/

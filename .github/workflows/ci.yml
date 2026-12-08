@@ -53,6 +53,7 @@ jobs:
 
       # An unfinished proof only warns, so warnings have to be fatal.
       - name: build
+        id: build
         run: lake build --wfail
 
       - name: refinement build
@@ -89,6 +90,13 @@ jobs:
       - name: kernel replay fixtures
         if: ${{ !cancelled() }}
         run: bash scripts/test_replay.sh
+
+      # A separate package that requires DogeLib, as a downstream project does, must still build,
+      # and its program must give Core's results on two signed spends. It reuses the build above.
+      - name: downstream consumer
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        working-directory: tests/downstream
+        run: lake build --wfail && lake exe consumer-known-answers
 
       # Known answers from independent sources, through the compiled code.
       - name: known answers

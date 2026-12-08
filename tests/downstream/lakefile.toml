@@ -1,0 +1,19 @@
+# A package that depends on DogeLib as a downstream project does, from the working tree.
+# The structure adapts EthLib's tests/downstream at commit 200e5536f (CC0 1.0).
+name = "DogeLibDownstream"
+defaultTargets = ["Consumer", "consumer-known-answers"]
+
+[[require]]
+name = "DogeLib"
+path = "../.."
+
+[[lean_lib]]
+name = "Consumer"
+# A name that does not resolve is an error, not a new variable.
+leanOptions = { autoImplicit = false }
+
+# Runs two Core-signed spends through the compiled specification.
+[[lean_exe]]
+name = "consumer-known-answers"
+root = "KnownAnswers"
+leanOptions = { autoImplicit = false }

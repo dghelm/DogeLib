@@ -195,6 +195,7 @@ The malleability theorems take an input that `verifyLegacySpend` accepts, a supp
 `verifyLegacySpend_p2pkh_extraPushes` assumes only that the extra pushes stay within Core's limits.
 `verifyLegacySpend_multisig_dummy` and `verifyLegacySpend_p2shMultisig_dummy` assume a flag set without `NULLDUMMY`, `1 ≤ m ≤ n ≤ 16` for `n` keys, and that the changed item stays within Core's limits.
 The P2SH form also assumes the flag `P2SH`.
+
 `connectScriptFlags_facts` discharges these flag hypotheses at every height for `connectScriptFlags`, the model of the mainnet flags of `ConnectBlock` without CSV and SegWit.
 [Malleability of a `scriptSig`](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig) gives the reason for each hypothesis.
 

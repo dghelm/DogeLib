@@ -30,6 +30,7 @@ The revision includes ECDSA signing as a reference for later work, without addin
 Its HMAC-SHA-256 files are adapted in `Cryptography.Hash.Hmac` and `Cryptography.Proofs.Hash.Hmac`.
 
 The commits `1f13f422` and `b4070a856` below are later than the pin. DogeLib adapts them without a pin change.
+
 The declaration check includes `10bc74ba`, which recognizes recursive formatting functions.
 It also includes `1f13f422`, which walks the axiom dependencies itself instead of calling `Lean.collectAxioms`.
 So it finds an axiom of an imported inductive type that only a constructor, or another type of the same mutual declaration, carries.

@@ -1065,5 +1065,5 @@ Such an operation would be an addition under [format stability](#format-stabilit
 
 - [Core harness and comparators](core-harness.md): build, boundary contract card, harness operations, response projections and Core pass mechanics.
 - [Comparison evidence](comparison-evidence.md): request stream counts, replays, snapshot ranges, forced-CSV results, recorded historical impact runs and the measurements and recorded run of design record 0013.
-- [Bug-finding campaign](campaign.md): campaign driver, generator, reducer, L1 and L3 replay, the rejection search of design record 0013 with its triage and node replay, and regression fixtures.
+- [Bug-finding campaign](campaign.md): campaign driver, generator, reducer, L1 and L3 replay, and regression fixtures. Also the rejection search of design record 0013, with its triage and node replay.
 - [Oracle and harness trust boundaries](soundness/oracle-and-harness.md): per-operation Gap B4 boundaries and assumptions.

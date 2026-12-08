@@ -189,7 +189,8 @@ The planted fault is an invented rule. This section applies the same activities 
 Discussion 3509 of `dogecoin/dogecoin` proposed their activation (SOURCES.md, P4).
 DogeLib takes no position on that proposal.
 
-Dogecoin Core 1.14.9 holds the code of the three rules, and their version-bits deployment cannot activate on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`).
+Dogecoin Core 1.14.9 holds the code of the three rules.
+Their version-bits deployment cannot activate on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`).
 So the revision defines no new rule text. It turns on Core's dormant branches:
 
 | Rule | What the revision changes at the block level |

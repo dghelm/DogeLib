@@ -48,7 +48,8 @@ The implementation never becomes the specification.
 | `proposal-replay` | A test executable that answers `script.verify_legacy` requests with the example `ExampleFaultyLocktime`, for the campaign's planted-fault search. It imports `Exports`, `Proposals` and `ProposalExamples`, and no library imports it. | — |
 
 Each library in the table uses the Lean module system (`requiresModuleSystem := true`), as EthLib does.
-`lakefile.lean` also defines the executable `dogelib-oracle`, the test driver `known-answers` with its library `KnownAnswersTests`, the self-test library `CheckDeclsTest` of the declaration check, and the timing executable `bench-transaction-reader`.
+`lakefile.lean` also defines the executable `dogelib-oracle` and the test driver `known-answers` with its library `KnownAnswersTests`.
+It defines the self-test library `CheckDeclsTest` of the declaration check and the timing executable `bench-transaction-reader`.
 The two test libraries, the test driver and the timing executable allow files outside the module system (`allowNonModules := true`).
 Proofs live in their own library, so the specification builds and links without them.
 The oracle lives in `Exports`, so a Lean project that imports the specification gets no IO adapter.
@@ -119,6 +120,7 @@ These specification modules adapt EthLib's arithmetic with Lean core as their on
 `Ecdsa.verify` consumes coordinates, scalars and `Base.Hash256` directly.
 `Cryptography.Secp256k1.PubKey` holds `parsePubKey`, the byte-level key parser of libsecp256k1, written from Core's source.
 The curve layer has no Script dependency.
+
 The proof library adds one kernel-checked ECDSA known answer, theorems that compare `verify` with the final test of Core's libsecp256k1, and properties of `parsePubKey`.
 It has no Mathlib dependency.
 

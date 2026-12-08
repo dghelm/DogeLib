@@ -345,7 +345,9 @@ The `revised` verdicts have no Core comparison, and an empty report is not a com
 This evidence has its own label: Core at `e0a1c15` with the CSV state forced to `ACTIVE`.
 It is about the proposed revision `RelativeLockTime` alone. It is not a Core comparison of the baseline, and it is not evidence about mainnet.
 
-Dogecoin Core 1.14.9 holds the code of BIP 113, BIP 112 and BIP 68, and its version-bits state for CSV never becomes `ACTIVE` on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`).
+Dogecoin Core 1.14.9 holds the code of BIP 113, BIP 112 and BIP 68.
+Its version-bits state for CSV never becomes `ACTIVE` on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`).
+
 `block.contextual_check_body` and `block.validate` of the Core harness take one more argument, the Boolean `force_csv_active` ([design record 0012](design/0012-relative-lock-time.md), section 10.2 and decision 12).
 With the value true, the harness seeds `THRESHOLD_ACTIVE` for CSV in Core's version-bits cache, at the boundary that the block reads.
 Core's own `ContextualCheckBlock` then takes the median time past of the predecessor as the lock-time cutoff (D110, lines 3134 and 3135).

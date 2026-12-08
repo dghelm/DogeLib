@@ -235,6 +235,7 @@ DogeLib also counts a command, a URL and a citation key as one word.
 A citation of a document and its section, such as RFC 9380 §5.3.1, also counts as one word.
 This adaptation keeps exact references whole, so that the limit does not push a writer to shorten them.
 The text of an ordinary link keeps its words.
+
 The checker only approximates these rules, so read the sentence when its count is in doubt.
 For example, it groups only RFC, EIP, ERC, FIPS, SEC and SP citations, so it counts "BIP 68" as two words.
 It skips only the sections with a licence or copyright heading.

@@ -89,6 +89,7 @@ The build script uses `JOBS` parallel jobs, 8 by default.
 With `--coverage` it also builds `core-oracle-coverage`, a measurement tool outside CI ([the coverage build](docs/core-harness.md#the-coverage-build)).
 It reuses Boost and the Core libraries when the build directory's stamp matches the pin, the scripts, the compilers and the flags.
 A first build takes about 2 minutes on 8 cores and uses about 360 MB, and the comparison takes about 1 minute.
+
 The self-test runs four cases at a time and takes about 7 minutes on a development machine.
 In CI it took 10 to 19 minutes on four cores.
 Its two full-stream cases hold about 3.5 GB of memory each, and `--jobs N` before the oracle path changes the number of parallel cases.
@@ -431,7 +432,7 @@ The runner refuses a manifest before it runs a gate in three cases:
 
 - The manifest leaves out an automated gate of the table, names one twice, or names a manual gate.
 - A gate under `run` needs the maintainer's node, a fixture from it, or the Core pass. The runner finds such a gate by its cells. They name the node, `build/core-node`, `build/core-pass`, `build/ranges/`, `build/range-runs`, the blocks above height 10,000, or a run of more than a day.
-- A gate under `run` reads an input that neither the gate nor an earlier gate makes. The inputs are the downloaded blocks, the harness, the harness with the overflow trap, the oracle, the proposal oracle, the test build `proposal-test-oracle`, `proposal-replay` and the library build that the kernel replay reads.
+- A gate under `run` reads an input that neither the gate nor an earlier gate makes. The inputs are the downloaded blocks, the harness, the harness with the overflow trap, the oracle and the proposal oracle. They also include the test build `proposal-test-oracle`, `proposal-replay` and the library build that the kernel replay reads.
 
 The `validation` workflow runs on manual dispatch and tag pushes, and uploads the report and logs even after gate failures.
 It installs the pinned Rust extraction tools with `Refinement/Rust/setup-tools.sh`.
@@ -440,10 +441,13 @@ The workflow builds the committed Lean model with the Mathlib cache.
 
 The manifest runs both Rust gates and both Core comparisons.
 It also runs the CSV comparison with the forced state, and the impact runs to height 10,000 and on the short range.
-It runs the campaign gates, the rejection search with its self-tests, its reducer on every mutant and its run on the nine ranges, and the gates of the negative corpus.
+It runs the campaign gates and the gates of the negative corpus.
+It runs the rejection search with its self-tests, its reducer on every mutant and its run on the nine ranges.
+
 It does not run the gates that need the maintainer's node, such as the Core pass and the replay above height 10,000.
 It also leaves out the two replays on a node build, of the campaign and of the rejection search.
-It leaves out the full comparison of the conformance corpus, and the coverage of the rejection search, which needs the coverage build and a fresh seed.
+It leaves out the full comparison of the conformance corpus.
+It leaves out the coverage of the rejection search, which needs the coverage build and a fresh seed.
 The subsidy seeds take about 85 minutes on a runner, so they do not run either.
 Run those gates on a contributor's machine, and keep their reports with the release.
 

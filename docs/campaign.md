@@ -1104,6 +1104,7 @@ These checks are finite regression evidence, and they add no theorem.
 Stage 6 of [design record 0013](design/0013-rejection-paths.md) records one run of the [rejection search](#the-rejection-search) with the fresh seed 2066420930, outside CI.
 It completed 119,853 cases on the short range and range D in 2.8 hours, at nice level 19 on one core.
 It had no candidate, so it has no finding.
+
 Fresh seeds found three faults of the search's own driver before this run, which [#228](https://github.com/dghelm/DogeLib/pull/228) to [#230](https://github.com/dghelm/DogeLib/pull/230) fixed.
 The search found no disagreement between Core and DogeLib on the cases that it sent.
 The exclusions were 0 percent of the cases.

@@ -373,6 +373,10 @@ class Reports(unittest.TestCase):
                                          '--seed <fresh-seed> --cases <cases> --seconds 3000 --timeout 300 --batch-size 64 --jobs 1 '
                                          '--ranges short D',
             'coverage-tool-self-test': 'python3 -I scripts/test_core_coverage.py',
+            'request-domain-self-test': 'python3 -I scripts/test_request_domain.py',
+            'request-domain-sweep': 'python3 -I scripts/conformance.py fetch short D && '
+                                    'python3 -I scripts/request_domain.py sweep --signer build/core-harness/core-signer '
+                                    '--seed 20261130 --cases 373 --ranges short D --output build/request-domain/20261130',
             'rejection-node-replay-self-test': 'python3 -I scripts/test_campaign_node_blocks.py',
             'child-process-self-test': 'python3 -I scripts/test_children.py',
             'rejection-node-replay': 'python3 -I scripts/campaign_node_blocks.py build/core-node/core/src/dogecoind '

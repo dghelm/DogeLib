@@ -2069,10 +2069,14 @@ def sign_all(signer: str, requests: list[dict], deadline: float | None = None, t
     return out
 
 
-def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
+def make_cases(args, deadline: float | None = None, on_error=None) -> tuple[list[dict], dict]:
     """The directed cases, then the free cases of the seed, until `args.cases`. Drop a block whose payload
     changed. Then sign the made spends with `core-signer --sign`, and build their cases again. The
-    signer stops at `deadline`, as `sign_all` says."""
+    signer stops at `deadline`, as `sign_all` says.
+
+    Without `on_error`, an exception of `build` or `check_plan` other than `Skip` and `PayloadChanged`
+    ends the call. With it, `on_error(plan, exception)` gets each such exception, and the plan is
+    dropped, so that `scripts/request_domain.py sweep` can count every one in a run."""
     stats = {'payload_changed': 0, 'skipped': 0, 'signed': 0}
     cases = []
     collect = Collect()
@@ -2087,6 +2091,11 @@ def make_cases(args, deadline: float | None = None) -> tuple[list[dict], dict]:
             return
         except Skip:
             stats['skipped'] += 1
+            return
+        except Exception as error:
+            if on_error is None:
+                raise
+            on_error(p, error)
             return
         cases.append({'plan': p, 'requests': requests, 'signed': collect.hit})
 

@@ -24,6 +24,9 @@ Each entry point starts a stand-in program, which starts a descendant in its pro
 - negative corpus: `negative_corpus.in_session` of `case_results.py` on a made group inside
   `children.guard`, as `negative_corpus.py run` runs it. The stand-in is a grandchild in a session of
   its own, and must be gone too.
+- coverage search: `campaign_coverage.search` inside `children.guard`, with the stand-in in the place of
+  `campaign.py`, as `core_coverage.py --campaign` runs it;
+- coverage gcov: `core_coverage.gcov` inside `children.guard`, with the stand-in in the place of gcov.
 
 Each run must end in the stop. The guard raises `Stopped`, or the case runner exits with status 1,
 names the signal and writes no results file. The stand-in and its descendant must be gone, and the
@@ -64,6 +67,8 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import campaign  # noqa: E402
+import campaign_coverage as ccov  # noqa: E402
+import core_coverage  # noqa: E402
 import campaign_production as cp  # noqa: E402
 import campaign_triage_blocks as tb  # noqa: E402
 import case_results  # noqa: E402
@@ -76,6 +81,7 @@ FAILURES = []
 
 # The modules whose children must start through children.py, and only there.
 MODULES = ['case_results', 'campaign', 'campaign_blocks', 'campaign_coverage', 'campaign_production', 'campaign_node_blocks',
+           'core_coverage',
            'campaign_triage_blocks', 'campaign_reduce_blocks', 'campaign_states', 'campaign_headers',
            'derive_states', 'negative_corpus']
 # The signals that every entry point must handle. The test states them, so that a module without one fails.
@@ -353,6 +359,39 @@ def negative(work: pathlib.Path):
     return call
 
 
+def coverage_search(work: pathlib.Path):
+    standin = work / 'coverage-standin.py'
+    standin.write_text(STANDIN)
+
+    def call(seen):
+        saved, ccov.CAMPAIGN = ccov.CAMPAIGN, [sys.executable, '-I', str(standin)]
+        try:
+            with children.guard():
+                ccov.search('oracle', work / 'harness', [], work / 'out', work / 'derived', time.monotonic() + 20)
+        finally:
+            ccov.CAMPAIGN = saved
+        return False
+    return call
+
+
+def coverage_gcov(work: pathlib.Path):
+    standin = work / 'coverage-standin.py'
+    standin.write_text(STANDIN)
+    build = work / 'gcov-build'
+    (build / 'coverage').mkdir(parents=True, exist_ok=True)
+    (build / 'coverage' / 'core_validation.gcda').write_text('counts')
+
+    def call(seen):
+        saved, core_coverage.GCOV = core_coverage.GCOV, [sys.executable, '-I', str(standin)]
+        try:
+            with children.guard():
+                core_coverage.gcov(build, work, 20)
+        finally:
+            core_coverage.GCOV = saved
+        return False
+    return call
+
+
 def grandchild() -> None:
     """A signal while `case_results.py` waits for its program, under `negative_corpus.in_session`: the
     grace SIGTERM to `case_results.py` must make it kill the program, which runs in a session of its own."""
@@ -400,7 +439,8 @@ def grandchild() -> None:
 
 # Each entry point, and whether its stand-in reports a descendant. The stand-in node does not.
 ENTRIES = {'case runner': (case_runner, True), 'rejection': (rejection, True), 'rejection twins': (twins, True),
-           'triage': (triage, True), 'production replay': (production, False), 'negative corpus': (negative, True)}
+           'triage': (triage, True), 'production replay': (production, False), 'negative corpus': (negative, True),
+           'coverage search': (coverage_search, True), 'coverage gcov': (coverage_gcov, True)}
 
 
 def boundaries() -> None:

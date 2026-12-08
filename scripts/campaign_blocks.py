@@ -2144,6 +2144,10 @@ def derived_cases(args, stats: dict, deadline: float | None) -> tuple[list[dict]
             cs.free_derived(args.seed, seeds, getattr(args, 'free_derived', cs.FREE_DERIVED)) if args.cases > 0 else [])
 
 
+# The file of a run's directory that holds its transcript, one line for each completed case.
+TRANSCRIPT = 'transcript.jsonl'
+
+
 # Section 9.3 gives the search and its self-test one budget. CI sets this variable to one deadline, in
 # seconds since the epoch, for both commands. Every run and every child process stops at it.
 DEADLINE_ENV = 'DOGELIB_REJECTION_DEADLINE'
@@ -2203,6 +2207,25 @@ def run(args, cases=None, revisions=None) -> dict:
     report = new_report()
     saved, samples = [], {k: 0 for k in EXCLUSIONS}
     completed = 0
+    # The transcript: for each completed case, in order, the SHA-256 of what each program got and gave.
+    # The paths of this run, of its derived states and of the harness become names, so that two runs of
+    # one search with two builds of the harness give equal lines (scripts/campaign_coverage.py).
+    import campaign_states as cs
+    derived = pathlib.Path(getattr(args, 'derived', None) or cs.DERIVED_DIR)
+    places = sorted({(str(output.resolve()), '<run>'), (str(output), '<run>'),
+                     (str(derived.resolve()), '<derived>'), (str(derived), '<derived>'),
+                     (str(pathlib.Path(args.harness).resolve()), '<harness>'), (str(args.harness), '<harness>')},
+                    key=lambda pair: -len(pair[0]))
+    transcript = (output / TRANSCRIPT).open('w')
+
+    def note(case, **parts):
+        line = {'case': case['case_index']}
+        for key, value in parts.items():
+            text = campaign.canonical(value)
+            for place, name in places:
+                text = text.replace(place, name)
+            line[key] = hashlib.sha256(text.encode()).hexdigest()
+        transcript.write(json.dumps(line, sort_keys=True) + '\n')
 
     def save(batch, result, runs, harness_requests, history, directory='failures', twins=None):
         kind, side, message, code, prop = result
@@ -2310,6 +2333,8 @@ def run(args, cases=None, revisions=None) -> dict:
             counts[kind] += 1
             completed += 1
             record_case(report, batch[0], None, None, kind)
+            note(batch[0], requests=requests, oracle=runs['lean'].get('responses', runs['lean'].get('error')),
+                 harness_requests=harness_requests, core=runs['core'].get('responses', runs['core'].get('error')))
             save(batch, (kind, side, '; '.join(e['message'] for _, e in errors), errors[0][1]['code'], 'R1'),
                  runs, harness_requests, history)
             return True
@@ -2347,6 +2372,9 @@ def run(args, cases=None, revisions=None) -> dict:
             counts[kind or 'pass_count'] += 1
             completed += 1
             record_case(report, case, ours, theirs, kind)
+            note(case, requests=case['requests'], oracle=ours, harness_requests=harness_requests[offset:offset + size],
+                 core=theirs, twins=[r for _, r in own], twin_oracle=[lean_twins.get(r['id']) for _, r in own],
+                 twin_core=[core_twins.get(r['id']) for _, r in own], twin_error=twin_errors.get(case['case_index']))
             if result:
                 evidence = {side: dict(run, responses=run['responses'][offset:offset + size],
                                        stdout_requests=[r['id'] for r in requests]) for side, run in runs.items()}
@@ -2362,9 +2390,12 @@ def run(args, cases=None, revisions=None) -> dict:
             offset += size
         return True
 
-    for batch in batches(cases, args.batch_size):
-        if not visit(batch, []):
-            break
+    try:
+        for batch in batches(cases, args.batch_size):
+            if not visit(batch, []):
+                break
+    finally:
+        transcript.close()
     failures = sum(counts[k] for k in CANDIDATES) + sum(batch_counts.values())
     stats['twins'] = getattr(args, 'twins', True)
     finish_report(report, counts, completed, stats)

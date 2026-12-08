@@ -565,9 +565,22 @@ It runs the search twice with the same arguments: first with `core-oracle-trap`,
 Each run derives its own states from its own harness, in a directory under the output.
 
 Each run must complete every case, with no candidate and with every exit condition of its report met.
-The two summaries must be equal in every field except the output directory, the time and the version of the harness.
+Then the two runs must be equal, with the paths of each run, of its derived states and of its harness replaced by names:
+
+- The summaries, in every field except the output directory, the time and the version of the harness.
+- The transcripts, case by case ([the rejection search](campaign.md#the-rejection-search)).
+- Each saved sample of an exclusion, except in the version of the harness.
+- The derived states: the same states, each `state.json` equal, and each snapshot with the size and the SHA-256 that its `state.json` gives.
+
 Otherwise the script fails with `FAIL CAMPAIGN` or `FAIL COVERAGE_DIFFERS`.
 Then gcov writes the same files as above.
+The report needs a measurement: gcov's record must give lines of each function, and at least one of those lines must have run.
+
+`--timeout` bounds the whole mode, 3,600 seconds by default.
+Each search and gcov get the time that is left.
+At the limit or on a signal, the search gets SIGTERM. It can then stop the programs that it started in sessions of their own.
+It gets SIGKILL five seconds later.
+gcov runs through `scripts/children.py` too.
 
 The mode sets `--campaign`, `--derived` and `--output` of the search itself, and refuses them after `--`.
 The search must have `--seed`, `--cases` and `--signer`.
@@ -577,7 +590,13 @@ Without `--keep-counts`, the mode removes the old counts first.
 `<build-dir>/coverage/runs.json` lists the runs whose counts the counts file holds, and the report names each one with its seed and its arguments.
 `--keep-counts` fails with `FAIL GCOV` without the counts and that list.
 
-`scripts/test_core_coverage.py` checks that each missing or stale input fails the mode, on a planted build directory, with no build of Core.
+The mode writes `runs.json` only after the report.
+On every failure it restores the counts and the list that it found.
+While it runs, the file `<build-dir>/coverage/incomplete` marks the counts as unknown.
+A run that ends without its cleanup, such as one that gets SIGKILL, leaves that mark, and `--keep-counts` then fails with `FAIL GCOV`.
+A run without `--keep-counts` starts again from no counts.
+
+`scripts/test_core_coverage.py` checks each of these rules on a planted build directory, with stand-ins of the search and of gcov and no build of Core.
 
 ### The planted set-fault build
 

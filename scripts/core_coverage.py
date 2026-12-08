@@ -30,6 +30,8 @@ script requires the first line of `<build-dir>/core.stamp` to name the pin, as a
 pin. It also requires the notes file to be newer than that source. After step 5 it requires the first
 line of each function in gcov's record to declare that function. A failure of these checks is
 `FAIL REVISION`. A run that writes no counts file to `<build-dir>/coverage` fails with `FAIL GCOV`.
+So does a gcov record without the lines of one of the functions, or with no executed line in any of them.
+gcov runs through `scripts/children.py`, within `--timeout`.
 
 DIR then holds `validation.cpp.gcov`, gcov's line and branch counts of the whole file, and
 `report.json` and `report.md`. The report gives, for each function of design record 0013, section 3.2,
@@ -45,11 +47,16 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from compare_core import RunError, compare, compare_refused, harness_refused, request_sets, run_stream
 from oracle_block_validate import harness_request
+import children
+
+# The gcov program. The self-test puts a stand-in in its place.
+GCOV = ["gcov"]
 
 PIN = "e0a1c157791544e818c901bd9341896965afbf9d"
 # SHA-256 of src/validation.cpp at the pin: `git show PIN:src/validation.cpp | sha256sum`.
@@ -92,15 +99,26 @@ def fail(code: str, message: str) -> int:
     return 1
 
 
-def gcov(build: pathlib.Path, output: pathlib.Path) -> dict:
-    """Run gcov on the counts of the coverage unit, and return its JSON record of validation.cpp."""
+def gcov(build: pathlib.Path, output: pathlib.Path, timeout: float) -> dict:
+    """Run gcov on the counts of the coverage unit within `timeout` seconds, and return its JSON record of
+    validation.cpp. It runs inside `children.guard`, so a signal stops gcov too."""
     covdir = build / "coverage"
     obj = covdir / "core_validation.o"
     if not (covdir / "core_validation.gcda").is_file():
         raise RunError("GCOV", f"core-oracle-coverage wrote no counts to {covdir}: it belongs to another build")
+    deadline = time.monotonic() + timeout
     for flags in (["-b", "-c"], ["-j", "-b"]):
-        subprocess.run(["gcov", *flags, "-o", str(covdir), str(obj)], cwd=output, check=True,
-                       stdout=subprocess.DEVNULL)
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise RunError("GCOV", "no time is left for gcov")
+        try:
+            done = children.run([*GCOV, *flags, "-o", str(covdir), str(obj)], timeout=left, cwd=output)
+        except subprocess.TimeoutExpired:
+            raise RunError("GCOV", f"gcov passed its limit of {timeout:.0f} seconds") from None
+        if done.returncode != 0:
+            raise RunError("GCOV", f"gcov exited with status {done.returncode}: "
+                           f"{done.stderr.decode(errors='replace').strip()[-300:]}")
+    children.checkpoint()
     data = json.loads(gzip.decompress((output / "core_validation.gcov.json.gz").read_bytes()))
     for f in data["files"]:
         if f["file"].endswith("/src/validation.cpp"):
@@ -121,6 +139,8 @@ def report(record: dict, source: list[str]) -> dict:
             raise RunError("REVISION", f"line {f['start_line']} of the source does not declare {name}: "
                            "the counts belong to another source")
         span = [lines[n] for n in range(f["start_line"], f["end_line"] + 1) if n in lines]
+        if not span:
+            raise RunError("GCOV", f"the gcov record gives no line of {name}")
         branches = [b for line in span for b in line.get("branches", [])]
         functions.append({
             "function": name, "start_line": f["start_line"], "end_line": f["end_line"],
@@ -130,6 +150,8 @@ def report(record: dict, source: list[str]) -> dict:
             "unexecuted": [{"line": line["line_number"], "text": source[line["line_number"] - 1].strip()}
                            for line in span if not line["count"]],
         })
+    if not any(f["lines_executed"] for f in functions):
+        raise RunError("GCOV", "no line of the functions of section 3.2 ran: the counts hold no measurement")
     sites = [{"line": n, "reason": reason, "in_scope": scope, "count": lines[n]["count"] if n in lines else None,
               "text": source[n - 1].strip()} for n, reason, scope in SITES]
     return {"functions": functions, "sites": sites}
@@ -172,7 +194,8 @@ def main() -> int:
     argv = argv[:argv.index("--")] if "--" in argv else argv
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--op", default="block.validate", help="the operation of the requests, or `all`")
-    parser.add_argument("--timeout", type=float, default=3600.0, help="seconds for each program run")
+    parser.add_argument("--timeout", type=float, default=3600.0,
+                        help="seconds for each program run; with --campaign, for the whole mode")
     parser.add_argument("--campaign", action="store_true",
                         help="run the rejection search with the arguments after `--`, in place of the requests")
     parser.add_argument("--keep-counts", action="store_true",
@@ -227,14 +250,18 @@ def main() -> int:
         return 1
 
     try:
-        record = gcov(build, output)
+        with children.guard():
+            record = gcov(build, output, args.timeout)
+            revision = children.run(["git", "rev-parse", "HEAD"], timeout=60, cwd=ROOT).stdout.decode().strip()
         source = source_path.read_text().splitlines()
         rep = report(record, source)
+    except children.Stopped as error:
+        print(f"core_coverage: stopped by {error}; every child was killed and reaped", file=sys.stderr)
+        return 128 + error.signum
     except RunError as e:
         return fail(e.code, str(e))
-    except (subprocess.CalledProcessError, OSError, KeyError) as e:
+    except (subprocess.TimeoutExpired, OSError, KeyError) as e:
         return fail("GCOV", str(e))
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     header = [f"# Coverage of src/validation.cpp: {len(requests)} requests of {args.op}", "",
               f"DogeLib revision {revision}, Core {PIN}, coverage build {coverage}.",
               "The oracle, core-oracle and core-oracle-coverage agreed on every request."]

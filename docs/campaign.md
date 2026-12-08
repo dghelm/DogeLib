@@ -218,6 +218,11 @@ It lists the sites and the paths that no case reached.
 The key `flags` counts the cases of each operation by `check_pow` and `check_merkle_root`.
 A case with `check_pow` false skips the proof-of-work test of line 2933.
 
+`transcript.jsonl` has one line for each completed case, in order.
+The line gives the SHA-256 of the requests and the responses of both programs, of the twins too.
+Before the hash, the paths of the run, of its derived states and of the harness become the names `<run>`, `<derived>` and `<harness>`.
+So two runs of one search with two builds of the harness give equal lines ([coverage of the rejection search](core-harness.md#coverage-of-the-rejection-search)).
+
 The key `exit` holds the exit conditions of stage 1.
 The run exits with status 1 when one of them fails:
 

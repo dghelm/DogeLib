@@ -208,6 +208,24 @@ The generated campaign completes 3,000 cases (9,408 assessed Q6 requests) with z
 The planted proposal search finds 16 three-instruction violations in the first 5,840 faulty-rule cases, and zero across all 374,480 corrected-rule cases.
 See [docs/campaign.md](docs/campaign.md#recorded-campaign-results) for full counts, self-test mutant detections M1 to M6, reduction results, and commands.
 
+### Rejection search
+
+The rejection search of [design record 0013](docs/design/0013-rejection-paths.md) compares the oracle and the trap build of the Core harness on generated rejected blocks and headers.
+CI runs it at seed 20261130 with 373 cases, on the short range and range D, with no candidate.
+Each of the 40 reject sites of section 3.2 has a directed case that both programs reject there.
+The recorded run of stage 6 used the fresh seed 2066420930 and completed 119,853 cases with no candidate.
+The coverage build measured the CI seed and the seed 528426420 together: 298 of the 356 lines of the nine functions of section 3.2 ran.
+58 lines of `src/validation.cpp` in those functions ran in no case, and [the evidence record](docs/comparison-evidence.md#coverage-of-the-rejection-search) lists each with its reason.
+
+A case with `check_pow` false skips the proof-of-work test of line 2933 in both programs.
+In CI, 224 of the 373 cases have it false.
+So do 115,625 cases of the recorded run, and 198 of the 274 cases of the negative corpus ([counts](docs/comparison-evidence.md#cases-with-check_pow-false)).
+The recorded run on the nine ranges of stage 2 did not record these counts.
+
+The search shows agreement on the cases it sends, and it adds no theorem.
+No theorem covers the order of Core's checks.
+See [docs/campaign.md](docs/campaign.md#rejection-search-results) for the counts and the limits.
+
 ### Production replay of campaign candidates
 
 `campaign.py replay --level L1` and `--level L3` replay saved generated signed-spend failures against a stamped harness build and an isolated regtest `dogecoind`.

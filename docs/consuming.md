@@ -149,5 +149,6 @@ lake exe consumer-known-answers
 
 The program prints `downstream known answers: 2 records, 0 failures` when both records give Core's results.
 CI runs these steps in the `ci` / `lean` job.
-If the package fails, a change altered the public surface that it uses.
-The change keeps the old declaration, statement or exposed body, or it updates the package and is marked breaking.
+A failure of the package can reveal an incompatible change to the public surface that it uses.
+A changed fixture, the package's own code or the build environment can also make it fail, so find the cause first.
+An intended change to that surface keeps the old declaration, statement or exposed body, or it updates the package and is marked breaking.

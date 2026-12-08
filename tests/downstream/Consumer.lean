@@ -19,8 +19,9 @@ The file checks three parts of the public surface of Script:
 - `accepted_lowLockTime_ordinary` cites `multisigRecovery_sound_coreVerifier`, with its statement and its premises.
 - The executable `consumer-known-answers` in `KnownAnswers.lean` runs two Core-signed spends through `verifyLegacySpend`.
 
-If this package fails to build, a change altered that public surface.
-Either keep the old declaration, statement or exposed body, or update this package and mark the change breaking.
+A failure of this package can reveal an incompatible change to that public surface.
+A changed fixture, the package's own code or the build environment can also make it fail, so find the cause first.
+For an intended interface change, keep the old declaration, statement or exposed body, or update this package and mark the change breaking.
 -/
 
 @[expose] public section

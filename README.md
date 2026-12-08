@@ -1,46 +1,15 @@
 # DogeLib
 
 DogeLib is an executable formal specification and proof library for Dogecoin, written in Lean 4.
-It specifies selected consensus rules of Dogecoin Core `v1.14.9` (commit `e0a1c15`) and states proposed revisions apart from that baseline ([SOURCES.md](SOURCES.md)).
-It also proves refinement for an extracted Lean model of a Rust CompactSize reader.
-The root Lake package uses Lean core with no external dependencies, while `Refinement/` owns Aeneas and Mathlib ([BUILDING.md](BUILDING.md)).
+It specifies selected consensus rules of Dogecoin Core `v1.14.9` (commit `e0a1c15`) and proves properties of that specification.
+An oracle runs the same definitions against Core's own code.
+It states proposed revisions apart from that baseline ([SOURCES.md](SOURCES.md)).
 
-## Review status
+Implementers can use it as a reference and as a source of test vectors.
+Reviewers can state a proposed revision and test it against the baseline.
+Researchers can state and prove properties of the rules.
 
-No human line-by-line audit of a Lean definition against Dogecoin Core source code exists.
-AI models wrote the definitions from the pinned source, and AI models wrote the recorded pull-request reviews.
-Three kinds of evidence connect the definitions to Core ([SOUNDNESS.md](SOUNDNESS.md)):
-
-- **Theorems**: the Lean kernel checks every theorem. `lake exe check-decls` allows only the three standard axioms and rejects `unsafe`, `partial`, `opaque`, and compiler substitutions across all seven production roots. `scripts/replay.sh` replays every `DogeLib` and `ProposalExamples` module into Lean's kernel on pushes to `main` and weekly (`Refinement/` is not replayed). Each stored constant must equal the replayed one. A theorem about a definition that differs from Core still holds ([A1](SOUNDNESS.md#a1-a-wrong-definition)).
-- **Finite comparisons**: `lake test` runs independent known answers, and `scripts/compare_core.py` compares `dogelib-oracle` with pinned Core on finite request streams in CI ([docs/comparison-evidence.md](docs/comparison-evidence.md#the-comparison)). Comparisons cover only tested inputs ([B4](SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries)).
-- **Pull-request reviews**: the recorded reviews of pull requests by AI models.
-
-[docs/reviews/README.md](docs/reviews/README.md) also records twelve AI model reads of Lean definitions against Core source, each at the revision it names.
-A read executes nothing, and it is not a human audit.
-
-## Status
-
-DogeLib follows Dogecoin Core `v1.14.9` at commit `e0a1c15` with Lean `v4.35.0` ([SOURCES.md](SOURCES.md)).
-[COVERAGE.md](COVERAGE.md#operations) gives the per-operation matrix, [docs/coverage/](docs/coverage/) holds per-area details, and [SOUNDNESS.md](SOUNDNESS.md#what-the-proofs-say) links to theorem hypotheses and boundaries.
-
-| Purpose | Area | Implemented scope and key evidence | Detail |
-| --- | --- | --- | --- |
-| Existing consensus | Serialization and transactions | Fixed-width, CompactSize, and counted-list codecs and bounded readers. Base and witness wire formats, txid, wtxid, `CheckTransaction`, legacy sigops, and legacy sighash (`legacySignatureHashPlan_eq_reference` on parsed script code, `< 2^32` inputs and outputs). | [coverage](docs/coverage/serialization-and-transactions.md), [serialization](docs/soundness/serialization.md), [transactions](docs/soundness/transactions.md) |
-| Existing consensus | Cryptography and signatures | SHA-1, SHA-256, double SHA-256, RIPEMD-160, Hash160, HMAC-SHA-256, PBKDF2, RFC 7914 and Dogecoin scrypt (`powHash_eq_spec`), secp256k1 ECDSA, public-key parser, and `coreVerifier`. Point arithmetic agreement with `secp256k1_ecmult` rests on finite comparison only. | [coverage](docs/coverage/cryptography.md), [soundness](docs/soundness/cryptography.md) |
-| Existing consensus | Work, headers, and AuxPoW | 256-bit word models, compact targets, DigiShield retarget, next work, median time past, and block proof. Pure and full headers, Merkle roots, AuxPoW, header PoW, version gating, contextual headers, and header sequences. | [work](docs/coverage/work.md), [blocks](docs/coverage/blocks.md), [headers](docs/soundness/headers.md) |
-| Existing consensus | Mainnet block validation | Mainnet subsidy (Boost 1.70.0), version bits (`csv_never_lockedIn`), block codec, `CheckBlock`, `ContextualCheckBlock`, coin sets, `CheckTxInputs`, sigop cost, `ConnectBlock`, and `validateBlock` on supplied state. Includes `connect_spends_available`, `chain_issuance_bound`, and `validateBlock_restrict`. | [coverage](docs/coverage/blocks.md), [soundness](docs/soundness/blocks.md) |
-| Existing consensus | Legacy Script and campaign | Instruction reader, `CScriptNum`, `EvalScript`, encoding checks, signature and lock-time opcodes, `VerifyScript` with P2SH, `verifyLegacySpend`, and worked properties (`multisigRecovery_sound`, `SIGHASH_SINGLE` fixed digest, malleability of a `scriptSig`). The differential campaign of design record 0009 (`scripts/campaign.py`) found no fault in Core or DogeLib, and its regression fixtures come from planted faults. The rejection search of design record 0013 found no disagreement between Core and DogeLib on the cases that it sent. | [coverage](docs/coverage/script.md), [campaign](COVERAGE.md#campaign-infrastructure) |
-| Proposed revisions | Framework and `RelativeLockTime` | Script and block-level proposal framework (`DogeLib.Proposals.Framework`) isolated from baseline libraries. Its compatibility theorems are Script-local or block-level: each covers one Script evaluation, one transaction input, or one block (or block connection for a list), not the network. Public proposal `RelativeLockTime` states BIP 68, BIP 112, and BIP 113. DogeLib takes no position on activation. Test-only framework examples live in `ProposalExamples` under `tests/`. | [coverage](docs/coverage/proposals.md), [soundness](docs/soundness/proposals.md) |
-| Refinement and conformance | Packed codecs, Rust, and oracles | Proved packed-codec and slice-reader refinements (`Proofs`), plus Aeneas model refinement of a Rust CompactSize reader (`decode_refines` in `Refinement/`). `dogelib-oracle` (`dogelib-oracle/1`) compares against pinned Core in CI, with recorded mainnet replays and snapshot ranges. `dogelib-proposal-oracle` runs historical impact checks. | [docs/oracle.md](docs/oracle.md), [docs/comparison-evidence.md](docs/comparison-evidence.md) |
-
-A full comparison with Core sends 389,785 stream requests, and it passes only with zero failures.
-The comparator fails if the request count for any operation differs from its table ([counts](docs/comparison-evidence.md#the-comparison)).
-The total includes requests with an unsupported Lean result and 12 checked harness refusals.
-The comparison counts those requests separately, as neither agreement nor disagreement.
-
-For one operation (`block.check_version`), the harness does not run Core's function.
-The version gates compare with a hand transcription of two branches of `src/validation.cpp`.
-Contextual header validation and header sequences run Core's own functions on an in-memory block index ([contextual evidence](docs/comparison-evidence.md#contextual-header-comparison-evidence), [sequence evidence](docs/comparison-evidence.md#header-sequence-comparison-evidence)).
+## What DogeLib does not do
 
 DogeLib defines no chain validity and decides the validity of a block only against a supplied predecessor and coin set.
 `Block.validateBlock` runs Core's five checks of a mainnet block on that supplied chain view and coin set ([docs/soundness/blocks.md](docs/soundness/blocks.md#the-coin-set-checktxinputs-and-connectblock)).
@@ -51,14 +20,57 @@ DogeLib does not specify these parts of Dogecoin:
 - Node clock and peer time offsets, the node's block index, chain selection, reorganization, and the mempool.
 - Witness v0 signature hashing and witness script verification.
 
-[ROADMAP.md](ROADMAP.md) records completed milestones and open work.
+No human line-by-line audit of a Lean definition against Dogecoin Core source code exists.
+AI models wrote the definitions from the pinned source, and AI models wrote the recorded pull-request reviews.
+[SOUNDNESS.md](SOUNDNESS.md#summary) names what a user trusts, in four gaps:
+
+- [A](SOUNDNESS.md#gap-a-does-the-definition-say-what-dogecoin-does-and-what-the-client-needs): a definition can differ from Core, and every theorem about it still holds.
+- [B](SOUNDNESS.md#gap-b-does-the-code-that-runs-match-the-definitions): the compiler, the oracle's adapters, the Core harness and the Rust extraction sit outside the proofs.
+- [C](SOUNDNESS.md#gap-c-is-the-proof-itself-sound): the Lean kernel, its three standard axioms and the toolchain are trusted.
+- [D](SOUNDNESS.md#gap-d-does-the-use-of-dogelib-hold-together): a client can misuse the library, a dependency can change, and a fixture can be wrong.
+
+## What is proved
+
+The Lean kernel checks every theorem.
+`lake exe check-decls` allows only the three standard axioms and rejects `unsafe`, `partial`, `opaque`, and compiler substitutions across all seven production roots.
+`scripts/replay.sh` replays every `DogeLib` and `ProposalExamples` module into Lean's kernel on pushes to `main` and weekly (`Refinement/` is not replayed).
+A theorem is about the Lean definition, not about Core ([A1](SOUNDNESS.md#a1-a-wrong-definition)).
+Some headline results, each with its main hypothesis:
+
+- **Codecs**: the laws `decode_encode` and `decode_canonical` hold for the fixed-width codecs, byte strings and the generic CompactSize codec. Core's reader `decodeBounded` and the counted lists have their own contracts, with bounds ([serialization](docs/soundness/serialization.md#codecs)).
+- **Legacy signature hash**: `legacySignatureHashPlan_eq_reference` equates the production plan with a transformation reference, for script code that parses and fewer than `2^32` inputs and outputs ([transactions](docs/soundness/transactions.md#legacy-signature-hash-transformation-reference)).
+- **Scrypt proof of work**: `powHash_eq_spec` proves the digest equal to the RFC 7914 model with Dogecoin's parameters, for every 80-byte input ([cryptography](docs/soundness/cryptography.md#dogecoins-scrypt-digest)).
+- **Block connection**: take a block that `connectBlock` accepts, other than the genesis block. `connect_spends_available` shows that each input of a transaction that is not a coinbase spends a present coin, and that no outpoint repeats.
+  `chain_issuance_bound` bounds the value of the coin set of a linked mainnet chain from the empty set by the sum of its subsidies ([blocks](docs/soundness/blocks.md#connect_spends_available-each-input-spends-a-present-coin)).
+- **A block on the coins that it names**: take a restriction of a coin set that keeps every ID that the block names. `validateBlock_restrict` gives the same error, or the same coin changes, on the set and on the restriction ([blocks](docs/soundness/blocks.md#validateblock_restrict-a-block-on-the-coins-that-it-names)).
+- **One Merkle root**: `transactions_eq_of_merkleRoot_eq` takes two lists that start with a coinbase and have one root and no mutation flag. They are equal, or the theorem names a collision or a coinbase at an inner node ([headers](docs/soundness/headers.md#transaction-lists-with-one-merkle-root)).
+- **Script**: `multisigRecovery_sound_coreVerifier` proves that an accepted spend of the multisig-with-recovery template meets one of its two branches, under the hypotheses of `MultisigRecoverySpend`. The malleability theorems state three changes to a `scriptSig` that keep a spend accepted ([script](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig)).
+- **Rust refinement**: `decode_refines` relates the Aeneas model of a Rust CompactSize reader to `decodeBounded` ([B6](SOUNDNESS.md#b6-extraction-and-the-rust-toolchain)).
+
+## What is compared with Core
+
+Each comparison below is finite, and it covers only the inputs that it sent ([B4](SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries)).
+
+- **The full comparison.** `scripts/compare_core.py` sends 389,785 stream requests to `dogelib-oracle` and to pinned Core in CI, and it passes only with zero failures ([counts](docs/comparison-evidence.md#the-comparison)).
+  The total includes requests with an unsupported Lean result and 12 checked harness refusals, which count as neither agreement nor disagreement.
+  For `block.check_version`, the harness compares with a hand transcription of two branches of `src/validation.cpp` and does not run Core's function.
+- **Mainnet replays.** CI replays mainnet heights 0 to 10,000 through `block.validate`. Recorded runs outside CI replay heights 0 to 145,000, and the ranges S, A to D, E1, E2, F and H from coin-set snapshots ([docs/comparison-evidence.md](docs/comparison-evidence.md)).
+- **The rejection search.** The search of design record 0013 sends mutated blocks, coin sets and header plans to the oracle and to Core. Each reject site in its scope needs a directed case that both programs reject with the same reason, score and code ([docs/campaign.md](docs/campaign.md#the-rejection-search)).
+  It found no disagreement between Core and DogeLib on the cases that it sent.
+- **The bug-finding campaign.** The campaign of design record 0009 found no fault in Core or in DogeLib, and its regression fixtures come from planted faults ([docs/campaign.md](docs/campaign.md)).
+- **The conformance corpus and the negative corpus.** They give requests and Core's expected results for nine mainnet ranges, and for 274 cases that Core rejects, with a checker. Another implementation can test itself against them ([docs/conformance.md](docs/conformance.md)).
+
+[docs/reviews/README.md](docs/reviews/README.md) also records twelve AI model reads of Lean definitions against Core source, each at the revision it names.
+A read executes nothing, and it is not a human audit.
 
 ## Try it
 
 This example builds the oracle and checks the Core-signed recovery-branch spend of the [signed-spend fixtures](tests/script/signed-spends/README.md) with `coreVerifier`.
-It needs [elan](BUILDING.md) and `jq`.
+It needs [elan](BUILDING.md), git and `jq`.
+On a 16-core development machine, a cold `lake build dogelib-oracle` took about 15 seconds with four threads. That time excludes the download of the toolchain.
 
 ```bash
+git clone https://github.com/dghelm/DogeLib && cd DogeLib
 lake build dogelib-oracle
 jq -c 'select(.id == "recovery") | {id, op: "script.verify_legacy", tx_hex, input_index,
        prevout_script_hex: .script_pubkey_hex, flags, checker: "transaction"}' \
@@ -67,8 +79,43 @@ jq -c 'select(.id == "recovery") | {id, op: "script.verify_legacy", tx_hex, inpu
 ```
 
 Core's recorded verdict for this spend is also `OK`.
-Under the hypotheses of `MultisigRecoverySpend`, `multisigRecovery_sound_coreVerifier` proves that an accepted spend of this template satisfies the ordinary branch or the recovery branch ([worked property](docs/soundness/script.md#script-worked-property-multisig-with-recovery)).
 The [verifier section](docs/soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier) states the step of `coreVerifier` that no theorem relates to Core.
+
+An implementer can run the short range of the conformance corpus in the same way.
+The fetch downloads and checks the assets, and the oracle takes about 90 seconds:
+
+```bash
+python3 -I scripts/conformance.py fetch short
+python3 -I scripts/range_results.py --range short --request build/conformance/short/request.json \
+  --blocks build/conformance/short/fixture/blocks.bin --output build/conformance/short/results.jsonl \
+  .lake/build/bin/dogelib-oracle
+python3 -I scripts/check_range_results.py build/conformance/short/results.jsonl tests/conformance/ranges/short/expected.jsonl
+```
+
+[docs/conformance.md](docs/conformance.md#run-a-range) says how to run a range with another program.
+
+## Proposed revisions
+
+A proposed revision states a rule change apart from the baseline, through the framework `DogeLib.Proposals.Framework`.
+Its compatibility theorems cover one Script evaluation, one transaction input, or one block (or block connection for a list), not the network.
+The public proposal `RelativeLockTime` states BIP 68, BIP 112 and BIP 113, and DogeLib takes no position on its activation ([proposals](docs/soundness/proposals.md)).
+
+## Status
+
+DogeLib follows Dogecoin Core `v1.14.9` at commit `e0a1c15` with Lean `v4.35.0` ([SOURCES.md](SOURCES.md)).
+The root Lake package uses Lean core with no external dependencies, and `Refinement/` owns Aeneas and Mathlib ([BUILDING.md](BUILDING.md)).
+
+| Area | Implemented scope | Detail |
+| --- | --- | --- |
+| Serialization and transactions | Codecs, bounded readers, wire formats, txid and wtxid, `CheckTransaction`, legacy sigops and legacy sighash | [coverage](docs/coverage/serialization-and-transactions.md) |
+| Cryptography and signatures | SHA-1, SHA-256, RIPEMD-160, HMAC, PBKDF2, scrypt, secp256k1 ECDSA, the key parser and `coreVerifier`. Point arithmetic agreement with `secp256k1_ecmult` rests on finite comparison only | [coverage](docs/coverage/cryptography.md) |
+| Work, headers and AuxPoW | Targets, DigiShield retarget, median time past, headers, Merkle roots, AuxPoW and header sequences | [work](docs/coverage/work.md), [blocks](docs/coverage/blocks.md) |
+| Mainnet block validation | Subsidy, version bits, `CheckBlock`, `ContextualCheckBlock`, coin sets, `CheckTxInputs`, `ConnectBlock` and `validateBlock` on supplied state | [coverage](docs/coverage/blocks.md) |
+| Legacy Script | `EvalScript`, `VerifyScript` with P2SH, `verifyLegacySpend` and worked properties | [coverage](docs/coverage/script.md) |
+| Proposed revisions | The framework and `RelativeLockTime` | [coverage](docs/coverage/proposals.md) |
+| Refinement and oracles | Packed codecs, the Rust CompactSize reader, `dogelib-oracle` and `dogelib-proposal-oracle` | [docs/oracle.md](docs/oracle.md) |
+
+[COVERAGE.md](COVERAGE.md#operations) gives the evidence for each operation, and [ROADMAP.md](ROADMAP.md) records completed milestones and open work.
 
 ## Documents
 
@@ -83,8 +130,9 @@ The [verifier section](docs/soundness/cryptography.md#secp256k1-public-key-parse
 | Use DogeLib | [docs/consuming.md](docs/consuming.md) | Pin a release, choose the library to import, and the limits that a consumer inherits |
 | Oracle and Core tests | [docs/oracle.md](docs/oracle.md) | Wire format `dogelib-oracle/1`, 36 operations, and proposal hooks |
 | Oracle and Core tests | [docs/core-harness.md](docs/core-harness.md) | Core harness build, boundary contract, and comparator mechanics |
-| Oracle and Core tests | [docs/comparison-evidence.md](docs/comparison-evidence.md) | Finite stream counts, mainnet replays, snapshot ranges, and impact runs |
-| Oracle and Core tests | [docs/campaign.md](docs/campaign.md) | Differential campaign driver, reducer, regtest replay, and recorded results |
+| Oracle and Core tests | [docs/comparison-evidence.md](docs/comparison-evidence.md) | Finite stream counts, mainnet replays, snapshot ranges, impact runs and the recorded rejection search |
+| Oracle and Core tests | [docs/campaign.md](docs/campaign.md) | Differential campaign and rejection search: driver, reducers, triage, node replay and recorded results |
+| Oracle and Core tests | [docs/conformance.md](docs/conformance.md) | Conformance and negative corpus formats, range requests, expected results and the checker |
 | Build and contribute | [BUILDING.md](BUILDING.md) | Build, check, kernel replay, Core comparison, and validation report commands |
 | Build and contribute | [ARCHITECTURE.md](ARCHITECTURE.md) | Lake libraries, import boundaries, layers, and proposal contract card |
 | Build and contribute | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution and review policy |
@@ -92,8 +140,11 @@ The [verifier section](docs/soundness/cryptography.md#secp256k1-public-key-parse
 | Build and contribute | [docs/agents.md](docs/agents.md) | Optional lane worktrees for several agents at once |
 | Build and contribute | [WRITING.md](WRITING.md) | The writing standard |
 | Build and contribute | [docs/release.md](docs/release.md) | Release checklist |
-| Build and contribute | [SECURITY.md](SECURITY.md) | How to report a vulnerability privately |
 | Background | [docs/design/](docs/design/) | Frozen design records |
+
+## Security
+
+[SECURITY.md](SECURITY.md) says how to report a defect of DogeLib or a suspected security problem in Dogecoin Core privately.
 
 ## License
 

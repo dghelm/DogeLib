@@ -1260,6 +1260,25 @@ def header_nonce_checks():
     check(found, 'no delta gives a failing changed header behind a passing one')
 
 
+
+def bip30_coin_checks():
+    """A plan that names two positions of one transaction for BIP30 sends one coin entry for its ID. The
+    `coins` argument refuses a repeated ID as a request error (docs/oracle.md). A free plan of a fresh seed
+    repeated the tail of the block with `dup_tail`, then named both copies with `bip30`. The generator
+    added one entry for each position, and both programs refused the request."""
+    from collections import Counter
+    p = {'mode': 'free', 'class': ['BIP30 and BIP34', 'Block structure and order', 'Transaction form'],
+         'op': 'block.validate', 'seed': {'kind': 'made', 'height': 600000}, 'txs': 'spends',
+         'mutations': [{'op': 'dup_tail', 'value': None}, {'op': 'cb_script_len', 'value': 100},
+                       {'op': 'bip30', 'value': 2}, {'op': 'bip30', 'value': 3}], 'expected': None, 'rule': None}
+    d = cb.apply(p)
+    named = {cb.spec_txid(d.txs[i], d.ctx.height).hex() for i in (2, 3)}
+    check(len(named) == 1, 'positions 2 and 3 no longer hold one transaction')
+    coins = cb.build(p)[0]['coins']
+    counts = Counter(e['txid_hex'] for e in coins)
+    check(max(counts.values()) == 1, f'a coin ID repeats: {sorted(n for n in counts.values() if n > 1)}')
+    check(named <= set(counts), 'the transaction that BIP30 names has no supplied coin')
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == '--wrap':
         return wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
@@ -1299,6 +1318,8 @@ def checks():
     print('ok twins: a block that the Python reader cannot read keeps every coin in the twin of R4')
     header_nonce_checks()
     print('ok header nonce: the plan check reads the changed header and gives each compact target Core\'s result')
+    bip30_coin_checks()
+    print('ok BIP30 coins: two positions that hold one transaction give one supplied coin entry')
     unsupported_checks(oracle, harness)
     print('ok unsupported: a malformed result of Core and an undocumented oracle error are verdict candidates')
     base = ROOT / 'build/campaign'

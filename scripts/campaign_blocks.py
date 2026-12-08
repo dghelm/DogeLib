@@ -985,12 +985,18 @@ def fix_up(d: Draft, signatures: dict | None):
             item['script'] = push(vary(bytes.fromhex(sig), item['sign']['variant'])).hex()
     if needed:
         raise NeedSignatures(needed)
-    # One entry for each transaction ID: the `coins` argument refuses a repeated one (section 5.5).
+    # One entry for each transaction ID: the `coins` argument refuses a repeated one (section 5.5). Two
+    # positions can hold one transaction, as after `dup_tail`, and then share one entry. Core looks up the
+    # coins of each transaction ID, so one unspent entry under the ID meets the condition (lines 1882 to 1887).
+    supplied = {coin['txid_hex'] for coin in d.coins}
     for index in sorted(set(d.bip30)):
         if d.ctx.seed['kind'] != 'made' or index >= len(d.txs) or isinstance(d.txs[index], bytes):
             raise Skip('BIP30 needs a made transaction')
-        txid = spec_txid(d.txs[index], height)
-        d.coins.append({'txid_hex': txid.hex(), 'coinbase': False, 'height': height - 1000,
+        txid = spec_txid(d.txs[index], height).hex()
+        if txid in supplied:
+            continue
+        supplied.add(txid)
+        d.coins.append({'txid_hex': txid, 'coinbase': False, 'height': height - 1000,
                         'outputs': [{'n': 3, 'value': '1000', 'script_hex': '51'}]})
 
 

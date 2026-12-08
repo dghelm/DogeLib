@@ -16,7 +16,9 @@ must be equal, with the paths of each run, of its derived states and of its harn
   responses of both programs, of the twins too;
 - each saved sample of an exclusion, except in the version of the harness;
 - the derived states: the same states, each `state.json` equal, and each snapshot with the size and the
-  SHA-256 that its `state.json` gives.
+  SHA-256 that its `state.json` gives. Each run must derive the state of each height of
+  `derive_states.HEIGHTS` in each range of `--ranges`, no other, and its report must name exactly those
+  seeds. A search without `--ranges` must derive none.
 
 A difference fails with `FAIL COVERAGE_DIFFERS`. Then gcov reads the counts, as in the request mode.
 `--timeout` bounds the whole mode: each search and gcov get the time that is left. At the limit or on
@@ -153,8 +155,31 @@ def sha256_file(path: pathlib.Path) -> str:
     return digest.hexdigest()
 
 
-def compare_runs(trap: Run, counted: Run) -> list[str]:
-    """The differences between the two runs, in words. An empty list means equal."""
+def ranges_of(arguments: list[str]) -> list[str]:
+    """The ranges that `--ranges` of the search names. As in argparse, the last `--ranges` counts."""
+    names = []
+    for i, argument in enumerate(arguments):
+        if argument == "--ranges":
+            names = []
+            for value in arguments[i + 1:]:
+                if value.startswith("-"):
+                    break
+                names.append(value)
+        elif argument.startswith("--ranges="):
+            names = [argument.split("=", 1)[1]]
+    return names
+
+
+def required_seeds(arguments: list[str]) -> list[str]:
+    """The derived seeds that a search with `arguments` requires: each height of `derive_states.HEIGHTS`
+    of each range of `--ranges`, as `<range>@<height>`. A search without `--ranges` requires none."""
+    from derive_states import HEIGHTS
+    return [f"{name}@{height}" for name in ranges_of(arguments) for height in HEIGHTS.get(name, ())]
+
+
+def compare_runs(trap: Run, counted: Run, required: list[str]) -> list[str]:
+    """The differences between the two runs, in words, and the faults of either run. An empty list means
+    equal. Each run must declare the seeds of `required` in its report, and derive the state of each."""
     import campaign_blocks
     out = [f"the summaries differ in {path}" for path in
            differences(json.loads(trap.normal(json.dumps(trap.summary))),
@@ -188,6 +213,15 @@ def compare_runs(trap: Run, counted: Run) -> list[str]:
             out += [f"a sample of {kind} differs in {path}" for path in diff]
     (a, faults_a), (b, faults_b) = states(trap), states(counted)
     out += faults_a + faults_b
+    for run, found in ((trap, a), (counted, b)):
+        declared = run.summary.get("report", {}).get("derived_seeds")
+        if declared != required:
+            out.append(f"{run.harness.name}: the report names the derived seeds {declared}, not {required}")
+        inventory = sorted(name.replace("/", "@") for name in found)
+        if inventory != sorted(required):
+            missing = sorted(set(required) - set(inventory))
+            extra = sorted(set(inventory) - set(required))
+            out.append(f"{run.harness.name}: the derived states lack {missing} and have {extra} in addition")
     if sorted(a) != sorted(b):
         out.append(f"the derived states differ: {sorted(a)} and {sorted(b)}")
     for name in sorted(set(a) & set(b)):
@@ -311,7 +345,7 @@ def measure(args, arguments, build, output, source_path, runs) -> int:
                 derived = output / f"derived-{name}"
                 shutil.rmtree(derived, ignore_errors=True)
                 pairs.append(search(args.oracle, harness, arguments, base / name, derived, deadline))
-            diff = compare_runs(*pairs)
+            diff = compare_runs(*pairs, required_seeds(arguments))
             if diff:
                 return fail("COVERAGE_DIFFERS", "; ".join(diff[:20]))
             record = core_coverage.gcov(build, output, deadline - time.monotonic())

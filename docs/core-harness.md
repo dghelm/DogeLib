@@ -571,6 +571,8 @@ Then the two runs must be equal, with the paths of each run, of its derived stat
 - The transcripts, case by case ([the rejection search](campaign.md#the-rejection-search)).
 - Each saved sample of an exclusion, except in the version of the harness.
 - The derived states: the same states, each `state.json` equal, and each snapshot with the size and the SHA-256 that its `state.json` gives.
+  Each run must derive the state of each height of `derive_states.HEIGHTS` in each range of `--ranges`, and no other.
+  Its report must name exactly those seeds. A search without `--ranges` must derive none.
 
 Otherwise the script fails with `FAIL CAMPAIGN` or `FAIL COVERAGE_DIFFERS`.
 Then gcov writes the same files as above.

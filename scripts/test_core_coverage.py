@@ -19,8 +19,10 @@ it can run. A stand-in takes the place of gcov, and writes a made record of the 
   file and an exhausted run each give `FAIL CAMPAIGN`, within the limit and with no child left. Two
   summaries that differ give `FAIL COVERAGE_DIFFERS`. So do equal summaries with transcripts that differ in
   one line, with derived states of other snapshots, with a snapshot that its `state.json` does not
-  describe, and with saved samples that differ in their content. Two equal runs pass, also with a saved
-  sample in each run's own directory, and record the run in `runs.json`.
+  describe, and with saved samples that differ in their content. So do two runs without any derived
+  state, two runs that both lack the state of one of their ranges, and two reports that both lack a
+  seed of `--ranges`. A search without `--ranges` passes without a derived state. Two equal runs pass,
+  also with a saved sample in each run's own directory, and record the run in `runs.json`.
 - The search runs a program in a session of its own, in its main thread or in a worker. At the limit of
   the mode and on SIGTERM to the mode, that program ends too.
 - The counts: a run that fails after it added counts leaves the counts and the list of runs as it found
@@ -231,15 +233,22 @@ lines = [{'case': i, 'core': 'c', 'oracle': 'o'} for i in range(summary['complet
 if mode == 'transcript' and coverage:
     lines[1]['core'] = 'other'
 (out / 'transcript.jsonl').write_text(''.join(json.dumps(l, sort_keys=True) + '\\n' for l in lines))
-data = b'other coins' if mode == 'state' and coverage else b'coins'
-snapshot = derived / 'short' / 'coins-9999.bin'
-(derived / 'short' / '10000').mkdir(parents=True, exist_ok=True)
-snapshot.write_bytes(data)
-state = {'range': 'short', 'height': 10000, 'snapshot': {'file': str(snapshot), 'bytes': len(data),
-         'sha256': hashlib.sha256(data).hexdigest(), 'set_digest_hex': hashlib.sha256(b'set' + data).hexdigest()}}
-if mode == 'lie' and coverage:
-    snapshot.write_bytes(b'coins, changed')
-(derived / 'short' / '10000' / 'state.json').write_text(json.dumps(state))
+ranges = argv[argv.index('--ranges') + 1:argv.index('--ranges') + 3] if '--ranges' in argv else []
+ranges = [r for r in ranges if not r.startswith('-')]
+heights = {'short': 10000, 'D': 1034384}
+summary['report']['derived_seeds'] = [f'{r}@{heights[r]}' for r in ranges if not (mode == 'seeds' and r == 'D')]
+for r in ranges:
+    if mode == 'no-states' or (mode == 'missing-D' and r == 'D'):
+        continue
+    data = b'other coins' if mode == 'state' and coverage and r == 'short' else f'coins of {r}'.encode()
+    snapshot = derived / r / f'coins-{heights[r] - 1}.bin'
+    (derived / r / str(heights[r])).mkdir(parents=True, exist_ok=True)
+    snapshot.write_bytes(data)
+    state = {'range': r, 'height': heights[r], 'snapshot': {'file': str(snapshot), 'bytes': len(data),
+             'sha256': hashlib.sha256(data).hexdigest(), 'set_digest_hex': hashlib.sha256(b'set' + data).hexdigest()}}
+    if mode == 'lie' and coverage and r == 'short':
+        snapshot.write_bytes(b'coins, changed')
+    (derived / r / str(heights[r]) / 'state.json').write_text(json.dumps(state))
 if mode.startswith('sample'):
     sample = out / 'samples' / 'unsupported' / 'a.json'
     sample.parent.mkdir(parents=True)
@@ -261,7 +270,7 @@ if os.environ.get('GCOV_MODE') == 'sleep':
 pathlib.Path('core_validation.gcov.json.gz').write_bytes(gzip.compress(pathlib.Path(os.environ['GCOV_RECORD']).read_bytes()))
 """
 
-SEARCH = ["--signer", "s", "--seed", "7", "--cases", "3"]
+SEARCH = ["--signer", "s", "--seed", "7", "--cases", "3", "--ranges", "short", "D"]
 
 
 def gone(pid: int, within: float = 5.0) -> bool:
@@ -303,9 +312,9 @@ def stand_ins(directory: pathlib.Path):
 
 
 def campaign_of(build: pathlib.Path, output: pathlib.Path, mode: str, seed: int = 7, keep: bool = False,
-                timeout: str = "5") -> tuple[int, str]:
+                timeout: str = "5", search=None) -> tuple[int, str]:
     os.environ["STAND_IN_MODE"] = mode
-    search = [*SEARCH[:3], str(seed), *SEARCH[4:]]
+    search = search or [*SEARCH[:3], str(seed), *SEARCH[4:]]
     return main_of(["--campaign", *(["--keep-counts"] if keep else []), "--timeout", timeout, "--output", str(output),
                     "oracle", str(build), "--", *search])
 
@@ -318,7 +327,9 @@ def stand_in_checks(directory: pathlib.Path):
                            ("no-file", "FAIL CAMPAIGN"), ("exhausted", "FAIL CAMPAIGN"),
                            ("differ", "FAIL COVERAGE_DIFFERS"), ("transcript", "FAIL COVERAGE_DIFFERS"),
                            ("state", "FAIL COVERAGE_DIFFERS"), ("lie", "FAIL COVERAGE_DIFFERS"),
-                           ("sample-differs", "FAIL COVERAGE_DIFFERS"), ("sample", "PASS"), ("good", "PASS")):
+                           ("sample-differs", "FAIL COVERAGE_DIFFERS"), ("no-states", "FAIL COVERAGE_DIFFERS"),
+                           ("missing-D", "FAIL COVERAGE_DIFFERS"), ("seeds", "FAIL COVERAGE_DIFFERS"),
+                           ("sample", "PASS"), ("good", "PASS")):
             build = plant(directory / f"stand-in-{mode}")
             started = time.monotonic()
             status, text = campaign_of(build, directory / f"out-{mode}", mode, timeout="2")
@@ -333,11 +344,19 @@ def stand_in_checks(directory: pathlib.Path):
                 report = json.loads((directory / f"out-{mode}" / "report.json").read_text())
                 check(report["functions"][0]["lines_executed"] == 5, f"the report is {report['functions'][0]}")
                 check(not (build / "coverage" / cc.INCOMPLETE).exists(), "a run that passed leaves its mark")
+        # A search without --ranges requires no derived state, and passes without one.
+        build = plant(directory / "no-ranges")
+        no_ranges = SEARCH[:6]
+        status, text = campaign_of(build, directory / "out-no-ranges", "good", search=no_ranges)
+        check(status == 0 and "PASS" in text, f"a search without --ranges: status {status}, {text.strip()}")
         # The differences that each mode must find.
         for mode, words in (("transcript", "transcripts differ at line 2, case 1, in core"),
                             ("state", "derived state short/10000 differs in /snapshot/"),
                             ("lie", "is not the one that its state.json gives"),
-                            ("sample-differs", "a sample of unsupported differs in /detail/message")):
+                            ("sample-differs", "a sample of unsupported differs in /detail/message"),
+                            ("no-states", "the derived states lack ['D@1034384', 'short@10000']"),
+                            ("missing-D", "the derived states lack ['D@1034384']"),
+                            ("seeds", "the report names the derived seeds ['short@10000']")):
             build = plant(directory / f"words-{mode}")
             status, text = campaign_of(build, directory / f"words-out-{mode}", mode)
             check(words in text, f"stand-in {mode}: {text.strip()} lacks {words!r}")

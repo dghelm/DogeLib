@@ -40,8 +40,8 @@ Some headline results, each with its main hypothesis:
 - **Codecs**: the laws `decode_encode` and `decode_canonical` hold for the fixed-width codecs, byte strings and the generic CompactSize codec. Core's reader `decodeBounded` and the counted lists have their own contracts, with bounds ([serialization](docs/soundness/serialization.md#codecs)).
 - **Legacy signature hash**: `legacySignatureHashPlan_eq_reference` equates the production plan with a transformation reference, for script code that parses and fewer than `2^32` inputs and outputs ([transactions](docs/soundness/transactions.md#legacy-signature-hash-transformation-reference)).
 - **Scrypt proof of work**: `powHash_eq_spec` proves the digest equal to the RFC 7914 model with Dogecoin's parameters, for every 80-byte input ([cryptography](docs/soundness/cryptography.md#dogecoins-scrypt-digest)).
-- **Block connection**: take a block that `connectBlock` accepts, other than the genesis block. `connect_spends_available` shows that each input of a transaction that is not a coinbase spends a present coin, and that no outpoint repeats.
-  `chain_issuance_bound` bounds the value of the coin set of a linked mainnet chain from the empty set by the sum of its subsidies ([blocks](docs/soundness/blocks.md#connect_spends_available-each-input-spends-a-present-coin)).
+- **Block connection**: take a block that `connectBlock` accepts, other than the genesis block. `connect_spends_available` shows that each input of a transaction that is not a coinbase spends a present coin. The inputs of each such transaction have pairwise different outpoints.
+  Suppose that `connectChain` accepts a linked chain from the mainnet genesis block and the empty set. Then `chain_issuance_bound` bounds the value of the final coin set by the sum of the subsidies ([blocks](docs/soundness/blocks.md#connect_spends_available-each-input-spends-a-present-coin)).
 - **A block on the coins that it names**: take a restriction of a coin set that keeps every ID that the block names. `validateBlock_restrict` gives the same error, or the same coin changes, on the set and on the restriction ([blocks](docs/soundness/blocks.md#validateblock_restrict-a-block-on-the-coins-that-it-names)).
 - **One Merkle root**: `transactions_eq_of_merkleRoot_eq` takes two lists that start with a coinbase and have one root and no mutation flag. They are equal, or the theorem names a collision or a coinbase at an inner node ([headers](docs/soundness/headers.md#transaction-lists-with-one-merkle-root)).
 - **Script**: `multisigRecovery_sound_coreVerifier` proves that an accepted spend of the multisig-with-recovery template meets one of its two branches, under the hypotheses of `MultisigRecoverySpend`. The malleability theorems state three changes to a `scriptSig` that keep a spend accepted ([script](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig)).
@@ -67,7 +67,8 @@ A read executes nothing, and it is not a human audit.
 
 This example builds the oracle and checks the Core-signed recovery-branch spend of the [signed-spend fixtures](tests/script/signed-spends/README.md) with `coreVerifier`.
 It needs [elan](BUILDING.md), git and `jq`.
-On a 16-core development machine, a cold `lake build dogelib-oracle` took about 15 seconds with four threads. That time excludes the download of the toolchain.
+On a 16-core development machine, a cold `lake build dogelib-oracle` ran 267 Lake jobs in about 25 seconds on four CPUs (`taskset -c 0-3` and `LEAN_NUM_THREADS=4`).
+That time excludes the download of the toolchain.
 
 ```bash
 git clone https://github.com/dghelm/DogeLib && cd DogeLib

@@ -24,6 +24,7 @@ exception of generation other than the skips that `make_cases` counts.
 
 import argparse
 import collections
+import decimal
 import hashlib
 import json
 import mmap
@@ -93,7 +94,9 @@ CONDITIONS = {
     'coin-spendable': f'{DOC}#block-validation: a script that Core\'s `IsUnspendable` rejects is a request error; '
                       f'{VL}:103-104; {V}:494-496',
     'coin-txid': f'{DOC}#block-validation: a transaction ID occurs once; {VL}:115; {V}:500',
-    'version-bits-heights': f'{VL}:256-263; {V}:450-462: heights from 0 to 2147483646 in increasing order',
+    'version-bits-heights': f'{VL}:256-263; {V}:450-462: heights from 0 to 2147483646 in increasing order. '
+                            f'A height of the predecessor reads its view before the first block ({VL}:247-253, 294; '
+                            f'{V}:748-750, 769)',
     'genesis': f'{DOC}#block-validation: the genesis block is valid only as the first block of an empty chain; '
                f'{DOC}#errors-1 (`genesis_after_start`, `no_predecessor`); {VL}:327-330; {V}:822-824',
     'link': f'{DOC}#block-validation: each block extends the supplied predecessor or an earlier block; '
@@ -155,17 +158,41 @@ def condition_of(message: str) -> str:
 # Argument types (docs/oracle.md, Requests)
 
 
+def show(value) -> str:
+    """A value for a message. A number that `load` read keeps its exact decimal text."""
+    if isinstance(value, decimal.Decimal):
+        return str(value)
+    return json.dumps(value, default=str)
+
+
+def load(text: str):
+    """One request of JSON text. A number with a fraction or an exponent becomes an exact `Decimal`, so
+    that `9007199254740992.5` stays a fraction (docs/oracle.md, Requests: each notation of an integer value
+    is accepted, and `adjusted_time` is checked exactly without floating-point conversion). `NaN` and
+    `Infinity` are not JSON, and raise ValueError."""
+    def constant(name):
+        raise ValueError(f'{name} is not a JSON number')
+    return json.loads(text, parse_float=decimal.Decimal, parse_constant=constant)
+
+
 def is_integer(value) -> bool:
-    """A JSON number with an integer value: `5`, `5.0` and `5e0` are all 5 (docs/oracle.md, type u32)."""
+    """A number with an integer value: `5`, `5.0`, `5e0` and `50e-1` are all 5 (docs/oracle.md, type u32)."""
     if isinstance(value, bool):
         return False
+    if isinstance(value, decimal.Decimal):
+        return value.is_finite() and value == value.to_integral_value()
     return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+
+
+def in_range(value, low: int, high: int) -> bool:
+    """An integer value from `low` to `high`. The range test comes before any conversion to `int`."""
+    return is_integer(value) and low <= value <= high
 
 
 def integer(args: dict, key: str, low: int, high: int, condition: str) -> int:
     value = args[key]
-    if not is_integer(value) or not low <= int(value) <= high:
-        raise Fault(condition, f'{key} must be an integer from {low} to {high}, not {json.dumps(value)[:40]}')
+    if not in_range(value, low, high):
+        raise Fault(condition, f'{key} must be an integer from {low} to {high}, not {show(value)[:40]}')
     return int(value)
 
 
@@ -197,7 +224,7 @@ def boolean(req: dict, key: str) -> bool:
 def mode(req: dict) -> bool:
     """True for `allow_witness`, false for `base`."""
     if req['mode'] not in ('base', 'allow_witness'):
-        raise Fault('mode', f'mode must be base or allow_witness, not {json.dumps(req["mode"])[:40]}')
+        raise Fault('mode', f'mode must be base or allow_witness, not {show(req["mode"])[:40]}')
     return req['mode'] == 'allow_witness'
 
 
@@ -207,7 +234,7 @@ def adjusted_time(req: dict):
 
 def network(req: dict) -> str:
     if req['network'] not in GENESIS:
-        raise Fault('network', f'network must be mainnet, testnet or regtest, not {json.dumps(req["network"])[:40]}')
+        raise Fault('network', f'network must be mainnet, testnet or regtest, not {show(req["network"])[:40]}')
     return req['network']
 
 
@@ -307,21 +334,23 @@ def median_time(times: list[int]) -> int:
 
 
 def chain_entries(req: dict, versions: bool, top: int) -> list[dict]:
-    """The entries of `chain`, newest first. `top` is the greatest height that a program accepts."""
+    """A copy of the entries of `chain`, newest first, with each field as an `int`. `top` is the greatest
+    height that a program accepts. The request keeps its own notation."""
     chain = req['chain']
     if not isinstance(chain, list):
         raise Fault('chain-entry', 'chain must be an array')
     fields = {'height', 'time', 'bits'} | ({'version'} if versions else set())
+    out = []
     for entry in chain:
         if not isinstance(entry, dict) or not {'height', 'time', 'bits'} <= set(entry) <= fields:
             raise Fault('chain-entry', f'an entry must have the fields {sorted(fields)}')
-        for key in entry:
-            integer(entry, key, 0, 2**32 - 1, 'chain-entry')
+        normal = {key: integer(entry, key, 0, 2**32 - 1, 'chain-entry') for key in entry}
         integer(entry, 'height', 0, top, 'chain-height')
-    for newer, older in zip(chain, chain[1:]):
-        if int(newer['height']) != int(older['height']) + 1:
+        out.append(normal)
+    for newer, older in zip(out, out[1:]):
+        if newer['height'] != older['height'] + 1:
             raise Fault('chain-heights', f'height {newer["height"]} follows {older["height"]}')
-    return chain
+    return out
 
 
 def boundary_reads(view: list[dict], versions: bool):
@@ -503,10 +532,13 @@ def validate_faults(req: dict) -> None:
     boolean(req, 'check_merkle_root')
     adjusted_time(req)
     chain = chain_entries(req, versions=True, top=2147483645)
+    heights = []
     if 'version_bits_heights' in req:
         heights = req['version_bits_heights']
-        if not isinstance(heights, list) or not all(is_integer(h) and 0 <= h <= 2147483646 for h in heights) \
-                or any(a >= b for a, b in zip(heights, heights[1:])):
+        if not isinstance(heights, list) or not all(in_range(h, 0, 2147483646) for h in heights):
+            raise Fault('version-bits-heights', 'version_bits_heights must be heights in increasing order')
+        heights = [int(h) for h in heights]
+        if any(a >= b for a, b in zip(heights, heights[1:])):
             raise Fault('version-bits-heights', 'version_bits_heights must be heights in increasing order')
     ancestor = req['bip34_ancestor_hex']
     above = bool(chain) and chain[0]['height'] >= BIP34_HEIGHT
@@ -526,6 +558,10 @@ def validate_faults(req: dict) -> None:
         records = [(None, hex_bytes(raw, 'blocks_hex')) for raw in req['blocks_hex']]
     else:
         records = file_blocks(req['blocks_file'])
+    # Both programs report the state after the supplied predecessor before the first block, when
+    # version_bits_heights names its height (Validate.lean, line 294; core_block_validate.inc, line 769).
+    if chain and chain[0]['height'] in heights:
+        boundary_reads(chain, versions=True)
     # The view below each block: the supplied chain and the request's blocks that it extends.
     views = {}          # block hash -> (height, view newest first)
     tip_hash = None     # the hash that the first block names as its predecessor
@@ -649,8 +685,8 @@ def contextual_check_faults(req: dict) -> None:
     if net != 'mainnet':
         raise Fault('unchecked', f'the checker has the checkpoint table and the work history of mainnet only, not {net}')
     for height in known:
-        if not is_integer(height) or int(height) not in CHECKPOINTS:
-            raise Fault('checkpoints', f'{json.dumps(height)[:20]} is not a height of the checkpoint table')
+        if not in_range(height, 0, 2**31 - 1) or int(height) not in CHECKPOINTS:
+            raise Fault('checkpoints', f'{show(height)[:20]} is not a height of the checkpoint table')
     if not chain or len(chain) < min(11, chain[0]['height'] + 1):
         raise Fault('median-view', 'the view is empty or too short for the median time')
     # checkWorkHistory on mainnet, which allows no minimum-difficulty block.
@@ -697,7 +733,7 @@ def faults(req) -> list[str]:
     if not isinstance(req, dict):
         return [str(Fault('object', 'the request is not a JSON object'))]
     if req.get('op') not in CHECKS:
-        return [str(Fault('operation', f'the checker does not cover {json.dumps(req.get("op"))[:60]}'))]
+        return [str(Fault('operation', f'the checker does not cover {show(req.get("op"))[:60]}'))]
     try:
         CHECKS[req['op']](req)
     except Fault as fault:
@@ -766,8 +802,20 @@ def sweep(args) -> dict:
 
 
 def passed(report: dict) -> bool:
-    """A sweep passes with no generation error and no request fault."""
-    return not report['generation_errors'] and not report['request_faults']
+    """A sweep passes when it checked at least one case and one request, with no generation error and no
+    request fault. A sweep that made no case has no evidence, and fails."""
+    return report['cases'] > 0 and report['requests'] > 0 and not report['generation_errors'] \
+        and not report['request_faults']
+
+
+def count(minimum: int):
+    """An argparse type: an integer of at least `minimum`."""
+    def parse(text: str) -> int:
+        value = int(text)
+        if value < minimum:
+            raise argparse.ArgumentTypeError(f'must be at least {minimum}, not {value}')
+        return value
+    return parse
 
 
 def parser() -> argparse.ArgumentParser:
@@ -778,9 +826,9 @@ def parser() -> argparse.ArgumentParser:
     run = commands.add_parser('sweep', help='make the cases of a seed and check each request and twin')
     run.add_argument('--signer', required=True, help='core-signer, which signs the made spends')
     run.add_argument('--seed', type=int, required=True)
-    run.add_argument('--cases', type=int, default=373)
-    run.add_argument('--free-derived', type=int, default=8)
-    run.add_argument('--free-headers', type=int, default=16)
+    run.add_argument('--cases', type=count(1), default=373)
+    run.add_argument('--free-derived', type=count(0), default=8)
+    run.add_argument('--free-headers', type=count(0), default=16)
     run.add_argument('--ranges', nargs='*', default=['short', 'D'])
     run.add_argument('--derived', default=str(ROOT / 'build/derived'))
     run.add_argument('--corpus', default=str(ROOT / 'build/conformance'))
@@ -798,8 +846,8 @@ def main(argv=None) -> int:
         with open(args.requests) as handle:
             for number, line in enumerate(handle, 1):
                 try:
-                    req = json.loads(line)
-                except json.JSONDecodeError:
+                    req = load(line)
+                except ValueError:
                     req = None
                 for fault in faults(req):
                     failed += 1

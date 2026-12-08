@@ -437,7 +437,8 @@ python3 -I scripts/request_domain.py sweep --signer build/core-harness/core-sign
 The R4 twin of a derived case names a file of blocks and a snapshot.
 The sweep writes them under `--output` and checks them as the oracle reads them.
 An exception of `build` or `check_plan` other than the skips that `make_cases` counts is a generation error.
-The sweep exits with status 1 on a generation error or a request fault.
+The sweep exits with status 1 on a generation error or a request fault, and when it made no case.
+`request_domain.py check` reads a file of requests, one a line, and keeps the exact decimal value of each number, as [the oracle format](oracle.md#requests) requires.
 
 The sweep checks the requests, not the answers of the programs.
 It also leaves out the conditions that depend on a verdict or on a state that a program builds:

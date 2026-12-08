@@ -22,10 +22,15 @@ be in the domain. A derived R4 twin with a changed snapshot must fail with `coin
 """
 
 import argparse
+import collections
+import contextlib
 import copy
+import decimal
+import io
 import json
 import os
 import pathlib
+import re
 import shutil
 import stat
 import struct
@@ -245,10 +250,64 @@ def planted(cases: list[dict], work: pathlib.Path):
     expect('a header of 79 bytes', changed(header, bytes_hex=header['bytes_hex'][:-2]), 'header-bytes')
     expect('a height outside the checkpoint table', changed(header, known_checkpoints=[1]), 'checkpoints')
     expect('a view without the retarget ancestor', changed(header, chain=made_chain(239, 229)), 'retarget-view')
+    review(validate, sequence, work)
     missing = set(rd.CONDITIONS) - PLANTED
     check(not missing, f'conditions without a planted fault: {sorted(missing)}')
     print(f'ok planted: each of the {len(rd.CONDITIONS)} conditions fails its planted faults, '
           'and #230 fails on the made case and its R4 twin')
+
+
+def review(validate: dict, sequence: dict, work: pathlib.Path):
+    """The findings of the second review of #232: the version-bits report before the first block, exact
+    JSON numbers, and integer heights in another notation."""
+    # The report of the supplied predecessor reads its view before the loop over the blocks.
+    lone = {'op': 'block.validate', 'mode': 'base', 'check_pow': False, 'check_merkle_root': False,
+            'adjusted_time': 0, 'chain': [{'height': 50, 'time': 1386000000, 'bits': 504365040}],
+            'bip34_ancestor_hex': None, 'coins': [], 'blocks_hex': []}
+    check(rd.faults(lone) == [], f'a request with no block and no report is outside the domain: {rd.faults(lone)}')
+    expect('a report of a predecessor with a short view, and no block', dict(lone, version_bits_heights=[50]),
+           'median-view')
+    expect('a report of a predecessor with a short view', dict(validate, version_bits_heights=[
+        validate['chain'][0]['height']], chain=validate['chain'][:3]), 'median-view')
+    view = [{'height': h, 'time': 1386000000 + h, 'bits': 504365040, 'version': 2} for h in range(60, 49, -1)]
+    check(rd.faults(dict(lone, chain=view, version_bits_heights=[60])) == [],
+          'a report of a predecessor with eleven entries is outside the domain')
+
+    # Exact numbers: a fraction that a binary float rounds to an integer stays a fraction.
+    text = json.dumps(dict(sequence, adjusted_time=0)).replace('"adjusted_time": 0', '"adjusted_time": %s')
+    for number in ('9007199254740992.5', '1e-400', '0.00000000000000000001'):
+        expect(f'adjusted_time {number}', rd.load(text % number), 'adjusted-time')
+    for number in ('5', '5.0', '5e0', '50e-1', '-7200.000'):
+        check(rd.faults(rd.load(text % number)) == [], f'adjusted_time {number} is outside the domain')
+    fraction = json.dumps(lone).replace('"height": 50', '"height": 50.000000000000000001')
+    expect('a chain height with a small fraction', rd.load(fraction), 'chain-entry')
+    for name in ('NaN', 'Infinity'):
+        try:
+            rd.load(text % name)
+            check(False, f'load accepts {name}')
+        except ValueError:
+            pass
+    lines = work / 'requests.jsonl'
+    lines.write_text(text % '9007199254740992.5' + '\n' + text % '5e0' + '\n')
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        status = rd.main(['check', str(lines)])
+    check(status == 1 and out.getvalue().startswith('line 1: adjusted-time') and 'line 2' not in out.getvalue(),
+          f'check of a file with a fractional adjusted_time: {status} {out.getvalue()}')
+
+    # Integer heights in decimal and exponent notation, at an aligned boundary and in the reported view.
+    at_boundary = dict(validate, chain=[{'height': h, 'time': 1386000000 + 60 * h, 'bits': 504365040, 'version': 2}
+                                        for h in range(10085, 10059, -1)], bip34_ancestor_hex=None,
+                       version_bits_heights=[10085])
+    check(rd.faults(at_boundary) == [], f'a chain at a boundary is outside the domain: {rd.faults(at_boundary)}')
+    base = json.dumps(at_boundary)
+    for form in ('{}.0', '{}e0', '{}0e-1', '{}.000'):
+        def notation(match, form=form):
+            return f'"{match.group(1)}": {form.format(match.group(2))}'
+        written = re.sub(r'"(height|time|bits|version)": (\d+)', notation, base)
+        req = rd.load(written)
+        check(isinstance(req['chain'][0]['height'], decimal.Decimal), f'{form} does not give a Decimal height')
+        check(rd.faults(req) == [], f'chain fields in the form {form} are outside the domain: {rd.faults(req)}')
+        check(req == rd.load(written), f'the check of the form {form} changes the request')
 
 
 STANDIN = '''import json, sys
@@ -290,7 +349,23 @@ def sweeps(work: pathlib.Path):
     check(not rd.passed(report), 'the sweep with a planted generation fault passes')
     check(len(errors) == 1 and errors[0]['error'].startswith('RuntimeError') and errors[0]['count'] == 1,
           f'the sweep does not report the planted generation fault: {errors}')
-    print('ok sweep: the CI seed without derived states passes, and a planted generation fault fails it')
+    for cases in ('0', '-1'):
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                rd.parser().parse_args(['sweep', '--signer', str(signer), '--seed', '1', '--cases', cases,
+                                        '--output', 'x'])
+            check(False, f'the sweep accepts --cases {cases}')
+        except SystemExit:
+            pass
+    original_make = cb.make_cases
+    cb.make_cases = lambda options, deadline, on_error=None: ([], collections.Counter())
+    try:
+        report = rd.sweep(rd.parser().parse_args(sweep_args(str(signer), work / 'empty', [])))
+    finally:
+        cb.make_cases = original_make
+    check(report['cases'] == 0 and not rd.passed(report), f'a sweep with no case passes: {report}')
+    print('ok sweep: the CI seed without derived states passes. A planted generation fault, a sweep with no '
+          'case and a case budget below 1 fail it')
 
 
 def derived(signer: str, work: pathlib.Path):

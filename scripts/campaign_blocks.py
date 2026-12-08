@@ -36,8 +36,8 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 import children  # noqa: E402
 from compare_core import compare as compare_core  # noqa: E402
 from oracle_block_check import (COIN, MAX_MONEY, NULL_PREVOUT, compact_size, fixture_blocks, genesis_block,  # noqa: E402
-                                le, merkle_duplication, one_push, padded, root_of, scrypt_of, sha256d,
-                                split_block, target_of, transaction, txin, txout)
+                                le, merkle_duplication, one_push, padded, root_of, sha256d,
+                                split_block, transaction, txin, txout, core_pow_fails)
 from oracle_block_validate import (ADJUSTED_TIME, BAD_OPCODE, BIP34_HASH, BIP34_HEIGHT, EVAL_FALSE, FALSE,  # noqa: E402
                                    OP_0, OP_1, OP_16, OP_CHECKMULTISIG, OP_CHECKSIG, OP_CLTV, OP_DROP, OP_ENDIF,
                                    OP_IF, OP_NOP, P2PK, SIG_DER, SIG_PUSHONLY, TRUE, UNSATISFIED_LOCKTIME, Base,
@@ -1469,8 +1469,7 @@ def check_plan(p: dict, requests: list[dict]):
     if any(m['op'] == 'nonce_delta' for m in p['mutations']):
         r = requests[0]
         header = bytes.fromhex(r['blocks_hex'][-1] if 'blocks_hex' in r else r.get('block_hex', r.get('bytes_hex')))[:80]
-        bits = int.from_bytes(header[72:76], 'little')
-        if not scrypt_of(header) > target_of(bits):
+        if not core_pow_fails(header):
             raise Skip('the changed header meets its target')
 
 

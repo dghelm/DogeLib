@@ -258,6 +258,31 @@ def target_of(bits: int) -> int:
     return word >> 8 * (3 - size) if size <= 3 else word << 8 * (size - 3)
 
 
+# `consensus.powLimit` of src/chainparams.cpp at the pin: line 88 (main) and line 392 (regtest).
+POW_LIMITS = {'mainnet': (1 << 236) - 1, 'regtest': (1 << 255) - 1}
+
+
+def core_pow_fails(header: bytes, network: str = 'mainnet') -> bool:
+    """Whether Core's `CheckProofOfWork` (src/pow.cpp, lines 115 to 132) returns false for the scrypt digest
+    and the compact target of an 80-byte header. `SetCompact` (src/arith_uint256.cpp, lines 204 to 222)
+    decodes the target and its negative and overflow flags. Line 124 rejects a negative, zero or
+    overflowing target, and one above `powLimit`, whatever the nonce. Line 128 rejects a digest above
+    the target. Unlike `target_of`, every compact value has an answer."""
+    assert len(header) == 80
+    bits = int.from_bytes(header[72:76], 'little')
+    size, word = bits >> 24, bits & 0x007fffff
+    if size <= 3:
+        word >>= 8 * (3 - size)
+        target = word
+    else:
+        target = (word << 8 * (size - 3)) % (1 << 256)
+    negative = word != 0 and bits & 0x00800000 != 0
+    overflow = word != 0 and (size > 34 or (word > 0xff and size > 33) or (word > 0xffff and size > 32))
+    if negative or target == 0 or overflow or target > POW_LIMITS[network]:
+        return True
+    return scrypt_of(header) > target
+
+
 def scrypt_of(header: bytes) -> int:
     """The scrypt digest of an 80-byte header, as the integer that Core compares with the target."""
     assert len(header) == 80

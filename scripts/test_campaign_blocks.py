@@ -1188,6 +1188,78 @@ def twin_checks():
           'the twin of a block that does not read lost a coin')
 
 
+def header_nonce_checks():
+    """The plan check of a changed nonce reads the header that the nonce mutation changed, and gives
+    each compact target Core's result. A free header plan of a fresh seed changed the nonce of header 0 of
+    the regtest case `limit-plus-one` and then reversed the headers. The old check read position 0 of the
+    request, the unchanged header with bits 0x20800000, and its target helper failed an assertion, so the
+    generation ended before any case ran."""
+    import campaign_headers as ch
+    from oracle_block_check import core_pow_fails, pure_header
+
+    def plan(case, mutations):
+        return {'mode': 'free', 'class': ['Header fields', 'Header index'], 'op': ch.OP,
+                'seed': {'case': case, 'kind': 'regtest'}, 'mutations': mutations, 'expected': None, 'rule': None}
+
+    p = plan('limit-plus-one', [{'op': 'nonce', 'value': {'delta': 1, 'header': 0}}, {'op': 'reverse', 'value': None}])
+    requests = ch.build(p)
+    headers = requests[0]['headers']
+    changed = ch.changed_nonces(p)
+    check([headers.index(h) for h in changed] == [1], f'the changed header is at {[headers.index(h) for h in changed]}')
+    try:
+        ch.check_plan(p, requests)
+    except ch.Skip:
+        pass
+    except AssertionError as error:
+        check(False, f'the plan check of limit-plus-one fails an assertion: {error!r}')
+    # The nonce of the header with bits 0x20800000 itself: its zero target fails line 124 whatever the nonce,
+    # so the plan check keeps the plan.
+    p = plan('limit-plus-one', [{'op': 'reverse', 'value': None}, {'op': 'nonce', 'value': {'delta': 1, 'header': 0}}])
+    requests = ch.build(p)
+    changed = ch.changed_nonces(p)
+    check(len(changed) == 1 and bytes.fromhex(changed[0])[72:76] == bytes.fromhex('00008020'),
+          'the nonce of the header with bits 0x20800000 did not change')
+    try:
+        ch.check_plan(p, requests)
+    except ch.Skip:
+        check(False, 'the plan check drops a header whose compact target is zero')
+    except AssertionError as error:
+        check(False, f'the plan check of a zero target fails an assertion: {error!r}')
+    # Each compact target that line 124 of src/pow.cpp refuses fails whatever the nonce, and a valid one
+    # compares the digest. 0x1e0fffff is the compact form of the mainnet powLimit, and 0x207fffff of regtest.
+    for bits, network, fails in ((0x20800000, 'regtest', True), (0x04923456, 'mainnet', True),
+                                 (0x00000000, 'mainnet', True), (0x23000100, 'regtest', True),
+                                 (0x22010000, 'regtest', True), (0x1e100000, 'mainnet', True),
+                                 (0x207fffff, 'mainnet', True)):
+        for nonce in range(3):
+            got = core_pow_fails(pure_header(bytes(32), bits=bits, nonce=nonce), network)
+            check(got is fails, f'bits {bits:#010x} on {network}, nonce {nonce}: {got}')
+    valid = [core_pow_fails(pure_header(bytes(32), bits=0x207fffff, nonce=n), 'regtest') for n in range(32)]
+    check(True in valid and False in valid, 'the regtest limit gives no digest on each side of its target')
+    # A changed header that fails, behind an unchanged one that passes: the old check read position 0 and
+    # dropped the plan. Find such a delta among the first ones, so the case is deterministic.
+    found = False
+    for delta in range(1, 40):
+        p = plan('duplicate-in-call', [{'op': 'nonce', 'value': {'delta': delta, 'header': 0}},
+                                       {'op': 'reverse', 'value': None}])
+        try:
+            requests = ch.build(p)
+        except ch.Skip:
+            continue
+        first = bytes.fromhex(requests[0]['headers'][0])[:80]
+        changed = ch.changed_nonces(p)
+        if len(changed) != 1 or core_pow_fails(first, 'regtest'):
+            continue
+        if core_pow_fails(bytes.fromhex(changed[0])[:80], 'regtest'):
+            found = True
+            try:
+                ch.check_plan(p, requests)
+            except ch.Skip:
+                check(False, f'delta {delta}: the plan check drops a changed header that fails its target')
+            break
+    check(found, 'no delta gives a failing changed header behind a passing one')
+
+
 def main():
     if len(sys.argv) >= 4 and sys.argv[1] == '--wrap':
         return wrap(sys.argv[2], sys.argv[3], sys.argv[4:])
@@ -1225,6 +1297,8 @@ def checks():
           'unknown script or header leaves the path unknown')
     twin_checks()
     print('ok twins: a block that the Python reader cannot read keeps every coin in the twin of R4')
+    header_nonce_checks()
+    print('ok header nonce: the plan check reads the changed header and gives each compact target Core\'s result')
     unsupported_checks(oracle, harness)
     print('ok unsupported: a malformed result of Core and an undocumented oracle error are verdict candidates')
     base = ROOT / 'build/campaign'

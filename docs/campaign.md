@@ -288,6 +288,10 @@ It removes the highest entry, sets an anchor, or adds a second anchored branch.
 The other mutations move the heights of the index, or set the adjusted time from a header's time.
 They also clear the checkpoint option, change a nonce, and reverse or repeat the headers.
 
+A plan with a changed nonce is kept only when each header whose nonce changed fails Core's `CheckProofOfWork` (src/pow.cpp, lines 115 to 132).
+The check runs the mutations again to find those headers, because a later `reverse` or `repeat` moves them.
+A compact target that line 124 refuses fails whatever the nonce: a negative, zero or overflowing target, or one above the network's `powLimit`.
+
 Each request stays in the documented domain of the operation ([header-sequence validation](oracle.md#header-sequence-validation)).
 The index is well formed, each member of the failed list has `failed_valid`, and the adjusted time is in range.
 So no header case is an exclusion, and an error of either program is a candidate.

@@ -1,6 +1,11 @@
 """Measure the lines of Core's src/validation.cpp that a comparison executes.
 
 Usage: python3 -I scripts/core_coverage.py [--op OP] [--timeout SECONDS] --output DIR <dogelib-oracle> <build-dir>
+       python3 -I scripts/core_coverage.py --campaign [--keep-counts] [--timeout SECONDS] --output DIR <dogelib-oracle> <build-dir> -- <arguments of the search>
+
+With `--campaign`, the script runs the rejection search of `scripts/campaign.py` in place of the requests of
+the full comparison, with the arguments after `--`. `scripts/campaign_coverage.py` describes that mode. The
+build checks below apply to both modes.
 
 <build-dir> is a directory of `scripts/build_core_harness.sh --coverage`, such as build/core-harness.
 It holds core-oracle, core-oracle-coverage and coverage/, the object of the unit that includes
@@ -144,29 +149,53 @@ def write_markdown(path: pathlib.Path, header: list[str], rep: dict) -> None:
     path.write_text("\n".join(out) + "\n")
 
 
+def check_build(build: pathlib.Path) -> tuple[str, str] | None:
+    """The checks of the build before any run: a coverage build of the pin, with a notes file newer than
+    the source. Return the failure code and message, or None."""
+    if not (build / "core-oracle-coverage").is_file() or not (build / "coverage" / "core_validation.gcno").is_file():
+        return "BUILD", f"{build} has no coverage build. Run scripts/build_core_harness.sh --coverage first."
+    source_path = build / "core" / "src" / "validation.cpp"
+    stamp = build / "core.stamp"
+    first = stamp.read_text().splitlines()[0] if stamp.is_file() and stamp.read_text() else ""
+    if first != f"pin {PIN}":
+        return "REVISION", f"{stamp} names {first or 'nothing'}, not pin {PIN}"
+    if not source_path.is_file() or hashlib.sha256(source_path.read_bytes()).hexdigest() != VALIDATION_SHA256:
+        return "REVISION", f"{source_path} is not src/validation.cpp at {PIN}"
+    if (build / "coverage" / "core_validation.gcno").stat().st_mtime < source_path.stat().st_mtime:
+        return "REVISION", f"the notes file is older than {source_path}. Rebuild with --coverage."
+    return None
+
+
 def main() -> int:
+    argv = sys.argv[1:]
+    campaign_args = argv[argv.index("--") + 1:] if "--" in argv else None
+    argv = argv[:argv.index("--")] if "--" in argv else argv
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--op", default="block.validate", help="the operation of the requests, or `all`")
     parser.add_argument("--timeout", type=float, default=3600.0, help="seconds for each program run")
+    parser.add_argument("--campaign", action="store_true",
+                        help="run the rejection search with the arguments after `--`, in place of the requests")
+    parser.add_argument("--keep-counts", action="store_true",
+                        help="with --campaign: add the counts of this run to those of the runs before it")
     parser.add_argument("--output", required=True, help="the directory of the gcov output and the report")
     parser.add_argument("oracle")
     parser.add_argument("build", help="the build directory of scripts/build_core_harness.sh --coverage")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if (campaign_args is not None) != args.campaign:
+        return fail("ARGUMENTS", "--campaign needs the arguments of the search after `--`, and only it takes them")
+    if args.keep_counts and not args.campaign:
+        return fail("ARGUMENTS", "--keep-counts is an option of --campaign")
     build = pathlib.Path(args.build).resolve()
     output = pathlib.Path(args.output).resolve()
     ordinary, coverage = build / "core-oracle", build / "core-oracle-coverage"
-    if not coverage.is_file() or not (build / "coverage" / "core_validation.gcno").is_file():
-        return fail("BUILD", f"{build} has no coverage build. Run scripts/build_core_harness.sh --coverage first.")
+    failure = check_build(build)
+    if failure:
+        return fail(*failure)
     source_path = build / "core" / "src" / "validation.cpp"
-    stamp = build / "core.stamp"
-    first = stamp.read_text().splitlines()[0] if stamp.is_file() else ""
-    if first != f"pin {PIN}":
-        return fail("REVISION", f"{stamp} names {first or 'nothing'}, not pin {PIN}")
-    if not source_path.is_file() or hashlib.sha256(source_path.read_bytes()).hexdigest() != VALIDATION_SHA256:
-        return fail("REVISION", f"{source_path} is not src/validation.cpp at {PIN}")
-    if (build / "coverage" / "core_validation.gcno").stat().st_mtime < source_path.stat().st_mtime:
-        return fail("REVISION", f"the notes file is older than {source_path}. Rebuild with --coverage.")
     output.mkdir(parents=True, exist_ok=True)
+    if args.campaign:
+        import campaign_coverage
+        return campaign_coverage.main(args, campaign_args, build, output, source_path)
 
     sets, _ = request_sets()
     requests = [r for _, reqs in sets for r in reqs if args.op == "all" or r["op"] == args.op]

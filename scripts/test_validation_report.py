@@ -365,6 +365,14 @@ class Reports(unittest.TestCase):
                                                    '--batch-size 64 --jobs 1 --ranges short A B C D E1 E2 F H '
                                                    '--output build/campaign/rejection-nine '
                                                    '.lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap',
+            'rejection-search-coverage': 'python3 -I scripts/core_coverage.py --campaign --output build/core-coverage/ci-seed '
+                                         '.lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer '
+                                         '--seed 20261130 --cases 373 --seconds 600 --timeout 180 --batch-size 64 --ranges short D && '
+                                         'python3 -I scripts/core_coverage.py --campaign --keep-counts --output build/core-coverage/fresh-seed '
+                                         '.lake/build/bin/dogelib-oracle build/core-harness -- --signer build/core-harness/core-signer '
+                                         '--seed <fresh-seed> --cases <cases> --seconds 3000 --timeout 300 --batch-size 64 --jobs 1 '
+                                         '--ranges short D',
+            'coverage-tool-self-test': 'python3 -I scripts/test_core_coverage.py',
             'rejection-node-replay-self-test': 'python3 -I scripts/test_campaign_node_blocks.py',
             'child-process-self-test': 'python3 -I scripts/test_children.py',
             'rejection-node-replay': 'python3 -I scripts/campaign_node_blocks.py build/core-node/core/src/dogecoind '

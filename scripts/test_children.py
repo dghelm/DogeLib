@@ -75,7 +75,7 @@ import test_case_corpus as tcc  # noqa: E402
 FAILURES = []
 
 # The modules whose children must start through children.py, and only there.
-MODULES = ['case_results', 'campaign', 'campaign_blocks', 'campaign_production', 'campaign_node_blocks',
+MODULES = ['case_results', 'campaign', 'campaign_blocks', 'campaign_coverage', 'campaign_production', 'campaign_node_blocks',
            'campaign_triage_blocks', 'campaign_reduce_blocks', 'campaign_states', 'campaign_headers',
            'derive_states', 'negative_corpus']
 # The signals that every entry point must handle. The test states them, so that a module without one fails.

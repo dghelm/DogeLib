@@ -352,14 +352,33 @@ Whether this target is worth its stage is decision 11.
 ### 5.6 The partial Merkle tree
 
 A later stage can specify `CPartialMerkleTree`: its codec, `TraverseAndBuild` and `ExtractMatches` (C5 and C6).
-The proposed targets are a completeness theorem and a reduction.
+The proposed targets are two theorems about built trees, one about the empty tree and a reduction.
 Core's builder can make a tree that Core's extractor rejects.
 The builder has no test of equal children (C5, lines 78 to 94 and 134 to 146).
 `pmt_malleability` builds a tree from twelve leaves and requires that `ExtractMatches` returns the null hash (C12).
-So the completeness theorem needs a domain, and the stage states both sides:
+So the completeness theorem needs a domain.
 
-- `extractMatches_build`: take a nonempty list of at most `MAX_BLOCK_BASE_SIZE / 60` leaves and a match mask of the same length. Let no node that the walk expands have a right child that equals its left child. Then `ExtractMatches` of the built tree returns the root and the matched IDs with their positions.
-- `extractMatches_build_rejects`: a built tree outside that domain gives the failure that Core gives. The cases are an empty list, a count above the bound, and an expanded node with two equal children.
+Both builder targets have the same preconditions on the input of the builder:
+
+- The list of leaves is not empty. On an empty list, Core's constructor still starts the walk, and the walk reads a leaf at height 0 (C5, lines 61 to 64 and 134 to 146). C++ leaves that read undefined, so the empty list is outside the builder's domain.
+- The number of leaves is below 2^32, because the count is an `unsigned int` (C6, line 54).
+- The match mask has at least as many entries as the list has leaves. The builder reads one entry for each leaf and no other entry (C5, lines 81 and 82). A shorter mask makes it read past the end.
+
+A definition that refuses an input outside these preconditions returns an adapter error.
+That error is a result of the model, not a failure of Core's extractor.
+
+Under the preconditions, each target names its own condition:
+
+- `extractMatches_build`: let the number of leaves be at most `MAX_BLOCK_BASE_SIZE / 60`. Let no node that the walk expands have a right child that equals its left child. Then `ExtractMatches` of the built tree returns the root and the matched IDs with their positions.
+- `extractMatches_build_rejects`: let the number of leaves be above `MAX_BLOCK_BASE_SIZE / 60` (C5, line 156). Or let some node that the walk expands have a right child that equals its left child (lines 119 to 125). Then `ExtractMatches` of the built tree fails.
+
+The second target states its two conditions, and it is not the complement of the first.
+A mask with more entries than leaves is an example.
+The leaf `A` with the mask `[true, false]` gives the tree of the mask `[true]`, and `ExtractMatches` returns `A` at position 0.
+
+An empty tree is a separate case, and no call of the builder gives it.
+A tree with the count 0 comes from the default constructor or from the reader (C5, line 148, and C6, lines 89 to 98).
+The target `extractMatches_empty` says that `ExtractMatches` fails on each tree with the count 0, at the count test (C5, lines 153 and 154).
 
 The stage does not change the extractor to get a round trip on every list.
 The definition returns a typed failure where Core returns the null hash.
@@ -501,8 +520,9 @@ A stage can change a name or split a target, and it states the change in its pul
 | `blockProof_le_of_powLimit` | A bound of one block proof from the target check. | 3 | 6.2 |
 | `branch_depth_of_coinbase` | A coinbase branch has the depth of the list, or `BranchCollision`, `MerkleCoinbasePattern` or `CoinbaseEncodesBranchStep` holds. | 6 | 5.5 |
 | `branch_depth_of_coinbase_checked` | With the client's test of each step of the coinbase fold, `CoinbaseEncodesBranchStep` is false. | 6 | 5.5 |
-| `extractMatches_build` | Completeness of the partial Merkle tree on the domain of section 5.6. | 7 | 5.6 |
-| `extractMatches_build_rejects` | A built tree outside that domain gives Core's failure. | 7 | 5.6 |
+| `extractMatches_build` | Under the builder's preconditions, a count within the bound and no equal children at an expanded node give the root and the matches. | 7 | 5.6 |
+| `extractMatches_build_rejects` | Under the same preconditions, a count above the bound, or equal children at an expanded node, makes `ExtractMatches` fail. | 7 | 5.6 |
+| `extractMatches_empty` | `ExtractMatches` fails on a tree with the count 0. | 7 | 5.6 |
 | `extractMatches_branch` | Each returned match has a branch that folds to the returned root. | 7 | 5.6 |
 | `validateBlock_branch_input` | The spine's facts for each input of an included transaction. | 8 | 9 |
 
@@ -616,12 +636,13 @@ It exits when:
 
 Size: large, two lanes: the codec and the definitions, then the theorems and the comparison. Needs: stages 1 and 4. Only with decision 12.
 
-The stage specifies `CPartialMerkleTree` and proves its three targets.
+The stage specifies `CPartialMerkleTree` and proves its four targets.
+The builder has the preconditions of section 5.6, and an input outside them gets an adapter error, not a failure of Core.
 It exits when:
 
 1. The targets are proved.
 2. The oracle and the harness agree on `ExtractMatches`, with the cases of Core's `pmt_tests.cpp` and mutations of each rejection.
-3. The cases hold built trees that the extractor accepts and built trees that it rejects, `pmt_malleability` among them.
+3. The cases hold built trees that the extractor accepts and built trees that it rejects, `pmt_malleability` among them. One accepted case has a mask with more entries than leaves. The empty tree is a case of the reader, not of the builder.
 4. The cases hold both forms of padding. The unused bits of the last flag byte are zero in one and set in the other. They also hold a tree with one flag byte too many.
 5. SOURCES.md has the rows of C5, C6 and C7.
 
@@ -670,7 +691,7 @@ Each row is a proposal:
 | 9 | Alternatives | `branch_sound` concludes membership, `BranchCollision`, `EncodesInnerNode` or `LeafEncodesBranchStep`. Each alternative names its inputs. | A hypothesis that double SHA-256 has no collision. | Proposed |
 | 10 | Client domain | A transaction that is not 64 bytes removes statement 3 alone. The documents call it a client domain, not a consensus rule, and say that statement 4 stays. | No such theorem. | Proposed |
 | 11 | Depth | Stage 6: a coinbase branch of the same length fixes the depth, apart from `BranchCollision`, `MerkleCoinbasePattern` and `CoinbaseEncodesBranchStep`. The client can test the last one on its coinbase branch. | Leave statement 4 as a conclusion, with no second theorem. | Proposed |
-| 12 | Partial Merkle tree | Stage 7: specify `ExtractMatches` with its failures, state completeness on the domain of section 5.6, and reduce each match to a single branch. | Exclude the partial Merkle tree. | Proposed |
+| 12 | Partial Merkle tree | Stage 7: specify `ExtractMatches` with its failures, and the builder with the preconditions of section 5.6. State the accepted and the rejected built trees by explicit conditions, and reduce each match to a single branch. | Exclude the partial Merkle tree. | Proposed |
 | 13 | Work | `process_chainWork` modulo 2^256, and `process_chainWork_exact` with the no-overflow condition. No best header and no rule of comparison. | Specify `pindexBestHeader`, option W3 of design record 0008. | Proposed |
 | 14 | Hash policy | No hypothesis about SHA-256 or scrypt. Every alternative is a conclusion that is local to the inputs. | Not applicable: the rule of [A4](../../SOUNDNESS.md#a4-idealisations) already binds. The row records that it applies here. | Proposed |
 | 15 | Networks | The targets hold for every network where the existing theorems do. The fixtures and the example use mainnet. | Mainnet alone. | Proposed |

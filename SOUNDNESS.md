@@ -2,7 +2,7 @@
 
 This document says what the proofs of DogeLib establish, and what a user of DogeLib trusts on top of them.
 
-This document describes DogeLib with Lean `v4.36.0`, after the toolchain upgrade of 2026-12-09 on revision `91f3b63`.
+This document describes DogeLib with Lean `v4.36.0`, after the toolchain upgrade of 2026-12-09, applied on top of revision `91f3b63`.
 No human line-by-line audit of the specification against Dogecoin Core exists.
 [docs/reviews/README.md](docs/reviews/README.md) records AI model reads against Core source, not human audits.
 
@@ -76,7 +76,7 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 A `partial` definition, an `opaque` constant, or a definition that unfolds to one cannot be evaluated by the kernel.
 CONTRIBUTING.md says to avoid `partial` definitions in the specification library (*Specification code*), and requires explicit treatment of `opaque` (*Proofs*).
 
-After the toolchain upgrade of 2026-12-09, and after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
+At revision `17bb873` (2026-12-09) of the toolchain upgrade, after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
 
 ```text
 check-decls: 13441 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale

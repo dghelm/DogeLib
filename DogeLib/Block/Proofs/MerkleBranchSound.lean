@@ -123,8 +123,11 @@ Whether some step of `merkleRootFromBranch leaf branch index` has index bit 1 an
 
 A client may call this function as its second check (design record 0015, section 5.3), and reject a branch for which it is `true`.
 `branch_position_exact` states what the result `false` gives.
-A branch hash that equals the running hash at a step with index bit 0 is normal, and the function does not count it.
-There the node is the last one of an odd level, and `merkleLevel` pairs it with itself.
+
+The function does not count a branch hash that equals the running hash at a step with index bit 0.
+That equality can come from the ordinary duplication of an odd level, where `merkleLevel` pairs the last node with itself.
+So the check allows it.
+The equality does not show that origin: two equal nodes of an even level give it too.
 Core has no function for this check, so the definition is not in the specification.
 -/
 def branchCopyStep (leaf : Hash256) : List Hash256 → UInt32 → Bool

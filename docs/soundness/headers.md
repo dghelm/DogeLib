@@ -268,7 +268,9 @@ A client may call it and reject such a branch.
 Statement 1 then gives the index itself: it is below the length of `ts`, and `t` is the transaction at the index.
 Statements 2, 3 and 4 stay in its conclusion.
 
-A branch hash that equals the running hash at a step with index bit 0 is normal, and the check does not count it.
+The check does not count a branch hash that equals the running hash at a step with index bit 0.
+That equality can come from the ordinary duplication of an odd level, so the check allows it.
+It does not show that origin, because two equal nodes of an even level give it too.
 `branchCopyStep` and `realPosition` are definitions of the proof library, because Core has no such function.
 Neither is the test of Core's `TraverseAndExtract` for a partial Merkle tree, which is stage 7 of the record.
 

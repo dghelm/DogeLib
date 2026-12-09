@@ -612,8 +612,11 @@ A client that passes another chain, a stale time or a checkpoint that its block 
 `merkleRootFromBranch` never rejects, and it reads one index bit for each branch hash.
 A client that uses the index as a position must check that it is below `2 ^ branch.length`.
 The index is then a position only up to odd duplication.
-No theorem says that the leaf is in a list with the resulting root.
-[Merkle branches](docs/soundness/headers.md#merkle-branches) states both obligations and that limit.
+
+`branch_sound` relates the leaf to each list with the resulting root, with three alternatives that DogeLib does not assume false.
+A client can restrict itself to transactions that are not 64 bytes, which is a client domain and not a consensus rule.
+One alternative then stays that a client with a single branch cannot test.
+[Soundness of a Merkle branch](docs/soundness/headers.md#soundness-of-a-merkle-branch) states the obligations, the domain and that limit.
 
 ### D2. Dependency changes
 

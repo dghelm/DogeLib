@@ -17,6 +17,7 @@ public import DogeLib.Block.SigOpCost
 public import DogeLib.Block.Subsidy
 public import DogeLib.Block.TxInputs
 public import DogeLib.Block.Validate
+public import DogeLib.Block.ValidateChain
 public import DogeLib.Block.VersionBits
 public import DogeLib.Block.VersionGate
 

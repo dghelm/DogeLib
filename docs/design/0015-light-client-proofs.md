@@ -243,7 +243,12 @@ In a copy position, some step with index bit 1 has a branch hash that equals the
 A list that does not set the mutation flag has no such step at a real position (`merkleMutated_iff`).
 `checkBlock` rejects a block whose list sets the flag.
 So a client can reject a branch with such a step.
-`TraverseAndExtract` has the same test for a partial Merkle tree (C5, lines 119 to 125), and C12 tests it (`pmt_malleability`).
+
+`TraverseAndExtract` has a related test for a partial Merkle tree, and it is not the same test (C5, lines 119 to 128).
+It rejects equal children at each node that it expands, when the node has a right child.
+That rejection does not depend on the side of the match.
+It allows the copy of an odd level, where the node has no right child.
+C12 tests the rejection (`pmt_malleability`).
 
 **The root does not fix the depth.** A branch can be shorter or longer than the depth of the list.
 Section 5.4 gives one alternative for each case.
@@ -286,6 +291,7 @@ In statement 4 it is `u`, a transaction of the list, which the client does not h
 The target `branch_position_exact` adds the check of section 5.3.
 Suppose that no step with index bit 1 has a branch hash that equals the running hash.
 Then in statement 1 the index is below the length of `ts`.
+The three other statements stay in the conclusion, `BranchCollision` among them.
 
 The target `checkBlock_branch_sound` carries the result to a block.
 Let `checkBlock` accept a block with the Merkle check, and let the fold give the `hashMerkleRoot` of its header.
@@ -315,12 +321,31 @@ Three sources can remove it, and each is outside a single branch:
 
 The third source is the target `branch_depth_of_coinbase`.
 Let `c` be a coinbase whose branch at index 0 folds to the same root.
-Let the first transaction of `ts` be a coinbase.
-Then the branch of `c` has the depth of `ts`, or `BranchCollision` holds, or a coinbase has the pattern of `MerkleCoinbasePattern`.
+Let the first transaction of `ts` be a coinbase `u`.
+The target concludes one of four statements:
 
-That pattern fixes 296 bits of two digests, as `CoinbaseAtInnerNode` does.
-It is a condition on two digests, not a collision, and the target keeps it as a conclusion.
-A branch for `t` of that same length then cannot give statement 3 or 4 without the collision or the pattern.
+1. The branch of `c` has the depth of `ts`.
+2. `BranchCollision` holds for `c` and its branch.
+3. The branch is shorter, and `MerkleCoinbasePattern ts` holds. The serialization of `c` is the 64 bytes of two nodes of the tree. So two digests of inputs of the tree hold the start of a coinbase. That pattern fixes 296 bits of the two digests, as `CoinbaseAtInnerNode` does.
+4. The branch is longer, and `CoinbaseEncodesBranchStep` holds. The serialization of `u` is the 64 bytes of one step of the fold of `c`. They are the running hash, then the branch hash.
+
+Statement 4 is `LeafEncodesBranchStep` for the coinbase `u`, and `MerkleCoinbasePattern` does not cover it.
+The running hash is the digest of an input of the fold.
+The branch hash comes from the sender, and no hypothesis gives it a preimage or makes it a node of the tree.
+`isCoinBase_encode_pattern` fixes bytes 4 to 40 of the serialization of `u`.
+So the running hash ends with the byte 1 and 27 zero bytes, which are 224 bits of one digest.
+The branch hash starts with 5 zero bytes and 4 bytes `0xff`, and the sender can choose those bytes.
+
+Statements 3 and 4 are conditions on digests, not collisions, and the target keeps both as conclusions.
+
+The client holds every hash of statement 4, so it can test it.
+The corollary `branch_depth_of_coinbase_checked` adds one hypothesis.
+No step of the fold of `c` has the coinbase pattern at bytes 4 to 40 of its 64 bytes.
+Statement 4 is then false.
+That test is a third obligation of a client that uses the corollary.
+
+Suppose that statement 1 holds, and that a branch for `t` has the same length.
+`branch_sound` then gives statement 1 or 2 of section 5.4 for `t`, because the two other statements need another length.
 
 Whether this target is worth its stage is decision 11.
 
@@ -328,13 +353,29 @@ Whether this target is worth its stage is decision 11.
 
 A later stage can specify `CPartialMerkleTree`: its codec, `TraverseAndBuild` and `ExtractMatches` (C5 and C6).
 The proposed targets are a completeness theorem and a reduction.
-The completeness theorem says that `ExtractMatches` of a built tree returns the root and the matched IDs with their positions.
-The reduction says that each returned match has a branch of the tree height that folds to the returned root.
+Core's builder can make a tree that Core's extractor rejects.
+The builder has no test of equal children (C5, lines 78 to 94 and 134 to 146).
+`pmt_malleability` builds a tree from twelve leaves and requires that `ExtractMatches` returns the null hash (C12).
+So the completeness theorem needs a domain, and the stage states both sides:
+
+- `extractMatches_build`: take a nonempty list of at most `MAX_BLOCK_BASE_SIZE / 60` leaves and a match mask of the same length. Let no node that the walk expands have a right child that equals its left child. Then `ExtractMatches` of the built tree returns the root and the matched IDs with their positions.
+- `extractMatches_build_rejects`: a built tree outside that domain gives the failure that Core gives. The cases are an empty list, a count above the bound, and an expanded node with two equal children.
+
+The stage does not change the extractor to get a round trip on every list.
+The definition returns a typed failure where Core returns the null hash.
+
+The reduction `extractMatches_branch` says that each returned match has a branch of the tree height that folds to the returned root.
 `branch_sound` then applies to each match.
 
-`ExtractMatches` has tests that a single branch lacks.
-It rejects equal left and right nodes (C5, lines 119 to 125).
-It rejects a count above `MAX_BLOCK_BASE_SIZE / 60` (line 156), more hashes than the count (line 159) and unused bits or hashes (lines 175 to 179).
+`ExtractMatches` has tests that a single branch lacks:
+
+- It fails on an empty tree, and on a count above `MAX_BLOCK_BASE_SIZE / 60` (C5, lines 153 to 157).
+- It fails when the tree holds more hashes than the count, or fewer flag bits than hashes (lines 159 to 163).
+- It fails when the walk needs a bit or a hash that the tree lacks (lines 97 to 109).
+- It fails on equal children of an expanded node with a right child, as section 5.3 describes (lines 119 to 125).
+- It fails unless the walk used every hash (lines 178 and 179).
+- It fails unless the flag bits fill exactly the bytes that the used bits need (lines 175 and 176). The test compares the two numbers of bytes. So the unused bits of the last byte are padding, and the test accepts each value of them.
+
 The sender chooses the count, so the tree height is the sender's claim.
 The reduction does not change the alternatives of section 5.4.
 
@@ -413,7 +454,8 @@ They also give no fact about the future: a node can replace the path by a path w
 | The index is below 2^length | 2 | The client. |
 | No step with index bit 1 has a branch hash equal to the running hash | 2, for an exact position | The client. |
 | The base serialization of the transaction is not 64 bytes | 2, against statement 3 | The client, on the transaction that it holds. |
-| No transaction of the block encodes a step of the fold | 2, against statement 4 | Not the client alone. The block, an authenticated depth, or the coinbase branch of section 5.5. |
+| No transaction of the block encodes a step of the fold | 2, against statement 4 | Not the client alone. The block, an authenticated depth, or the coinbase branch of section 5.5 with its own alternatives. |
+| No step of the fold of the coinbase has the coinbase pattern | 2, against statement 4 of section 5.5 | The client, on the coinbase branch that it holds. |
 | No two named inputs collide | 1, 2 | Nobody. It is an assumption about SHA-256 for those inputs, and DogeLib does not make it. |
 | A block with the root exists, and nodes accept it | 3 | An assumption about the miners of the path. |
 | The path is part of the chain that nodes follow | 3 | An assumption. DogeLib models no chain selection. |
@@ -457,8 +499,11 @@ A stage can change a name or split a target, and it states the change in its pul
 | `process_chainWork` | The chain work of a path entry, modulo 2^256. | 3 | 6.2 |
 | `process_chainWork_exact` | The exact sum under the no-overflow condition. | 3 | 6.2 |
 | `blockProof_le_of_powLimit` | A bound of one block proof from the target check. | 3 | 6.2 |
-| `branch_depth_of_coinbase` | A coinbase branch fixes the depth, apart from a collision or the coinbase pattern. | 6 | 5.5 |
-| `extractMatches_build`, `extractMatches_branch` | Completeness of the partial Merkle tree, and its reduction to branches. | 7 | 5.6 |
+| `branch_depth_of_coinbase` | A coinbase branch has the depth of the list, or `BranchCollision`, `MerkleCoinbasePattern` or `CoinbaseEncodesBranchStep` holds. | 6 | 5.5 |
+| `branch_depth_of_coinbase_checked` | With the client's test of each step of the coinbase fold, `CoinbaseEncodesBranchStep` is false. | 6 | 5.5 |
+| `extractMatches_build` | Completeness of the partial Merkle tree on the domain of section 5.6. | 7 | 5.6 |
+| `extractMatches_build_rejects` | A built tree outside that domain gives Core's failure. | 7 | 5.6 |
+| `extractMatches_branch` | Each returned match has a branch that folds to the returned root. | 7 | 5.6 |
 | `validateBlock_branch_input` | The spine's facts for each input of an included transaction. | 8 | 9 |
 
 No target needs an axiom beyond the three standard ones, a tactic that trusts compiled code, or a hypothesis about a hash.
@@ -538,9 +583,16 @@ Size: small to medium. Needs: stages 2 and 3.
 
 The stage extends `tests/downstream` with a second library.
 It holds one mainnet transaction, its branch, its header and a header path above an anchor, from committed fixtures.
-Its theorems cite `process_path_checked`, `branch_sound_of_length_ne_64` and `process_chainWork_exact`, each with its hypotheses.
+It has three theorems, and each cites one target with its hypotheses:
+
+- The header checks of the path, from `process_path_checked`.
+- Membership of the transaction with the alternatives of section 5.5, from `branch_sound_of_length_ne_64`. The membership is conditional on a list with that root.
+- The exact accumulated work of the path, from `process_chainWork_exact`.
+
+No theorem of the example states conclusion 3.
+That the path is the chain that the client trusts stays an assumption, and the example says so in its module comment.
 Its program runs the header path and the fold through the compiled code.
-The example states the three conclusions as three theorems, and it names no downstream project.
+The example names no downstream project.
 
 The stage also adds the client document of decision 19, with the table of section 8.
 It exits when:
@@ -553,19 +605,25 @@ It exits when:
 
 Size: medium, about 400 lines of Lean. Needs: stage 2. Only with decision 11.
 
-The stage proves `branch_depth_of_coinbase`.
-It exits when the target is proved, and the client document says what the second branch adds.
+The stage proves `branch_depth_of_coinbase` and `branch_depth_of_coinbase_checked`.
+It exits when:
+
+1. Both targets are proved, with the four statements of section 5.5.
+2. `lake test` has a made coinbase for statement 4, or the pull request says why it has none.
+3. The client document says what the second branch adds, and states the client's test of the coinbase fold.
 
 ### Stage 7: the partial Merkle tree
 
 Size: large, two lanes: the codec and the definitions, then the theorems and the comparison. Needs: stages 1 and 4. Only with decision 12.
 
-The stage specifies `CPartialMerkleTree` and proves its two targets.
+The stage specifies `CPartialMerkleTree` and proves its three targets.
 It exits when:
 
 1. The targets are proved.
 2. The oracle and the harness agree on `ExtractMatches`, with the cases of Core's `pmt_tests.cpp` and mutations of each rejection.
-3. SOURCES.md has the rows of C5, C6 and C7.
+3. The cases hold built trees that the extractor accepts and built trees that it rejects, `pmt_malleability` among them.
+4. The cases hold both forms of padding. The unused bits of the last flag byte are zero in one and set in the other. They also hold a tree with one flag byte too many.
+5. SOURCES.md has the rows of C5, C6 and C7.
 
 ### Stage 8: inclusion in a validated block
 
@@ -611,8 +669,8 @@ Each row is a proposal:
 | 8 | Client obligation: the position | The client treats an index as a position only up to odd duplication, except for index 0. For an exact position, the client also rejects a step with index bit 1 whose branch hash equals the running hash (`branch_position_exact`). | No statement about positions. | Proposed |
 | 9 | Alternatives | `branch_sound` concludes membership, `BranchCollision`, `EncodesInnerNode` or `LeafEncodesBranchStep`. Each alternative names its inputs. | A hypothesis that double SHA-256 has no collision. | Proposed |
 | 10 | Client domain | A transaction that is not 64 bytes removes statement 3 alone. The documents call it a client domain, not a consensus rule, and say that statement 4 stays. | No such theorem. | Proposed |
-| 11 | Depth | Stage 6: a coinbase branch of the same length fixes the depth, apart from a collision or the coinbase pattern. | Leave statement 4 as a conclusion, with no second theorem. | Proposed |
-| 12 | Partial Merkle tree | Stage 7: specify `ExtractMatches` and reduce each match to a single branch. | Exclude the partial Merkle tree. | Proposed |
+| 11 | Depth | Stage 6: a coinbase branch of the same length fixes the depth, apart from `BranchCollision`, `MerkleCoinbasePattern` and `CoinbaseEncodesBranchStep`. The client can test the last one on its coinbase branch. | Leave statement 4 as a conclusion, with no second theorem. | Proposed |
+| 12 | Partial Merkle tree | Stage 7: specify `ExtractMatches` with its failures, state completeness on the domain of section 5.6, and reduce each match to a single branch. | Exclude the partial Merkle tree. | Proposed |
 | 13 | Work | `process_chainWork` modulo 2^256, and `process_chainWork_exact` with the no-overflow condition. No best header and no rule of comparison. | Specify `pindexBestHeader`, option W3 of design record 0008. | Proposed |
 | 14 | Hash policy | No hypothesis about SHA-256 or scrypt. Every alternative is a conclusion that is local to the inputs. | Not applicable: the rule of [A4](../../SOUNDNESS.md#a4-idealisations) already binds. The row records that it applies here. | Proposed |
 | 15 | Networks | The targets hold for every network where the existing theorems do. The fixtures and the example use mainnet. | Mainnet alone. | Proposed |
@@ -621,7 +679,7 @@ Each row is a proposal:
 | 18 | Block-validity spine | Stage 8 alone needs part 1 of the spine. It is not scheduled before that part merges. | Wait for the spine before stage 1. | Proposed |
 | 19 | Client document | A section of [docs/consuming.md](../consuming.md) with the three conclusions and the table of section 8. | A new file `docs/light-client.md`. | Proposed |
 
-Decisions 7 and 8 state obligations of a client, not rules of DogeLib.
+Decisions 7 and 8 state obligations of a client, not rules of DogeLib, and decision 11 adds a third for its corollary.
 A client that skips one of them is outside the hypotheses of the targets.
 
 ## 15. Remaining risks

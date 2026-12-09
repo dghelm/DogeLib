@@ -261,6 +261,38 @@ The Core compatibility domain has at most 2^31 leaves because larger lists can w
 [docs/soundness/headers.md](../../docs/soundness/headers.md#pure-headers-and-transaction-merkle-roots) explains the wrap and undefined shift at the pinned revision.
 The Lean definitions remain total on all finite lists without a rejection rule.
 
+## Merkle branches
+
+`merkle-branch.json` holds Merkle branches for `merkleBranch` and `merkleRootFromBranch`.
+`derive_merkle_branches.py` writes it, and its docstring states the method and the inputs:
+
+```bash
+python3 -I tests/block/derive_merkle_branches.py tests/block/merkle-branch.json
+```
+
+**Method.** The script uses Python `hashlib` and its own readers, without DogeLib and without Core.
+It holds every level of the tree, and it gives an odd level a copy of its last hash.
+The branch of a position has the other hash of its pair at each level below the root.
+
+Core's test has this method as `BlockGetMerkleBranch` (`src/test/merkle_tests.cpp`, lines 42 to 55, at commit `e0a1c157791544e818c901bd9341896965afbf9d`).
+`merkle_test` compares it with `BlockMerkleBranch`, and folds each branch to the root (lines 118 to 131).
+The production code builds a branch in one pass over the leaves instead.
+
+**Inputs.** The file has two parts:
+
+- `deterministic`: the leaf lists of the records of `merkle.json` with `mutation` 0 and a size from 1 to 16.
+  The expected root is the root of that record.
+- `mainnet`: the 85 transactions of the mainnet block at height 145,000, from `mainnet-blocks/rule-changes/blocks.bin`.
+  The script reads the header and the transactions with its own reader.
+  The header must have the hash of Core's checkpoint at that height (`src/chainparams.cpp`, line 184).
+  The expected root is bytes 36 to 67 of the header.
+
+The script fails unless its own root of each list equals the expected root.
+So each tree has a root that the script did not choose.
+The recorded branches themselves have one source, the script.
+`lake test` checks the branch and the fold of each of the 221 positions.
+The same script wrote the leaves and the branches, so the check does not test the reader of the script against a second reader.
+
 ## Licence
 
 The mainnet headers, payloads and transactions are public chain data, not server software or explorer text.

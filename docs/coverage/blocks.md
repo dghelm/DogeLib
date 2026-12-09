@@ -198,6 +198,14 @@ See [docs/comparison-evidence.md](../comparison-evidence.md) for finite Core com
 - **Refinement**: None
 - **Excluded**: Every check of `ContextualCheckBlockHeader` except `checkVersion`, and `CheckBlock`. `CheckBlockHeader` with `fCheckPOW` false. Selection of the network by `Params()`. Core's memory layout for `GetPoWHash` and the SSE2 scrypt variant. Any claim that work cannot be reused across chains
 
+## Merkle branch
+
+- **Definition**: `Block.merkleBranch` and `merkleRootFromBranch` in `Block.MerkleBranch`, with the helper `merkleBranchAt` (design record 0015, stage 1)
+- **Theorems**: `merkleRootFromBranch_merkleBranch` (*property*): take a list of leaves and a position below its length. The fold of that leaf along its built branch gives the root of `computeMerkleRoot`. `merkleBranch_length`: for such a position, the branch has `merkleDepth leaves.length` hashes. `merkleDepth_le_iff`: `merkleDepth n` is the least `d` with `n ≤ 2 ^ d`. `merkleBranch_of_length_le`: a position at or above the length gives the empty branch. `merkleRootFromBranch_index_mod`: two indexes that agree modulo `2 ^ branch.length` give one result, for every leaf and branch. `checkMerkleBranch_eq_merkleRootFromBranch`: the fold of the AuxPoW check equals this fold for a signed index from 0 to 2^31 − 1. `merkleRootFromBranch_duplicate`: for three leaves, the branch of position 2 folds to the root with index 2 and with index 3. `merkleLevel_length_eq` is a step. No theorem has a hypothesis about the hash
+- **Comparison**: `lake test`: `tests/block/merkle-branch.json`, which `tests/block/derive_merkle_branches.py` writes with hashlib by the full-tree method. It holds the branch of each position of the 16 unmutated Core-list vectors of sizes 1 to 16. It also holds the branch of each of the 85 transactions of mainnet block 145,000. The expected root of the block is bytes 36 to 67 of its header, whose hash is Core's checkpoint. For each of the 221 positions, `merkleBranch` gives the recorded branch, and the fold gives the recorded root, also with one higher index bit set. No Core comparison. [Provenance](../../tests/block/README.md#merkle-branches)
+- **Refinement**: None
+- **Excluded**: No theorem says that a leaf whose fold gives a root is a leaf of a list with that root. That statement is stage 2 of design record 0015. No all-input C++ equivalence, collision resistance, partial Merkle tree (`CPartialMerkleTree`) or branch over transactions (`BlockMerkleBranch`). Core compatibility domain: at most 2^31 leaves.
+
 ## Merkle root and mutation
 
 - **Definition**: `Block.computeMerkleRoot`, `blockMerkleRoot` and level operations

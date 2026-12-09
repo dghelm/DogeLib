@@ -18,6 +18,7 @@ meta import DogeLib.Proofs.TheoremTag
 Use `validateBlock_ok_iff`, and do not unfold `validateBlock`.
 A proof that unfolds the whole definition and then splits its first test fails in the kernel: `deep recursion detected`, after minutes.
 The first test compares the hash of the header with the concrete hash of the mainnet genesis block.
+
 The hexadecimal string of that hash is not the cost: `decide` evaluates `genesisHash? .mainnet` in about one second.
 With a variable in the place of the concrete hash, each step takes under a second.
 `validateBlockAt` of `DogeLib.Block.Proofs.Restrict` has that variable, and `validateBlockAt_ok_iff` is proved on it.
@@ -67,9 +68,9 @@ theorem validateBlockAt_ok_iff {g : Option Hash256} {verify : SignatureVerifier}
 `validateBlock` accepts a block with the result `r` exactly when its five steps passed, in the sense of these five conditions.
 
 1. `checkBlockHeader` accepted the header, or `fCheckPOW` is false, or the header has the hash of the mainnet genesis block.
-2. `contextualCheckBlockHeader` accepted the pure header on the view, the adjusted time and the checkpoint height of the context, or the header has the genesis hash.
+2. `contextualCheckBlockHeader` accepted the pure header with the fields of the context, or the header has the genesis hash. The fields are the view, the adjusted time and the checkpoint height.
 3. `checkBlock` accepted the block with the two flags of the call.
-4. `contextualCheckBlockBody` accepted the block at the height of the context, with its median time past and its CSV and SegWit states.
+4. `contextualCheckBlockBody` accepted the block at the height of the context. It read the median time past and the CSV and SegWit states of the context.
 5. `connectBlock` accepted the block on the coin set `s` with `fJustCheck` true, and `r` is its result. Its context has the height of the context, `hashPrevBlock` of the header, and `bip34Ancestor` and `csvActive` of the context.
 
 The statement holds for every verifier, both values of each flag, every context, every coin set and every block.
@@ -140,7 +141,10 @@ theorem checkInputs_ok {verify : SignatureVerifier} {height : Nat} {flags : UInt
     · rename_i total htotal
       exact checkInputValues_ok_mature htotal
 
-/-- One pass of the transaction loop that accepts a transaction that is not a coinbase: `lookupInputs` found the coins in the old set, and `checkInputs` accepted the transaction on them. -/
+/--
+One pass of the transaction loop that accepts a transaction that is not a coinbase.
+`lookupInputs` found the coins in the old set, and `checkInputs` accepted the transaction on them.
+-/
 theorem connectTransaction_ok_checkInputs {verify : SignatureVerifier} {ctx : ConnectContext} {flags : UInt32}
     {index : Nat} {st st' : ConnectState} {tx : Transaction}
     (h : connectTransaction verify ctx flags index st tx = .ok st') (hcb : tx.isCoinBase = false) :
@@ -164,7 +168,8 @@ theorem connectTransaction_ok_checkInputs {verify : SignatureVerifier} {ctx : Co
 
 /--
 The transaction loop when it accepts.
-For each transaction that is not a coinbase, `lookupInputs` finds the coins of its inputs in `coinsBefore` at its index, and `checkInputs` accepted the transaction on those coins.
+Take a transaction that is not a coinbase.
+`lookupInputs` finds the coins of its inputs in `coinsBefore` at its index, and `checkInputs` accepted the transaction on those coins.
 -/
 theorem connectTransactions_checkInputs {verify : SignatureVerifier} {ctx : ConnectContext} {flags : UInt32} :
     ∀ {txs : List Transaction} {index : Nat} {st st' : ConnectState},
@@ -219,15 +224,16 @@ theorem lookupInputs_getElem? {s : CoinSet} : ∀ {inputs : List TxIn} {coins : 
 /--
 What an accepted block checked for each input of a transaction that is not a coinbase.
 
-Suppose that `connectBlock` accepts the block `b` on the coin set `s`, and that the hash of `b` is not the hash of the mainnet genesis block.
+Suppose that `connectBlock` accepts the block `b` on the coin set `s`.
+Suppose also that the hash of `b` is not the hash of the mainnet genesis block.
 Let `tx` be the transaction at `index`, and suppose that it is not a coinbase.
 Let `before` be `coinsBefore` at `index`: the set just before `tx`, which has the coins that earlier transactions of the block created.
 Then:
 
-1. The output total of `tx` is at most `inputValue before`, the sum of the amounts of the coins that its inputs name. `connect_spends_available` shows that the inputs name pairwise different outpoints, so each coin counts once.
+1. The output total of `tx` is at most `inputValue before`. That value is the sum of the amounts of the coins that the inputs name. `connect_spends_available` shows that the inputs name pairwise different outpoints, so each coin counts once.
 2. Every input of `tx` has a coin in `before`.
-3. If that coin comes from a coinbase, the height of the block is at least the height of the coin plus `coinbaseMaturity`.
-4. `inputContext?` gives a context for the input, and `verifyLegacySpend` accepted that context against the script of the coin, with the flags `connectScriptFlags` of the height of the block and the verifier `verify`. `inputContext?_eq_some` shows that the context has the transaction `tx` and the index of the input.
+3. A coin from a coinbase is mature: its height plus its `coinbaseMaturity` is at most the height of the block.
+4. `inputContext?` gives a context for the input, and `verifyLegacySpend` accepted it against the script of the coin. The flags are `connectScriptFlags` of the height of the block, and the verifier is `verify`. `inputContext?_eq_some` shows that the context has the transaction `tx` and the index of the input.
 
 The maturity of conclusion 3 is that of the height of the coin, not of the block.
 Core selects `nCoinbaseMaturity` with `GetConsensus(coins->nHeight)` (D114, `src/validation.cpp`, lines 1431 to 1438).
@@ -240,6 +246,7 @@ Conclusion 4 follows the model, which runs the script of every input.
 Core runs the scripts only when `fScriptChecks` is true (D114, lines 1481 and 1978).
 `fScriptChecks` starts true (line 1827).
 Core can clear it for a block that is an ancestor of the block of `hashAssumeValid` and of the best header (lines 1828 to 1850).
+
 The option `-assumevalid` sets that hash, and its mainnet default is not null (`src/init.cpp`, line 953, and `src/chainparams.cpp`, line 117).
 So a node with the default options can accept such a block without a script check, and conclusion 4 does not describe that run.
 The theorem is about `connectBlock`, which is the case of a null `hashAssumeValid`.
@@ -273,7 +280,8 @@ theorem connect_inputs_checked (verify : SignatureVerifier) (fJustCheck : Bool) 
 /--
 `connect_inputs_checked` for an accepted `validateBlock`.
 
-Suppose that `validateBlock` accepts the block `b` on the coin set `s`, and that the hash of `b` is not the hash of the mainnet genesis block.
+Suppose that `validateBlock` accepts the block `b` on the coin set `s`.
+Suppose also that the hash of `b` is not the hash of the mainnet genesis block.
 Then the four conclusions of `connect_inputs_checked` hold for each transaction of `b` that is not a coinbase, at the height of the context (`ValidateContext.height`).
 The height is the height of the first entry of the supplied view plus one, or 0 for an empty view.
 The theorem does not show that the view is the chain of the block.

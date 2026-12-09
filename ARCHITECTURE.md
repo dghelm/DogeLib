@@ -80,6 +80,7 @@ tests/KnownAnswers/Proposals/        known answers of the proposed-revisions lib
 tests/ProposalReplay.lean            the test executable proposal-replay
 tests/ProposalExamples/              the test-only examples of the proposal framework
 tests/ProposalTestOracle.lean        the test executable proposal-test-oracle
+tests/downstream/                    a separate Lake package that requires DogeLib, as a consumer does (docs/consuming.md)
 harness/core/                        the Dogecoin Core harness: Core's code on the oracle's requests
 scripts/                             repository tools and checks
 DogeLib/Proposals/Framework/        the framework for proposed revisions

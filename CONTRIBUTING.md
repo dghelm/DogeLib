@@ -347,6 +347,11 @@ The whole title fits in 100 characters.
 A change to a public contract, a theorem statement or a fixture format adds `!` before the colon.
 Its commit body ends with a `BREAKING CHANGE:` footer that says what consumers change.
 
+CI builds `tests/downstream`, a separate Lake package that requires DogeLib, as a consumer does ([docs/consuming.md](docs/consuming.md)).
+A failure can reveal an incompatible change to a public declaration, a theorem statement or an exposed body that the package uses.
+A changed fixture, the package's own code or the build environment can also make it fail, so find the cause first.
+If the change to the interface is intended, either keep the old form, or update the package and mark the change breaking.
+
 ```text
 feat(compactsize): add the Core-compatible bounded reader
 proof(compactsize): prove the bounded round trip

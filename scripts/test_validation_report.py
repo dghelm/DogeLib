@@ -282,6 +282,7 @@ class Reports(unittest.TestCase):
             'test-declaration-check': 'lake exe check-decls --scope ProposalExamples ProposalExamples ProposalExamples.Proofs ProposalExamples.Exports',
             'import-boundaries': 'lake env lean --run scripts/CheckRefinementImports.lean',
             'import-boundary-self-test': 'bash scripts/test_import_boundaries.sh',
+            'downstream-consumer': '(cd tests/downstream && lake build --wfail && lake exe consumer-known-answers)',
             'rust-known-answers': 'cargo +nightly-2026-09-17 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4',
             'rust-extraction-freshness': 'Refinement/Rust/regenerate.sh --check',
             'declaration-check-self-test': 'bash scripts/test_check_decls.sh',

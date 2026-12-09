@@ -80,6 +80,7 @@ The [verifier section](docs/soundness/cryptography.md#secp256k1-public-key-parse
 | Trust and proofs | [SOUNDNESS.md](SOUNDNESS.md) | Trust gaps A to D and index to per-area files under `docs/soundness/` |
 | Trust and proofs | [docs/reviews/README.md](docs/reviews/README.md) | Twelve AI model reads against Core source, each at the revision it names (not human audits) |
 | Trust and proofs | [docs/in-practice.md](docs/in-practice.md) | Worked examples: vetting a soft fork, Merkle duplication, and Core disagreements |
+| Use DogeLib | [docs/consuming.md](docs/consuming.md) | Pin a release, choose the library to import, and the limits that a consumer inherits |
 | Oracle and Core tests | [docs/oracle.md](docs/oracle.md) | Wire format `dogelib-oracle/1`, 36 operations, and proposal hooks |
 | Oracle and Core tests | [docs/core-harness.md](docs/core-harness.md) | Core harness build, boundary contract, and comparator mechanics |
 | Oracle and Core tests | [docs/comparison-evidence.md](docs/comparison-evidence.md) | Finite stream counts, mainnet replays, snapshot ranges, and impact runs |

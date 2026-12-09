@@ -64,7 +64,7 @@ The oracle operation `block.subsidy` compares the definition with Core's own fun
 Its cases include every mainnet height from 1 to 145,000.
 [docs/reviews/subsidy.md](../reviews/subsidy.md) records a model read of the definitions against Core and Boost.
 
-By `#print axioms`, `Mt19937.output_seed_eq` and `Mt19937.output_seed_10000` depend on `propext` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, `Mt19937.output_seed_eq` and `Mt19937.output_seed_10000` depend on `propext`, `Classical.choice` and `Quot.sound`.
 `uniformInt_preimages` depends on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## Block codec, `CheckTransaction` and `CheckBlock`
@@ -194,7 +194,7 @@ On mainnet the walk changes no verdict.
 The walk lets a request whose boundary is in the gap get a result in the place of an adapter error.
 
 By `#print axioms`, `csv_never_lockedIn` and `versionBitsCondition_false_of_checkBlockHeader` depend on `propext`, `Classical.choice` and `Quot.sound`, and `versionBits_shortcut` depends on `propext` and `Quot.sound`.
-`versionBitsWalk_reset` and `versionBitsStateFull_of_reset` depend on `propext` and `Quot.sound`.
+With Lean `v4.36.0`, `versionBitsWalk_reset` depends on `propext` and `Quot.sound`, and `versionBitsStateFull_of_reset` on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## The contextual block body
 
@@ -342,7 +342,7 @@ The caller supplies the view of the predecessor and establishes that `hashPrevBl
 The comparison evidence is in [COVERAGE.md](../../COVERAGE.md#operations) and [docs/comparison-evidence.md](../comparison-evidence.md#block-validation-comparison-evidence).
 `block.validate` compares each block's verdict, reason, score and code with Core's own functions, and compares the digests of the coins ([B4](../../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries)).
 
-By `#print axioms`, `connect_fits`, `checkTxInputs_ne_feeNegative`, `checkTxInputs_ne_feeOutOfRange`, `connectBlock_ne_feeNegative` and `connectBlock_ne_feeOutOfRange` depend on `propext`, `Classical.choice` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, `connect_fits`, `connectBlock_ne_feeNegative` and `connectBlock_ne_feeOutOfRange` depend on `propext`, `Classical.choice` and `Quot.sound`, and `checkTxInputs_ne_feeNegative` and `checkTxInputs_ne_feeOutOfRange` depend on `propext` and `Quot.sound`.
 
 ## `connect_spends_available`: each input spends a present coin
 

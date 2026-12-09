@@ -149,7 +149,7 @@ The pin has no file `src/consensus/tx_verify.cpp`, and `CheckTransaction` is in 
 This record is a reading of those functions.
 DogeLib makes no claim about which transactions the mainnet chain holds.
 
-By `#print axioms`, `transactions_eq_of_merkleRoot_eq`, `transactions_eq_or_encodesInnerNode`, `merkleRoot_eq_levels`, `blockMerkleRoot_inner_transaction` and `isCoinBase_encode_pattern` depend on `propext` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, `transactions_eq_or_encodesInnerNode`, `merkleRoot_eq_levels` and `blockMerkleRoot_inner_transaction` depend on `propext` and `Quot.sound`, and `transactions_eq_of_merkleRoot_eq` and `isCoinBase_encode_pattern` depend on `propext`, `Classical.choice` and `Quot.sound`.
 `checkBlock_transactions_eq_of_merkleRoot_eq` and `checkBlock_transactions_unique` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## Full headers and the AuxPoW payload
@@ -191,7 +191,7 @@ The checkpoint fixes only the 80-byte pure header, because the block hash does n
 The pinned Core harness reads these full headers in both transaction modes and compares all decoded fields, consumption and remainder.
 It also checks their proof of work, as the [fixture report](../../tests/block/core-header-pow.json) records.
 
-By `#print axioms`, the round trips and truncation theorems depend on `propext`, `Classical.choice` and `Quot.sound`, and the other codec theorems on `propext` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, the theorems of `Block.Proofs.AuxPow` depend on these axioms. `ofTail_tail` depends on none. `readElemsBounded_extends` and `readerExtends_of_agrees` depend on `propext`. `baseProjection_eq`, `take_error` and `ofBase_of_hasWitness_false` depend on `propext` and `Quot.sound`. The others depend on `propext`, `Classical.choice` and `Quot.sound`: the round trips, the truncation theorems, `read_pure`, `encode_take`, `read_auxpow_isSome`, `read_encode_flag_clear`, the `read_extends` theorems and `extendedEmptyStacks_read`.
 The two concrete examples are checked by kernel reduction with `rfl`.
 
 ## The AuxPoW check
@@ -317,7 +317,7 @@ The ten serializable cases also run through the full-header reader.
 These checks close the runtime-mined comparison item of design record 0004, section 7.
 These checks add finite evidence and no theorem or trust-policy exception.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Block.Proofs.ProofOfWork` |
 | --- | --- |
@@ -387,7 +387,7 @@ The known answers compare ten of the 43 table hashes with the double SHA-256 of 
 The tables are also compared with D9 by their sizes and end heights.
 The oracle's `block.check_version` selects `fAllowLegacyBlocks` with `getContextualParams` and its `toVersionGateParams` projection.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Block.Proofs.ContextualParams` |
 | --- | --- |
@@ -481,13 +481,13 @@ They also cover another encoding of the same target on mainnet and a median of t
 Their required `nBits` values are derived by hand from D17 and D6.
 These checks do not run Core, and they do not establish proof of work, AuxPoW validity or equivalence on other inputs.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Block.Proofs.ContextualCheck` |
 | --- | --- |
 | `propext` | `bind_unit_eq_ok`, `bind_unit_eq_error`, `checkDiffbits_eq_ok_iff`, `checkDiffbits_eq_error_iff`, `checkTimeTooOld_eq_error_iff`, `checkTimeTooNew_eq_error_iff`, `checkBaseVersion_eq_error_iff` |
-| `propext`, `Quot.sound` | `checkVersion_mapError_eq_ok_iff`, `checkVersion_mapError_eq_error_iff`, `checkCheckpoint_eq_ok_iff`, `checkCheckpoint_eq_error_iff`, `checkTimeTooOld_eq_ok_iff`, `checkTimeTooNew_eq_ok_iff`, `contextualChecks_isRejection`, `contextualViewDepth_eq`, `badVersion_iff` |
-| `propext`, `Classical.choice`, `Quot.sound` | `checkBaseVersion_eq_ok_iff`, `contextualChecks_eq_ok_iff`, `contextualCheck_nil`, `contextualCheck_of_medianTimePast_error`, `contextualCheck_of_nextWorkRequired_error`, `contextualCheck_of_adjustedTime`, `contextualCheck_eq_contextualChecks`, `contextualCheck_eq_iff_contextualChecks`, `contextualCheck_eq_ok_iff`, the seven `contextualCheck_eq_*_iff` rejection theorems, `contextualCheck_congr_header`, `contextualCheck_adjustedTime_mono`, `contextualCheck_no_checkpoint`, `contextualCheck_congr_prefix`, `contextualCheck_complete` |
+| `propext`, `Quot.sound` | `checkCheckpoint_eq_ok_iff`, `checkCheckpoint_eq_error_iff`, `checkTimeTooOld_eq_ok_iff`, `checkTimeTooNew_eq_ok_iff`, `contextualViewDepth_eq`, `badVersion_iff` |
+| `propext`, `Classical.choice`, `Quot.sound` | `checkVersion_mapError_eq_ok_iff`, `checkVersion_mapError_eq_error_iff`, `contextualChecks_isRejection`, `checkBaseVersion_eq_ok_iff`, `contextualChecks_eq_ok_iff`, `contextualCheck_nil`, `contextualCheck_of_medianTimePast_error`, `contextualCheck_of_nextWorkRequired_error`, `contextualCheck_of_adjustedTime`, `contextualCheck_eq_contextualChecks`, `contextualCheck_eq_iff_contextualChecks`, `contextualCheck_eq_ok_iff`, the seven `contextualCheck_eq_*_iff` rejection theorems, `contextualCheck_congr_header`, `contextualCheck_adjustedTime_mono`, `contextualCheck_no_checkpoint`, `contextualCheck_congr_prefix`, `contextualCheck_complete` |
 
 ## The block-index model
 
@@ -556,14 +556,12 @@ An anchor at 144720 gives `nextWork missingAncestor` at the retarget 144960.
 These known-answer checks do not run Core.
 The [header-sequence comparison](../comparison-evidence.md#header-sequence-comparison-evidence) supplies separate finite evidence from Core's `AcceptBlockHeader`.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Block.Proofs.HeaderSequence` |
 | --- | --- |
 | None | `HeaderIndex.insert_failedBlocks` |
-| `propext` | `HeaderIndex.lookup_insert_of_ne` |
-| `propext`, `Quot.sound` | `ancestorWalk_length_le`, `ancestorWalk_take` |
-| `propext`, `Classical.choice`, `Quot.sound` | `HeaderIndex.lookup_insert_self`, `ancestorWalk_valid`, `ancestorWalk_eq_ancestorChain`, `ancestorView_congr_chain`, `ancestorView_congr`, `lastCheckpointInIndex_eq` |
+| `propext`, `Classical.choice`, `Quot.sound` | `HeaderIndex.lookup_insert_of_ne`, `ancestorWalk_length_le`, `ancestorWalk_take`, `HeaderIndex.lookup_insert_self`, `ancestorWalk_valid`, `ancestorWalk_eq_ancestorChain`, `ancestorView_congr_chain`, `ancestorView_congr`, `lastCheckpointInIndex_eq` |
 
 ## One step: `acceptBlockHeader`
 
@@ -672,14 +670,12 @@ No theorem says that they are the state and the context that a node holds.
 These known-answer checks do not run Core.
 The [header-sequence comparison](../comparison-evidence.md#header-sequence-comparison-evidence) supplies separate finite evidence from Core's `AcceptBlockHeader`.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Block.Proofs.HeaderSequence` |
 | --- | --- |
-| None | `markFailedChild_failedBlocks`, `HeaderIndex.lookup_withFailed` |
 | `propext` | `HeaderStepError.ofContextual_eq_rejection_iff`, `HeaderStepError.ofContextual_ne_heightOutOfRange` |
-| `propext`, `Quot.sound` | `addToBlockIndex_of_unknown`, `ancestorWalk_withFailed`, `ancestorHashAt_withFailed`, `isAncestorInIndex_withFailed` |
-| `propext`, `Classical.choice`, `Quot.sound` | `checkWellFormed_iff`, `accept_known`, `accept_genesis_known`, `accept_genesis_insert`, `accept_genesis_parent`, `accept_ok_hash`, `accept_eq_ok_iff`, `accept_unknown_ok`, `accept_ok_insert`, `accept_link`, the six `accept_eq_*_iff` rejection theorems, `accept_eq_heightOutOfRange_iff`, `accept_eq_error_iff`, `lookup_markFailedChild`, `accept_error_index_other`, `accept_error_failedAncestor`, `accept_error_index`, `HeaderIndex.lookup_insert`, `wellFormed_insert`, `wellFormed_addToBlockIndex`, `wellFormed_of_shape`, `wellFormed_markFailedChild`, `wellFormed_preserved`, `contextualCheckInIndex_withFailed`, `failedAncestor_verdict_perm` |
+| `propext`, `Classical.choice`, `Quot.sound` | `markFailedChild_failedBlocks`, `HeaderIndex.lookup_withFailed`, `addToBlockIndex_of_unknown`, `ancestorWalk_withFailed`, `ancestorHashAt_withFailed`, `isAncestorInIndex_withFailed`, `checkWellFormed_iff`, `accept_known`, `accept_genesis_known`, `accept_genesis_insert`, `accept_genesis_parent`, `accept_ok_hash`, `accept_eq_ok_iff`, `accept_unknown_ok`, `accept_ok_insert`, `accept_link`, the six `accept_eq_*_iff` rejection theorems, `accept_eq_heightOutOfRange_iff`, `accept_eq_error_iff`, `lookup_markFailedChild`, `accept_error_index_other`, `accept_error_failedAncestor`, `accept_error_index`, `HeaderIndex.lookup_insert`, `wellFormed_insert`, `wellFormed_addToBlockIndex`, `wellFormed_of_shape`, `wellFormed_markFailedChild`, `wellFormed_preserved`, `contextualCheckInIndex_withFailed`, `failedAncestor_verdict_perm` |
 
 ## The sequence: `processNewBlockHeaders`
 
@@ -779,10 +775,10 @@ The specification does not use them.
 These known-answer checks do not run Core.
 The [header-sequence comparison](../comparison-evidence.md#header-sequence-comparison-evidence) supplies separate finite evidence from Core's `AcceptBlockHeader`.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Block.Proofs.HeaderSequence` |
 | --- | --- |
 | `propext` | `composeSequence_of_error` |
-| `propext`, `Quot.sound` | `lookup_addToBlockIndex_of_some`, `lookup_addHeaders_of_some`, `contextualViewDepth_antitone` |
-| `propext`, `Classical.choice`, `Quot.sound` | `processSteps_eq_compose`, `processSteps_append`, `wellFormed_processSteps`, `processNewBlockHeaders_of_wellFormed`, `processNewBlockHeaders_of_not_wellFormed`, `process_append`, `process_error_suffix`, `process_prefix_ok`, `accept_ok_index`, `processSteps_ok_index`, `linearView_cons`, `ancestorView_congr_walk`, `ancestorWalk_insert_fresh`, `ancestorHashAt_insert_fresh`, `isAncestorInIndex_linked`, the `LinearSetting` theorems `foundPrev`, `unknownHead`, `addToBlockIndex_eq`, `next`, `accept_ok_iff`, `ancestorWalk_linked`, `steps_ok_iff`, `walk` and `lookup_addHeaders`, `process_linear`, `process_height`, `lookup_addToBlockIndex`, `accept_no_failure`, `process_no_failure`, `accept_adjustedTime_mono`, `processSteps_adjustedTime_mono`, `process_adjustedTime_mono`, `ancestorWalk_last_zero`, `accept_complete`, `processSteps_complete`, `process_complete` |
+| `propext`, `Quot.sound` | `contextualViewDepth_antitone` |
+| `propext`, `Classical.choice`, `Quot.sound` | `lookup_addToBlockIndex_of_some`, `lookup_addHeaders_of_some`, `processSteps_eq_compose`, `processSteps_append`, `wellFormed_processSteps`, `processNewBlockHeaders_of_wellFormed`, `processNewBlockHeaders_of_not_wellFormed`, `process_append`, `process_error_suffix`, `process_prefix_ok`, `accept_ok_index`, `processSteps_ok_index`, `linearView_cons`, `ancestorView_congr_walk`, `ancestorWalk_insert_fresh`, `ancestorHashAt_insert_fresh`, `isAncestorInIndex_linked`, the `LinearSetting` theorems `foundPrev`, `unknownHead`, `addToBlockIndex_eq`, `next`, `accept_ok_iff`, `ancestorWalk_linked`, `steps_ok_iff`, `walk` and `lookup_addHeaders`, `process_linear`, `process_height`, `lookup_addToBlockIndex`, `accept_no_failure`, `process_no_failure`, `accept_adjustedTime_mono`, `processSteps_adjustedTime_mono`, `process_adjustedTime_mono`, `ancestorWalk_last_zero`, `accept_complete`, `processSteps_complete`, `process_complete` |

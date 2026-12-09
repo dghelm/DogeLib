@@ -324,7 +324,7 @@ Its hash and script reads use `ByteArray.copySlice` (`lean_byte_array_copy_slice
 `ByteArray.toList` also calls `ByteArray.get!` (`lean_byte_array_get`).
 
 `ByteSlice.size` subtracts its offsets, and `ByteSlice.take` and `ByteSlice.drop` use `ByteSlice.slice` to construct views.
-Those slice operations have no separate `@[extern]` or `@[implemented_by]` body in Lean `v4.35.0`.
+Those slice operations have no separate `@[extern]` or `@[implemented_by]` body in Lean `v4.36.0`.
 Only conversion of consumed hash or script bytes to a list copies bytes in this reader.
 
 ### B3. Native code during elaboration
@@ -406,7 +406,7 @@ Detection does not require attribution to a declaration that uses the axiom dire
 It does not check the kernel, and it does not show that the axioms are consistent.
 
 The check walks the dependencies itself and does not use `Lean.collectAxioms`.
-In Lean `v4.35.0`, `collectAxioms` can miss an axiom of an imported inductive type that only one of its constructors carries.
+In Lean `v4.36.0`, `collectAxioms` can miss an axiom of an imported inductive type that only one of its constructors carries.
 It can also miss one that only another type of the same mutual declaration carries.
 The check walks an inductive type, the other types of its declaration and all their constructors as one group.
 The self-test plants both cases.
@@ -434,11 +434,28 @@ In `DogeLib.Serialization.Proofs.CompactSize`, `toUInt8_lt_fd` and `toUInt8_ne_z
 No theorem across the seven default roots under `DogeLib` and `Refinement` uses them, by `lake exe check-decls`.
 The fixtures in `scripts/CheckDeclsTest` use them on purpose.
 
+#### Axiom sets with Lean `v4.36.0`
+
+With Lean `v4.36.0`, 679 theorems of `DogeLib` and `ProposalExamples` have another axiom set than with `v4.35.0`.
+Each set stays within the three allowed axioms, and no theorem changed its type.
+Two changes in Lean core cause the difference.
+
+Lean `v4.36.0` adds the instances `instLinearOrderPackageUInt8` to `instLinearOrderPackageUInt64`.
+In DogeLib, the comparison `≤` of `UInt8` in definitions such as `isDisabled` and `HeaderIndex.lookup` elaborates through them.
+The instance reaches `Classical.choice` through this chain: `instLinearOrderPackageUInt8`, `Std.LinearOrderPackage.ofLE`, `Std.LinearOrderPackage.ofLE._proof_2`, `Std.instLawfulOrderMaxOfIsLinearPreorderOfLawfulOrderLeftLeaningMax`, `Classical.propDecidable`, `Classical.choice`.
+670 theorems gain `Classical.choice`, and some of them also gain `propext` or `Quot.sound`.
+With these four instances removed from the dependency graph, none of the 670 reaches `Classical.choice`.
+
+Nine generated theorems lose `Classical.choice`: `inj`, `injEq` and `sizeOf_spec` of `DogeLib.Exports.Failure.request`, `DogeLib.Exports.Failure.spec` and `DogeLib.Exports.Operation.mk`.
+They are about the types `Failure` and `Operation`, which hold `Lean.Json` values.
+With `v4.35.0`, `Lean.Json` reached `Classical.choice` through the order of its object keys: `Json.obj` holds a `Std.TreeMap.Raw String Json compare`, and `String.compare` used `String.decidableLT`, `String.toList` and lemmas about UTF-8 decoding that use `Classical.propDecidable`.
+With `v4.36.0`, `String.compare` compares the UTF-8 bytes, and `Lean.Json` depends on `propext` and `Quot.sound` only.
+
 ### C3. Declarations the kernel did not check
 
 A metaprogram can add a declaration to the environment without the kernel checking it.
 
-`scripts/replay.sh` replays the declarations of each module of `DogeLib` into Lean's kernel, with the function `replayFromImports` of leanchecker in Lean `v4.35.0`.
+`scripts/replay.sh` replays the declarations of each module of `DogeLib` into Lean's kernel, with the function `replayFromImports` of leanchecker in Lean `v4.36.0`.
 The replay reads the private part of each module, so it checks the proof bodies again.
 The script replays every module: the root `DogeLib.lean` and each `.lean` file under `DogeLib/`.
 A second run replays the test-only library of the proposal examples in the same way, the root `tests/ProposalExamples.lean` and each `.lean` file under `tests/ProposalExamples/`.
@@ -455,7 +472,7 @@ An unchecked theorem in the root fails it, and so does one on the `namespace` li
 
 #### Stored inductive types (Lean issues 16730 and 16688)
 
-The replay function of Lean `v4.35.0`, `Kernel.Environment.replay`, sends each inductive declaration to the kernel, but never compares the stored inductive types with the ones that the kernel generates.
+The replay function of Lean `v4.36.0`, `Kernel.Environment.replay`, sends each inductive declaration to the kernel, but never compares the stored inductive types with the ones that the kernel generates.
 In a mutual declaration it sends the kernel the `numParams` of one member only.
 A metaprogram can store another member again with a changed `numParams` and `numIndices`, through the private `Lean.Kernel.Environment.add`, which adds a constant without the kernel check.
 A module that imports it reads the stored value.
@@ -467,7 +484,7 @@ Before this change, `scripts/replay.sh` at commit `7444635` accepted the forged 
 It requires each constant that the module stores, under its own name, to equal the constant in that environment in every field.
 For an inductive type the fields are `levelParams`, `type`, `numParams`, `numIndices`, `all`, `ctors`, `numNested`, `isRec`, `isUnsafe` and `isReflexive`.
 The comparison also covers constructors, recursors and every other kind of constant.
-It follows Lean pull request 16717, which is not part of Lean `v4.35.0`.
+It follows Lean pull request 16717, which is not part of Lean `v4.36.0`.
 There are two exceptions, both from the replay itself.
 The replay skips `unsafe` and `partial` constants, and so does the comparison.
 The replay skips a theorem that the imports hold with the same name, type, universe parameters and `all` field, and the comparison accepts it with those fields equal.

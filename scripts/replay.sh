@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replay every declaration of DogeLib into Lean's kernel with the replay function of leanchecker.
 # Adapted from EthLib, scripts/replay.sh at commit b4070a856 (CC0 1.0).
-# The changes are the library name, this note, the comments on Mathlib and on the crash of Lean v4.36.0,
+# The changes are the library name, this note, the comment on Mathlib, the example of the crash of Lean v4.36.0,
 # the argument LIBRARY, the module inventory, which replays every module without a source filter,
 # and the second planted fixture, a changed inductive type.
 #
@@ -18,6 +18,8 @@
 # It uses the same kernel as Lean, so it does not check the kernel itself.
 #
 # leanchecker replays every module whose name starts with its argument, in one process.
+# With more than one such module, leanchecker from Lean v4.36.0 can crash:
+# `lake env leanchecker DogeLib.Proposals.RelativeLockTime` ends with SIGSEGV.
 # So `scripts/ReplayModule.lean` calls its replay on one module alone, and each module has its own process.
 # Each replay loads all imports of its module and keeps that memory until it exits.
 # The script runs `REPLAY_JOBS` replays at a time.

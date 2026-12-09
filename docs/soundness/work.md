@@ -42,7 +42,7 @@ The 256-bit product at line 80 is reduced modulo 2^256, as Core reduces it.
 The finite-view caller checks coherent heights without establishing target validity.
 A claim about a validated chain still assumes that the previous block passed the required check.
 
-The axioms of the 45 theorems in `Work.Proofs.ArithUint256` and `Work.Proofs.Retarget`, by `#print axioms` with Lean `v4.35.0`:
+The axioms of the 45 theorems in `Work.Proofs.ArithUint256` and `Work.Proofs.Retarget`, by `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
@@ -110,7 +110,7 @@ The Lean tests do not compute scrypt or compare with compiled Core.
 A supplied-hash check does not establish that the hash is the correct scrypt digest, or that a header or AuxPoW is valid.
 [Header proof of work](headers.md#header-proof-of-work) supplies the scrypt digest and composes this check with the AuxPoW check.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems in `Work.Proofs.ProofOfWork` |
 | --- | --- |
@@ -136,7 +136,7 @@ The corresponding `*_ofArith` theorems start from every `ArithUint256` value.
 `mulLoop_value` accounts for the full product, including the final carry, for every word count and initial carry below 2^32.
 The exported multiplication theorem discards that carry modulo 2^256.
 
-The axioms of the 24 public theorems in `Work.Proofs.ArithUint256Words`, by `#print axioms` with Lean `v4.35.0`:
+The axioms of the 24 public theorems in `Work.Proofs.ArithUint256Words`, by `#print axioms` with Lean `v4.36.0`:
 All theorem names in this table are in `DogeLib.Work.ArithUint256.Words`.
 
 | Axioms | Theorems |
@@ -192,7 +192,7 @@ The expected quotients and exceptions come from Core's test file.
 This copy prevents repeated evaluation of function-valued words from earlier loop states.
 It adds Lean core vector and array operations to the compiled path (B2).
 
-The axioms of all 24 public theorems in `Work.Proofs.ArithUint256Division`, by `#print axioms` with Lean `v4.35.0`:
+The axioms of all 24 public theorems in `Work.Proofs.ArithUint256Division`, by `#print axioms` with Lean `v4.36.0`:
 All names in this table are in `DogeLib.Work.ArithUint256.Words`.
 
 | Axioms | Theorems |
@@ -259,7 +259,7 @@ All six D7 retarget cases run through the arithmetic function and both word entr
 The byte entry point starts from Core's mainnet hexadecimal limit.
 These expectations come from Core's tests and are not a comparison with Core's compiled code.
 
-The axioms of all 22 public theorems in `Work.Proofs.ArithUint256Compact`, `Work.Proofs.ArithUint256Bytes` and `Work.Proofs.RetargetWords`, by `#print axioms` with Lean `v4.35.0`:
+The axioms of all 22 public theorems in `Work.Proofs.ArithUint256Compact`, `Work.Proofs.ArithUint256Bytes` and `Work.Proofs.RetargetWords`, by `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
@@ -343,14 +343,13 @@ The test also requires target validity for all 312 headers with the selected mai
 Those finite checks establish the old-target bound for these inputs, but neither proof of work nor AuxPoW validity.
 They do not run Core or prove equivalence on other inputs.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
 | None | `getConsensus_mainnet`, `getConsensus_regtest` |
 | `propext` | `retargetInterval_after`, `blocksToGoBack_first`, `blocksToGoBack_later`, `recoverLastNonMinDifficulty_mem`, `retargetInterval_no_recovery` |
-| `propext`, `Quot.sound` | `getConsensus_testnet`, `retargetInterval_before`, `blocksToGoBack_le`, `retargetInterval_eq_record_of_nonretarget` |
-| `propext`, `Quot.sound` | `validateWorkView_cons_cons`, `length_of_validateWorkView`, `recoverLastNonMinDifficulty_congr_prefix`, `difficultyAdjustmentInterval_getConsensus_pos`, `recoverLastNonMinDifficulty_ok` |
+| `propext`, `Quot.sound` | `getConsensus_testnet`, `retargetInterval_before`, `blocksToGoBack_le`, `retargetInterval_eq_record_of_nonretarget`, `validateWorkView_cons_cons`, `length_of_validateWorkView`, `recoverLastNonMinDifficulty_congr_prefix`, `difficultyAdjustmentInterval_getConsensus_pos`, `recoverLastNonMinDifficulty_ok` |
 | `propext`, `Classical.choice`, `Quot.sound` | `getNextWorkRequired_genesis`, `getNextWorkRequired_minDifficulty`, `getNextWorkRequiredFromView_congr_prefix`, `nextWorkRequired_congr_prefix`, `nextWorkRequired_ok` |
 
 ## Median time past
@@ -404,7 +403,7 @@ The test compares those four medians with heights derived by hand.
 Thirteen synthetic cases cover even counts, times out of order, equal times, the UInt32 bounds and each adapter error, with hand-derived results.
 These checks do not run Core or prove equivalence on other inputs.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
@@ -460,7 +459,7 @@ No theorem says that a supplied chain work is the value that a node holds.
 These known-answer checks do not run Core.
 The [header-sequence comparison](../comparison-evidence.md#header-sequence-comparison-evidence) supplies separate finite evidence from Core's `AcceptBlockHeader`.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |

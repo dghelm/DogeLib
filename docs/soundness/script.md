@@ -47,7 +47,7 @@ It also runs `init` and `handOff` on one state with nonempty locals and raw stac
 Core itself does not run.
 
 The definitions add no hypothesis, axiom or execution boundary.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -92,13 +92,13 @@ Core itself does not run.
 These finite tests do not prove equivalence to compiled Core.
 
 The definitions add no axiom, cryptographic hypothesis or execution boundary.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `pushLengthBytes_length` | `propext` |
-| `readInstruction_pushEncoding` | `propext`, `Classical.choice`, `Quot.sound` |
-| `leValue_pushLengthBytes`, `pushHeader_encoding`, `findAndDelete_empty`, `dropMatches_decomposition`, `dropMatches_exhausted`, `findAndDeleteLoop_traversal`, `DeletionTraversal.zero`, `findAndDeleteLoop_empty`, `findAndDelete_eq_loop`, `findAndDelete_traversal`, `findAndDeleteLoop_malformed`, `effectiveScriptCode_nil`, `effectiveScriptCode_single`, `effectiveScriptCode_append` | `propext`, `Quot.sound` |
+| `leValue_pushLengthBytes` | `propext`, `Quot.sound` |
+| `readInstruction_pushEncoding`, `pushHeader_encoding`, `findAndDelete_empty`, `dropMatches_decomposition`, `dropMatches_exhausted`, `findAndDeleteLoop_traversal`, `DeletionTraversal.zero`, `findAndDeleteLoop_empty`, `findAndDelete_eq_loop`, `findAndDelete_traversal`, `findAndDeleteLoop_malformed`, `effectiveScriptCode_nil`, `effectiveScriptCode_single`, `effectiveScriptCode_append` | `propext`, `Classical.choice`, `Quot.sound` |
 
 The effective script code keeps the parsed-script hypothesis of the transformation-reference theorem.
 `readOp_pushEncoding`: `readOp` reads the push encoding of a payload shorter than 2^32 bytes as one instruction, and `scanOps_pushEncoding` follows.
@@ -107,7 +107,7 @@ For every signature list, the effective script code then parses completely.
 
 It needs no hypothesis on the signatures.
 A push of a signature of 2^32 bytes or more is longer than the script code, so it never matches.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -149,13 +149,12 @@ No request compares them directly, and the comparison covers only the requests t
 `OP_PICK`, `OP_ROLL` and the numeric opcodes in `Script.execOpcode` map a decode failure to `SCRIPT_ERR_UNKNOWN_ERROR`, as the `catch` of `EvalScript` does (D3, lines 1037 to 1040).
 [Script evaluation](#script-evaluation-one-evalscript-call) states how the numeric opcodes stay within the defined domain of Core's `int64_t` operators.
 The definitions add no hypothesis, axiom or execution boundary.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
-| `castToBool_concat` | `propext` |
-| `isMinimal_encode`, `natAbs_value_lt`, `decode_eq_ok_iff`, `decode_eq_overflow_iff`, `decode_eq_nonMinimal_iff`, `decode_false`, `decode_natAbs_lt`, `decode_default_natAbs_le`, `decode_five_natAbs_le`, `getint_eq_max_min`, `getint_of_ge`, `getint_of_le`, `castToBool_eq_false_iff_value`, `castToBool_eq_false_iff` | `propext`, `Quot.sound` |
-| `value_encode`, `isMinimal_iff_encode_value`, `encode_length_le_iff`, `encode_length_le_four`, `encode_add_length_le_five`, `encode_sub_length_le_five`, `decode_encode`, `decode_encode_default`, `decode_int64`, `getint_eq_self_iff`, `getint_mem`, `getint_decode_default`, `castToBool_encode` | `propext`, `Classical.choice`, `Quot.sound` |
+| `natAbs_value_lt`, `getint_eq_max_min`, `getint_of_ge`, `getint_of_le` | `propext`, `Quot.sound` |
+| `castToBool_concat`, `isMinimal_encode`, `decode_eq_ok_iff`, `decode_eq_overflow_iff`, `decode_eq_nonMinimal_iff`, `decode_false`, `decode_natAbs_lt`, `decode_default_natAbs_le`, `decode_five_natAbs_le`, `castToBool_eq_false_iff_value`, `castToBool_eq_false_iff`, `value_encode`, `isMinimal_iff_encode_value`, `encode_length_le_iff`, `encode_length_le_four`, `encode_add_length_le_five`, `encode_sub_length_le_five`, `decode_encode`, `decode_encode_default`, `decode_int64`, `getint_eq_self_iff`, `getint_mem`, `getint_decode_default`, `castToBool_encode` | `propext`, `Classical.choice`, `Quot.sound` |
 
 The supporting byte and little-endian lemmas of the module use the same three axioms or fewer.
 
@@ -235,12 +234,12 @@ Core itself does not run.
 The definitions add no hypothesis or axiom.
 The correspondence with Core covers a caller's stack of fewer than 2^31 items, each of at most `UINT_MAX` bytes.
 The two boundaries above are its only execution boundaries.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
-| `readInstruction_progress`, `evalScript_unsupportedFlags`, `evalScript_scriptSize`, `evalScript_flags_congr`, `evalLoop_atEnd`, `evalLoop_truncated`, `evalLoop_instruction`, the `evalInstruction_*` theorems except `evalInstruction_wellFormed`, `execOpcode_frame`, `execOpcode_flags_congr`, `execOpcode_checker_congr`, `checkSignatureEncoding_flags_congr`, `checkPubKeyEncoding_flags_congr`, `encode_ofBool`, the `execOpcode_*` effect, underflow and decode theorems, `numericOperand_ne_int64Min`, `numericOperand_add_one_le`, `numericOperand_sub_one_ge` | `propext`, `Quot.sound` |
-| `evalInstruction_wellFormed`, `evalLoop_ok`, `evalScript_ok`, `execOpcode_addSub_length`, `execOpcode_numeric_length_le_four`, `numericOperand_addSub_mem` | `propext`, `Classical.choice`, `Quot.sound` |
+| `readInstruction_progress` | `propext`, `Quot.sound` |
+| `evalScript_unsupportedFlags`, `evalScript_scriptSize`, `evalScript_flags_congr`, `evalLoop_atEnd`, `evalLoop_truncated`, `evalLoop_instruction`, the `evalInstruction_*` theorems, `execOpcode_frame`, `execOpcode_flags_congr`, `execOpcode_checker_congr`, `checkSignatureEncoding_flags_congr`, `checkPubKeyEncoding_flags_congr`, `encode_ofBool`, the `execOpcode_*` effect, underflow and decode theorems, `numericOperand_ne_int64Min`, `numericOperand_add_one_le`, `numericOperand_sub_one_ge`, `evalLoop_ok`, `evalScript_ok`, `execOpcode_addSub_length`, `execOpcode_numeric_length_le_four`, `numericOperand_addSub_mem` | `propext`, `Classical.choice`, `Quot.sound` |
 
 ## Script evaluation: parts of a run
 
@@ -337,14 +336,14 @@ Its `run` gives `STACK_SIZE` when the push of `h` would leave more than 1,000 it
 
 These theorems are about `evalLoop` and `evalInstruction`.
 They add no hypothesis about Core and no axiom, and they inherit the boundaries of [Script evaluation, one `EvalScript` call](#script-evaluation-one-evalscript-call).
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
-| `EvalResult.andThen_ok`, `EvalResult.andThen_rejected`, `EvalResult.andThen_unsupported`, `SkippedBlock.lift`, `SkippedBlock.conditional` | None |
-| `counterSlot_length`, `instructionEncoding_opcode`, `fExec_eq_false_iff`, `SkippedBlock.opcode` | `propext` |
-| `evalUntil_of_le`, `evalUntil_atEnd`, `evalUntil_truncated`, `evalUntil_instruction`, `evalLoop_eq_evalUntil_andThen`, `evalUntil_eq_evalUntil_andThen`, `evalLoop_of_evalUntil_ok`, `evalUntil_of_evalUntil_ok`, `evalUntil_step`, `evalUntil_ok_stackLimit`, `countOp_eq_add`, `evalInstruction_run`, `pushHeader_cons_opcode_le`, `pushOpcode_skipFacts`, `evalLoop_append`, `effectiveScriptCode_append_shift`, `readInstruction_append_shift`, `execOpcode_append_shift`, `evalInstruction_append_shift`, `evalLoop_append_shift`, `SkippedBlock.push`, `counterSlotsOps_hashGuard` | `propext`, `Quot.sound` |
-| `evalUntil_ok_pc`, `evalUntil_ok_wellFormed`, `evalUntil_ok_pc_eq`, `evalLoop_eq_evalUntil_length`, `readInstruction_of_drop`, `readInstruction_opcode`, `evalUntil_op`, `evalUntil_push`, `evalUntil_append_ok_pc`, `evalLoop_append_right`, `evalUntil_skippedBlock`, `evalUntil_skipped`, `evalUntil_else_skipped`, `evalUntil_if_skipped`, `evalUntil_counterTail`, `evalUntil_counterSlot_false`, `evalUntil_counterSlot_enter`, `evalUntil_counterSlot_true`, `evalUntil_counterSlots`, `hashGuardSlot_sound`, `hashGuardSlots_sound`, `evalUntil_hashGuardSlots` | `propext`, `Classical.choice`, `Quot.sound` |
+| `EvalResult.andThen_ok`, `EvalResult.andThen_rejected`, `EvalResult.andThen_unsupported` | None |
+| `counterSlot_length`, `instructionEncoding_opcode`, `fExec_eq_false_iff` | `propext` |
+| `countOp_eq_add`, `pushHeader_cons_opcode_le`, `readInstruction_append_shift`, `counterSlotsOps_hashGuard` | `propext`, `Quot.sound` |
+| `SkippedBlock.lift`, `SkippedBlock.conditional`, `SkippedBlock.opcode`, `evalUntil_of_le`, `evalUntil_atEnd`, `evalUntil_truncated`, `evalUntil_instruction`, `evalLoop_eq_evalUntil_andThen`, `evalUntil_eq_evalUntil_andThen`, `evalLoop_of_evalUntil_ok`, `evalUntil_of_evalUntil_ok`, `evalUntil_step`, `evalUntil_ok_stackLimit`, `evalInstruction_run`, `pushOpcode_skipFacts`, `evalLoop_append`, `effectiveScriptCode_append_shift`, `execOpcode_append_shift`, `evalInstruction_append_shift`, `evalLoop_append_shift`, `SkippedBlock.push`, `evalUntil_ok_pc`, `evalUntil_ok_wellFormed`, `evalUntil_ok_pc_eq`, `evalLoop_eq_evalUntil_length`, `readInstruction_of_drop`, `readInstruction_opcode`, `evalUntil_op`, `evalUntil_push`, `evalUntil_append_ok_pc`, `evalLoop_append_right`, `evalUntil_skippedBlock`, `evalUntil_skipped`, `evalUntil_else_skipped`, `evalUntil_if_skipped`, `evalUntil_counterTail`, `evalUntil_counterSlot_false`, `evalUntil_counterSlot_enter`, `evalUntil_counterSlot_true`, `evalUntil_counterSlots`, `hashGuardSlot_sound`, `hashGuardSlots_sound`, `evalUntil_hashGuardSlots` | `propext`, `Classical.choice`, `Quot.sound` |
 
 ## Script signature and public-key encoding
 
@@ -395,14 +394,14 @@ Core itself does not run in these tests.
 The Core comparison of `script.eval` and `script.verify_legacy` reaches these checks only through the signature opcodes of the scripts that it sends ([docs/comparison-evidence.md](../comparison-evidence.md#the-comparison)).
 No request compares an encoding check directly, and the comparison covers only the requests that it sends.
 The definitions add no hypothesis, axiom or execution boundary.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `secp256k1HalfOrder_eq`, `secp256k1Order_lt`, `overflowExample_order_le`, `overflowExample_highS` | None |
 | `laxScalars_of_lt` | `propext` |
-| `checkLowS_iff`, `checkSignatureEncoding_eq`, `checkSignatureEncoding_nil`, `checkSignatureEncoding_of_flags`, `checkSignatureEncoding_eq_sigDer_iff`, `checkSignatureEncoding_eq_sigHighS_iff`, `checkSignatureEncoding_eq_sigHashtype_iff`, `checkSignatureEncoding_error`, `isLowDerSignature_ne_sigDer`, `isDefinedHashtypeSignature_iff`, `checkPubKeyEncoding_eq_error_iff`, `laxScalars_of_le`, `overflowExample_isValidSignatureEncoding` | `propext`, `Quot.sound` |
-| `isValidSignatureEncoding_iff`, `laxStore_eq`, `parseDerLax_derBody`, `parseDerLax_dropLast_of_isValidSignatureEncoding`, `parseDerLaxWith_eq`, `checkLowS_derBody_iff`, `checkLowS_derBody_of_overflow`, `checkSignatureEncoding_overflowExample`, `isCompressedOrUncompressedPubKey_iff`, `isValidPubKey_of_isCompressedOrUncompressedPubKey` | `propext`, `Classical.choice`, `Quot.sound` |
+| `isDefinedHashtypeSignature_iff`, `laxScalars_of_le` | `propext`, `Quot.sound` |
+| `checkLowS_iff`, `checkSignatureEncoding_eq`, `checkSignatureEncoding_nil`, `checkSignatureEncoding_of_flags`, `checkSignatureEncoding_eq_sigDer_iff`, `checkSignatureEncoding_eq_sigHighS_iff`, `checkSignatureEncoding_eq_sigHashtype_iff`, `checkSignatureEncoding_error`, `isLowDerSignature_ne_sigDer`, `checkPubKeyEncoding_eq_error_iff`, `overflowExample_isValidSignatureEncoding`, `isValidSignatureEncoding_iff`, `laxStore_eq`, `parseDerLax_derBody`, `parseDerLax_dropLast_of_isValidSignatureEncoding`, `parseDerLaxWith_eq`, `checkLowS_derBody_iff`, `checkLowS_derBody_of_overflow`, `checkSignatureEncoding_overflowExample`, `isCompressedOrUncompressedPubKey_iff`, `isValidPubKey_of_isCompressedOrUncompressedPubKey` | `propext`, `Classical.choice`, `Quot.sound` |
 
 The supporting byte and big-endian lemmas of the module use the same three axioms or fewer.
 
@@ -475,14 +474,14 @@ The corpus runners above add the 925 inside-milestone records of `script_tests.j
 
 The oracle's `script.eval` can select `baseChecker`, and its legacy operation can select a transaction checker.
 The transaction checker uses `coreVerifier`, so finite Core comparisons also cover signature-opcode results that verify a signature.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `baseChecker_checkSig`, `tail_sublist_of_cons` | None |
 | `PairsMatch.length_eq`, `orderedMatch_length`, `multisigLoop_ok`, `multisigLoop_error` | `propext` |
-| `transactionChecker_invalidKey`, `transactionChecker_emptySig`, `transactionChecker_verify`, `transactionChecker_verify_congr`, `transactionChecker_checkSig_fixed`, `transactionChecker_checkSig_fixed_congr`, `greedyMatchNoExit_iff`, `greedyMatchNoExit_short`, `greedyMatch_eq_noExit`, `greedyMatch_iff`, `execOpcode_signature_none`, `execOpcode_checkSig`, `execOpcode_checkMultisig`, the `checkSigStep_*` and `checkMultisigStep_*` theorems except `checkMultisigStep_matching_pushOrder`, `multisigCheck_ok`, `multisigLoop_multisigCheck_error`, `evalInstruction_signature_skipped` | `propext`, `Quot.sound` |
-| `pairsMatch_append`, `pairsMatch_reverse`, `orderedMatch_reverse`, `checkMultisigStep_matching_pushOrder` | `propext`, `Classical.choice`, `Quot.sound` |
+| `greedyMatchNoExit_iff`, `greedyMatchNoExit_short`, `greedyMatch_eq_noExit`, `greedyMatch_iff` | `propext`, `Quot.sound` |
+| `transactionChecker_invalidKey`, `transactionChecker_emptySig`, `transactionChecker_verify`, `transactionChecker_verify_congr`, `transactionChecker_checkSig_fixed`, `transactionChecker_checkSig_fixed_congr`, `execOpcode_signature_none`, `execOpcode_checkSig`, `execOpcode_checkMultisig`, the `checkSigStep_*` and `checkMultisigStep_*` theorems except `checkMultisigStep_matching_pushOrder`, `multisigCheck_ok`, `multisigLoop_multisigCheck_error`, `evalInstruction_signature_skipped`, `pairsMatch_append`, `pairsMatch_reverse`, `orderedMatch_reverse`, `checkMultisigStep_matching_pushOrder` | `propext`, `Classical.choice`, `Quot.sound` |
 
 ## Script lock times and `VerifyScript`
 
@@ -532,21 +531,21 @@ That the definitions are Core's rests on a reading of D3, D4, D24 and D48 (A1), 
 `lake test` runs 38 lock-time cases, 20 `verifyScript` cases, 11 `isPushOnly` cases and 3 `verifyLegacySpend` cases, with results written by hand from those sources.
 On `script_tests.json`, `verifyScript` with `transactionChecker` and `coreVerifier` agrees with Core's expected result on 925 records and disagrees on none.
 The oracle exposes `verifyScript` through `script.verify_legacy`, with base and transaction checker selections.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `baseChecker_checkLockTime`, `baseChecker_checkSequence` | None |
-| `lockTimeSatisfied_iff`, `InputContext.getElem?_index` | `propext` |
-| `transactionChecker_checkLockTime`, `transactionChecker_checkSequence`, `transactionChecker_checkLockTime_none`, `transactionChecker_checkSequence_none`, `sequenceSatisfied_iff`, `checkLockTimeStep_next`, `checkSequenceStep_next`, the `execOpcode_cltv*` and `execOpcode_csv*` theorems, `execOpcode_checker_congr`, `execOpcode_script_congr`, `isPushOnlyFrom_atEnd`, `isPushOnlyFrom_truncated`, `isPushOnlyFrom_instruction`, `verifyScript_unsupportedFlags`, `hasFlag_sigPushOnly_eq_false`, `hasFlag_cleanStack_eq_false`, `hasFlag_witness_eq_false`, `verifyScript_noP2sh`, `verifyScript_p2sh`, `verifyScript_p2sh_notPushOnly`, `verifyLegacySpend_eq` | `propext`, `Quot.sound` |
-| `isPushOnlyFrom_iff`, `isPushOnly_iff`, `isPayToScriptHash_iff`, `evalScript_p2shTemplate`, `evalScript_p2shTemplate_nil`, `verifyScript_p2sh_saved_ne_nil`, `verifyScript_p2sh_hash`, `verifyScript_p2sh_hash_ne` | `propext`, `Classical.choice`, `Quot.sound` |
+| `InputContext.getElem?_index` | `propext` |
+| `sequenceSatisfied_iff`, `isPushOnlyFrom_atEnd`, `isPushOnlyFrom_truncated`, `isPushOnlyFrom_instruction` | `propext`, `Quot.sound` |
+| `lockTimeSatisfied_iff`, `transactionChecker_checkLockTime`, `transactionChecker_checkSequence`, `transactionChecker_checkLockTime_none`, `transactionChecker_checkSequence_none`, `checkLockTimeStep_next`, `checkSequenceStep_next`, the `execOpcode_cltv*` and `execOpcode_csv*` theorems, `execOpcode_checker_congr`, `execOpcode_script_congr`, `verifyScript_unsupportedFlags`, `hasFlag_sigPushOnly_eq_false`, `hasFlag_cleanStack_eq_false`, `hasFlag_witness_eq_false`, `verifyScript_noP2sh`, `verifyScript_p2sh`, `verifyScript_p2sh_notPushOnly`, `verifyLegacySpend_eq`, `isPushOnlyFrom_iff`, `isPushOnly_iff`, `isPayToScriptHash_iff`, `evalScript_p2shTemplate`, `evalScript_p2shTemplate_nil`, `verifyScript_p2sh_saved_ne_nil`, `verifyScript_p2sh_hash`, `verifyScript_p2sh_hash_ne` | `propext`, `Classical.choice`, `Quot.sound` |
 
 `InputContext.ofDecoded`, in `DogeLib.Script.Proofs.Verify`, builds the input context of an input of a transaction that `decodeBaseComplete` read.
 The caller supplies an index below the number of inputs.
 `Transaction.decodeBaseComplete_eq_ok_iff` and `Transaction.readBase_eq_ok_iff` give `WithinMaxSize`, and so the two count bounds.
 `verifyLegacySpend_ofDecoded` unfolds the spend predicate on it to `verifyScript` with `transactionChecker` for the index.
 The definition lives in the proof library, because `WithinMaxSize` does.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -646,15 +645,14 @@ Core's compiled code supplies the verdicts of 25 signed spends of one 2-of-3 ins
 `lake test` and the live Core comparison check DogeLib against them, as [B4](../../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries) states.
 They cover the three signer pairs, the recovery branch and the recorded mutations.
 They are finite evidence for that instance, not a theorem about other keys, lock times, transactions or flags.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
-| `multisigVisits_cons`, `greedyMatch_cons`, `smallIntOpcode_facts` | None |
-| `multisigLoop_cons`, `multisigLoop_visits_error`, `pushEncoding_small`, `countOp_small`, `multisigRecoveryScript_eq`, `trueTop_boolBytes` | `propext` |
-| `multisigLoop_visits_ok`, `multisigLoop_ok_visits`, `checkSignatureEncoding_ok_iff`, `checkPubKeyEncoding_ok_iff`, `multisigCheck_eq_ok_iff`, `sigAccepted_iff`, `sigAccepted_of_checkSig`, `multisigRecoveryScript_length`, `checkSigStep_recovery`, `effectiveScriptCode_length_le`, `transactionChecker_checkSig_ne_none`, `hash160_toList_length`, `verifyLegacySpend_scriptSig_rejected`, `verifyLegacySpend_scriptSig_unsupported` and the other layout lemmas | `propext`, `Quot.sound` |
-| `multisigRecovery_sound`, `multisigRecovery_ordinary_complete`, `multisigRecovery_recovery_complete`, `multisigRecovery_accepted_iff`, `multisigRecovery_twoOfThree_accepted_iff`, `multisigRecovery_ordinary_unsupported`, `multisigRecovery_recovery_unsupported`, `multisigRecovery_lockTime_lt`, `multisigRecovery_lockTime_ge_threshold`, `multisigRecovery_finalSequence`, `multisigRecovery_accepted_lockTime_lt`, `multisigRecoveryScript_twoOfThree` and the evaluation lemmas | `propext`, `Classical.choice`, `Quot.sound` |
-| `multisigRecoveryScript_length_le`, `ordinaryCode_length_lt`, `recoveryCode_length_lt` | `propext`, `Quot.sound` |
+| `multisigVisits_cons`, `greedyMatch_cons` | None |
+| `multisigLoop_cons`, `multisigLoop_visits_error`, `pushEncoding_small`, `multisigRecoveryScript_eq` | `propext` |
+| `multisigLoop_visits_ok`, `multisigLoop_ok_visits`, `multisigRecoveryScript_length`, `multisigRecoveryScript_length_le`, `hash160_toList_length` and the other layout lemmas | `propext`, `Quot.sound` |
+| `smallIntOpcode_facts`, `countOp_small`, `verifyLegacySpend_scriptSig_unsupported`, `trueTop_boolBytes`, `checkSignatureEncoding_ok_iff`, `checkPubKeyEncoding_ok_iff`, `multisigCheck_eq_ok_iff`, `sigAccepted_iff`, `sigAccepted_of_checkSig`, `checkSigStep_recovery`, `effectiveScriptCode_length_le`, `transactionChecker_checkSig_ne_none`, `verifyLegacySpend_scriptSig_rejected`, `ordinaryCode_length_lt`, `recoveryCode_length_lt`, `multisigRecovery_sound`, `multisigRecovery_ordinary_complete`, `multisigRecovery_recovery_complete`, `multisigRecovery_accepted_iff`, `multisigRecovery_twoOfThree_accepted_iff`, `multisigRecovery_ordinary_unsupported`, `multisigRecovery_recovery_unsupported`, `multisigRecovery_lockTime_lt`, `multisigRecovery_lockTime_ge_threshold`, `multisigRecovery_finalSequence`, `multisigRecovery_accepted_lockTime_lt`, `multisigRecoveryScript_twoOfThree` and the evaluation lemmas | `propext`, `Classical.choice`, `Quot.sound` |
 | `scanOps_cons_opcode`, `keys_scanOps`, `redeemTail_scanOps`, `multisigRecoveryScript_scanOps`, `ordinaryCode_scanOps`, `recoveryCode_scanOps`, `transactionChecker_verify_reference`, `sigAccepted_iff_reference`, `MultisigRecoverySpend.sigAccepted_ordinary_iff_reference`, `MultisigRecoverySpend.sigAccepted_recovery_iff_reference`, `MultisigRecoverySpend.checkSig_ordinary_reference`, `MultisigRecoverySpend.checkSig_recovery_reference` | `propext`, `Classical.choice`, `Quot.sound` |
 | `MultisigRecoverySpend.sigAccepted_ordinary_allOnly_commits`, `MultisigRecoverySpend.sigAccepted_recovery_allOnly_commits` | `propext`, `Classical.choice`, `Quot.sound` |
 
@@ -745,15 +743,15 @@ Core's compiled code supplies the verdicts of the 44 records of [`fixed-digest.j
 The records reuse one signature of each key in other transactions, at another index, with no outputs, and with another script code.
 They include the boundary of one more output, where Core rejects the same signature.
 They are finite evidence for these scripts and keys, not a theorem about Core.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `SignatureChecker.Extends.refl` | None |
-| `EvalResult.Decided.ne_unsupported`, `VerifyResult.Decided.ne_unsupported`, `forall_byte_of_forall_lt`, `multisigLoop_error_mem`, `pushOpcode_facts` | `propext` |
+| `EvalResult.Decided.ne_unsupported`, `VerifyResult.Decided.ne_unsupported`, `forall_byte_of_forall_lt`, `multisigLoop_error_mem` | `propext` |
 | `pushHeader_opcode_le` | `Quot.sound` |
-| `checkSigStep_checker_extends`, `multisigCheck_checker_extends`, `multisigLoop_extends`, `checkMultisigStep_checker_extends`, `checkLockTimeStep_checker_extends`, `checkSequenceStep_checker_extends`, `execOpcode_checker_extends`, `evalInstruction_checker_extends`, `evalScript_checker_extends`, `verifyScript_checker_extends`, `verifyScript_checker_congr`, `verifyScript_decided`, `transactionChecker_extends_fixedDigestChecker`, `fixedDigestChecker_checkSig_ne_none`, `verifyLegacySpend_eq_fixedDigest`, `verifyLegacySpend_fixedDigest_congr`, `multisigCheck_ne_unsupported`, `checkSigStep_ne_unsupported`, `isPayToScriptHash_multisigScript` | `propext`, `Quot.sound` |
-| `evalLoop_pushScript`, `evalScript_pushScript`, `evalScript_p2pkh_decided`, `evalScript_multisigScript_decided`, `verifyLegacySpend_p2pkh_fixedDigest`, `verifyLegacySpend_multisig_fixedDigest`, `verifyLegacySpend_p2shMultisig_fixedDigest`, `coreVerifier_legacyOne_ne_none` | `propext`, `Classical.choice`, `Quot.sound` |
+| `multisigLoop_extends` | `propext`, `Quot.sound` |
+| `pushOpcode_facts`, `checkSigStep_checker_extends`, `multisigCheck_checker_extends`, `checkMultisigStep_checker_extends`, `checkLockTimeStep_checker_extends`, `checkSequenceStep_checker_extends`, `execOpcode_checker_extends`, `evalInstruction_checker_extends`, `evalScript_checker_extends`, `verifyScript_checker_extends`, `verifyScript_checker_congr`, `verifyScript_decided`, `transactionChecker_extends_fixedDigestChecker`, `fixedDigestChecker_checkSig_ne_none`, `verifyLegacySpend_eq_fixedDigest`, `verifyLegacySpend_fixedDigest_congr`, `multisigCheck_ne_unsupported`, `checkSigStep_ne_unsupported`, `isPayToScriptHash_multisigScript`, `evalLoop_pushScript`, `evalScript_pushScript`, `evalScript_p2pkh_decided`, `evalScript_multisigScript_decided`, `verifyLegacySpend_p2pkh_fixedDigest`, `verifyLegacySpend_multisig_fixedDigest`, `verifyLegacySpend_p2shMultisig_fixedDigest`, `coreVerifier_legacyOne_ne_none` | `propext`, `Classical.choice`, `Quot.sound` |
 
 ## Script worked property: malleability of a `scriptSig`
 
@@ -878,12 +876,12 @@ That run of 2026-11-30 is recorded in the test file. No committed comparison rep
 ### Axioms
 
 The definitions of the three modules add no hypothesis, axiom or execution boundary.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
-| `Transaction.txid_ne_or_collision`, `connectScriptFlags_facts` | `propext`, `Quot.sound` |
-| `legacySignatureHashPlan_eq_of_scriptSigs`, `legacySignatureHash_eq_of_scriptSigs`, `Transaction.withScriptSig_txid_ne_or_collision`, `transactionChecker_eq_of_allFields`, `verifyLegacySpend_eq_of_allFields`, `evalScript_pushScript_exact`, `verifyScript_p2pkh`, `effectiveScriptCode_p2pkh`, `verifyScript_multisig`, `verifyScript_p2shMultisig`, `negateS_spec`, `checkLowS_negateS`, `verifyLegacySpend_p2pkh_negateS`, `verifyLegacySpend_p2pkh_extraPushes`, `verifyLegacySpend_multisig_dummy`, `verifyLegacySpend_p2shMultisig_dummy`, `verifyScript_p2pkh_lowS`, `verifyScript_multisig_nullDummy`, `checkInputScripts_withScriptSig`, `checkInputScripts_p2pkh_negateS`, `checkInputScripts_p2pkh_extraPushes`, `checkInputScripts_multisig_dummy`, `checkInputScripts_p2shMultisig_dummy` | `propext`, `Classical.choice`, `Quot.sound` |
+| `Transaction.txid_ne_or_collision` | `propext`, `Quot.sound` |
+| `connectScriptFlags_facts`, `legacySignatureHashPlan_eq_of_scriptSigs`, `legacySignatureHash_eq_of_scriptSigs`, `Transaction.withScriptSig_txid_ne_or_collision`, `transactionChecker_eq_of_allFields`, `verifyLegacySpend_eq_of_allFields`, `evalScript_pushScript_exact`, `verifyScript_p2pkh`, `effectiveScriptCode_p2pkh`, `verifyScript_multisig`, `verifyScript_p2shMultisig`, `negateS_spec`, `checkLowS_negateS`, `verifyLegacySpend_p2pkh_negateS`, `verifyLegacySpend_p2pkh_extraPushes`, `verifyLegacySpend_multisig_dummy`, `verifyLegacySpend_p2shMultisig_dummy`, `verifyScript_p2pkh_lowS`, `verifyScript_multisig_nullDummy`, `checkInputScripts_withScriptSig`, `checkInputScripts_p2pkh_negateS`, `checkInputScripts_p2pkh_extraPushes`, `checkInputScripts_multisig_dummy`, `checkInputScripts_p2shMultisig_dummy` | `propext`, `Classical.choice`, `Quot.sound` |
 
 The table has every theorem with a `theorem_tag` in the three modules, and the template results that they use.
 The declaration check covers the other lemmas of the modules, which use the same three axioms or fewer.

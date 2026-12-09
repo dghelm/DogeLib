@@ -58,7 +58,7 @@ def nativeOwner? (env : Environment) (a : Name) : Option Name := do
   let owner := (cs.takeWhile (· != `_native)).foldl (· ++ ·) .anonymous
   guard (cs.length > owner.components.length + 1 && owner != a)
   -- Module proof bodies give generated axioms a private prefix even for public theorems.
-  -- Lean v4.35.0, `Lean.Meta.nativeEqTrue` in Lean/Meta/Native.lean.
+  -- Lean v4.36.0, `Lean.Meta.nativeEqTrue` in Lean/Meta/Native.lean.
   -- Prefer an existing private owner before resolving the corresponding public name.
   let owner := if env.contains owner then owner else privateToUserName owner
   guard (env.contains owner)
@@ -73,7 +73,7 @@ def isNativeAxiom (env : Environment) (n : Name) : Bool :=
 /-- The module that defines `n`. -/
 def moduleOf? (env : Environment) (n : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? n
-  -- Lean v4.35.0 `EnvironmentHeader.moduleNames` maps this array on every call.
+  -- In Lean v4.35.0, `EnvironmentHeader.moduleNames` mapped this array on every call. Lean v4.36.0 stores it.
   return (← env.header.modules[idx.toNat]?).module
 
 /-- Whether `n` is defined in a module under `scope`. -/
@@ -127,7 +127,7 @@ def inductiveGroup (env : Environment) (c : ConstantInfo) : Array Name :=
 
 /-- Every axiom that `n` depends on, memoized.
 
-`Lean.collectAxioms` of Lean v4.35.0 is not used.
+`Lean.collectAxioms` of Lean v4.36.0 is not used.
 It can reach an inductive type from a constructor.
 It then caches the type without the axioms that only its constructors carry.
 The same happens to a type of a mutual declaration reached from another type of it.
@@ -240,7 +240,7 @@ def inductiveOwner? (env : Environment) (scope : Name) : Name → Option Name
 
 /-- Why the stored inductive type `v` disagrees with the constants of its declaration, if it does.
 
-A metaprogram can store an `InductiveVal` with other values than the kernel generated, and the kernel replay of Lean v4.35.0 does not compare them (Lean issue 16730).
+A metaprogram can store an `InductiveVal` with other values than the kernel generated, and the kernel replay of Lean v4.36.0 does not compare them (Lean issue 16730).
 The kernel trusts the stored `numParams` when it types a projection, so a wrong value can prove `False`.
 The kernel replay of `scripts/replay.sh` compares every field.
 This check is weaker and needs no replay.
@@ -453,7 +453,7 @@ unsafe def run (args : List String) : IO UInt32 := do
     else pure []
   initSearchPath (← findSysroot) refinementPaths
   -- `loadExts := true` is essential: without it the `@[csimp]` table, among others, stays empty.
-  -- Lean v4.35.0 `Lean.importModules`: `.private` loads every private proof body.
+  -- Lean v4.36.0 `Lean.importModules`: `.private` loads every private proof body.
   -- Exported artifacts alone cannot reveal a theorem's full dependencies.
   enableInitializersExecution
   let env ← try

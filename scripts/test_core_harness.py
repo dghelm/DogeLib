@@ -20,6 +20,11 @@ THRESHOLD_ACTIVE for CSV in Core's version-bits cache (design record 0012,
 section 10.2). A request without the argument, after a request with it, must
 get the baseline result, which the oracle also gives. Below height 10,080 the
 seed has the null cache key, which a block without a predecessor also reads.
+
+Hexadecimal arguments: a value that is not a string, an odd number of UTF-8
+bytes and a character that is not a hexadecimal digit each give a request
+error, with the same message in the oracle and the harness. The message is
+free text outside the format, but a comparison of refusals needs one wording.
 """
 
 import copy
@@ -162,7 +167,17 @@ def main():
             lean = run(oracle, [req])[0]
             check({k: v for k, v in lean.get('ok', {}).items() if k != 'diagnostic'} == expected,
                   f'forced CSV case {i}: oracle {lean}, expected {expected}')
-    print(f'{len(cases)} verdict cases, {len(exits)} state checks and {len(seeded)} forced CSV state checks, 0 failures')
+    # argHex of both programs: the type, then the number of UTF-8 bytes, then the digits.
+    hex_cases = [(5, 'must be a string of hexadecimal digits'), ('abc', 'must have an even number of hexadecimal digits'),
+                 ('zz', 'must contain only hexadecimal digits'), ('0g', 'must contain only hexadecimal digits'),
+                 ('\u00e9', 'must contain only hexadecimal digits'), ('\u00e9a', 'must have an even number of hexadecimal digits')]
+    hex_requests = [dict(id=i, op='tx.decode_base', bytes_hex=value) for i, (value, _) in enumerate(hex_cases)]
+    for side, program in (('oracle', oracle), ('harness', harness)):
+        for (value, words), answer in zip(hex_cases, run(program, hex_requests)):
+            check(answer.get('error') == dict(kind='request', message=f'argument bytes_hex {words}'),
+                  f'hexadecimal argument {value!r}: {side} gave {answer}')
+    print(f'{len(cases)} verdict cases, {len(exits)} state checks, {len(seeded)} forced CSV state checks and '
+          f'{len(hex_cases)} hexadecimal argument errors, 0 failures')
 
 
 if __name__ == '__main__':

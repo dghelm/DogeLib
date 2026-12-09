@@ -84,12 +84,17 @@ def arg (args : Args) (key : String) : Except Failure Json :=
   | some v => .ok v
   | none => .error (.request s!"missing argument {key}")
 
-/-- Argument `key` as a byte string written in hexadecimal. -/
+/-- Argument `key` as a byte string written in hexadecimal.
+The checks and their messages are those of `argHex` in the Core harness. The value must be a string
+with an even number of UTF-8 bytes, as `std::string::size` counts them, and only hexadecimal digits.
+The checks run in that order. -/
 def argHex (args : Args) (key : String) : Except Failure (List UInt8) := do
   let .str s ← arg args key | throw (.request s!"argument {key} must be a string of hexadecimal digits")
+  if s.utf8ByteSize % 2 ≠ 0 then
+    throw (.request s!"argument {key} must have an even number of hexadecimal digits")
   match bytesOfHexChars s.toList with
   | some bs => return bs
-  | none => throw (.request s!"argument {key} must have an even number of hexadecimal digits and no other character")
+  | none => throw (.request s!"argument {key} must contain only hexadecimal digits")
 
 /-- The integer value of a JSON number, or `none` when its value has a fractional part. -/
 def integerOf? (n : JsonNumber) : Option Int :=

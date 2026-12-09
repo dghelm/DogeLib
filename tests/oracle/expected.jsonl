@@ -43,7 +43,7 @@
 {"id": "hash-type-below", "error": {"kind": "request"}}
 {"id": "hash-type-2^32", "error": {"kind": "request"}}
 {"id": "index-5e-1", "error": {"kind": "request"}}
-{"id": "dup-a", "ok": {"value": "252", "consumed": 1, "rest_hex": ""}}
+{"id": null, "error": {"kind": "request"}}
 {"id": {"k": [1, "x"]}, "ok": {"format": "dogelib-oracle/1"}}
 {"id": null, "ok": {"format": "dogelib-oracle/1"}}
 {"id": null, "error": {"kind": "request"}}

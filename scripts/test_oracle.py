@@ -260,6 +260,11 @@ def check_process(oracle: str) -> int:
     expect("one request, input open", '{"id":1,"op":"oracle.version"}\n',
            lambda r: r == {"id": 1, "ok": {"format": "dogelib-oracle/1"}})
     expect("malformed line", '{"id":2,\n', lambda r: r["id"] is None and r["error"]["kind"] == "request")
+    # Lean core's JSON parser rejects a repeated key, at the top level and in a nested object (docs/oracle.md).
+    for step, line in (("repeated key", '{"id":3,"op":"oracle.version","op":"oracle.version"}\n'),
+                       ("repeated nested key", '{"id":{"k":1,"k":2},"op":"oracle.version"}\n')):
+        expect(step, line, lambda r: r["id"] is None and r["error"]["kind"] == "request"
+               and r["error"]["message"].startswith("invalid JSON"))
     expect("blank lines, then a request", '\n  \n{"id":"three","op":"oracle.version"}\n',
            lambda r: r == {"id": "three", "ok": {"format": "dogelib-oracle/1"}})
     proc.stdin.write('{"id":null,"op":"oracle.version"}')

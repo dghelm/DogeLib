@@ -285,9 +285,12 @@ theorem connectBlock_agree {verify : SignatureVerifier} {fJustCheck : Bool} {ctx
 `validateBlock` is this function at `genesisHash? .mainnet` (`validateBlock_eq_at`).
 
 The definition exists for the proofs of this module alone.
-A proof that unfolds `validateBlock` makes the kernel compare its body with a term.
-The kernel then evaluates the first test of the body, and with it the hash of the genesis block from its hexadecimal string, which takes minutes.
+A proof that unfolds the whole of `validateBlock` makes the kernel compare its body with a term.
+The kernel then evaluates the first test of the body, which compares the hash of the header with the concrete hash of the genesis block.
+That fails with `deep recursion detected`, after minutes.
+The hexadecimal string of the hash is not the cost: `decide` evaluates `genesisHash? .mainnet` in about one second.
 With the hash as a variable, that evaluation stops at once.
+
 The body applies the matchers of `validateBlock` by name, so that the two bodies are equal term by term and the kernel compares them without evaluation.
 -/
 def validateBlockAt (g : Option Hash256) (verify : SignatureVerifier) (fCheckPOW fCheckMerkleRoot : Bool)

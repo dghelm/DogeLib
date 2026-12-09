@@ -18,6 +18,7 @@ public import DogeLib.Block.Proofs.ProofOfWork
 public import DogeLib.Block.Proofs.Restrict
 public import DogeLib.Block.Proofs.SigOpCost
 public import DogeLib.Block.Proofs.Subsidy
+public import DogeLib.Block.Proofs.Validate
 public import DogeLib.Block.Proofs.VersionBits
 public import DogeLib.Block.Proofs.VersionGate
 

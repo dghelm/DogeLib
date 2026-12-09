@@ -116,8 +116,10 @@ Adoption of the record establishes no result.
 
 One other candidate is unscheduled, and it needs an approved scope before work starts:
 
-- **Arithmetic agreement with Core's verifier.** A Lean proof that `Point.mulAdd` computes Core's `secp256k1_ecmult` result ([design record 0005](docs/design/0005-signature-verifier.md), section 4.3).
-  The proof needs Mathlib, so it requires a package proposal first.
+- **The group law for the verifier's arithmetic.** A Lean proof that DogeLib's point arithmetic, such as `Point.add` and `Point.mulAdd`, implements the group law of secp256k1 ([design record 0005](docs/design/0005-signature-verifier.md), section 4.3).
+  Such a proof says nothing about Core's C code.
+  Agreement of `Point.mulAdd` with Core's `secp256k1_ecmult` stays a matter of source review.
+  The proof needs Mathlib, so it needs an optional package with Mathlib. That package is a separate proposal.
 
 ## Milestones
 
@@ -175,6 +177,9 @@ None. A maintainer decision that blocks a lane becomes an issue with the `needs-
 
 Deferred work is tracked as GitHub issues with the `deferred` label.
 Decisions that only a maintainer can make carry the `needs-maintainer` label.
+
+A human source audit of header acceptance against Core was deferred on 2026-12-09, because no reviewer is available ([#250](https://github.com/dghelm/DogeLib/issues/250)).
+The specification has no human line-by-line audit against Core ([SOUNDNESS.md](SOUNDNESS.md)).
 
 The EthLib pin audit leaves these follow-up tasks:
 

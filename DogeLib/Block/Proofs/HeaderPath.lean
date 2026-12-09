@@ -25,7 +25,10 @@ The headers link in order from the entry `tip`, the index lacks each of their ha
   The chain work of `tip` does not occur in that difference.
 - `pathWork_le`: `pathWork` is at most 2^255 for each header.
   `blockProof_le_of_powLimit` in `DogeLib.Work.Proofs.ChainWork` bounds one term from the target check.
-- `ancestorWalk_prefix_or_collision` and `ancestorView_eq_or_collision`: two indexes that hold one hash at one height give the same view below it, or two of their entries under one key are a `HeaderCollision`.
+- `ancestorWalk_prefix_or_collision`: take two indexes that hold one hash at one height.
+  The two walks below it agree on the length of the shorter one, or two of their entries under one key are a `HeaderCollision`.
+  One walk can end at an anchor where the other continues.
+- `ancestorView_eq_or_collision`: when the two views also have the same length, they are equal, or the same alternative holds.
 
 ## Limits
 

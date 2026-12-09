@@ -174,7 +174,7 @@ The theorems in `Block.Proofs.MerkleBranch` hold for every finite list, and none
   `merkleDepth_le_iff` gives that depth as the least `d` with `n ≤ 2 ^ d`.
 - `merkleRootFromBranch_index_mod`: two indexes that agree modulo `2 ^ branch.length` give the same result.
 - `checkMerkleBranch_eq_merkleRootFromBranch`: `AuxPow.checkMerkleBranch` equals the fold for a signed index from 0 to 2^31 − 1.
-  For a negative index the two differ ([the AuxPoW check](#the-auxpow-check)).
+  It does not cover a negative index, where the two can differ ([the AuxPoW check](#the-auxpow-check)).
 - `merkleRootFromBranch_duplicate`: for three leaves `a`, `b` and `c`, the branch of position 2 is `c` and the pair of `a` and `b`.
   The fold of `c` along it gives the root with index 2 and with index 3.
 

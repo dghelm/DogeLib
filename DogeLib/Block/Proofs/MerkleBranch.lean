@@ -238,7 +238,8 @@ private theorem go_eq_merkleRootFromBranch (hash : Hash256) (branch : List Hash2
 The fold of `CAuxPow::CheckMerkleBranch` equals `merkleRootFromBranch` (design record 0015, section 5.1).
 The theorem holds for every hash and branch, and for every signed index from 0 to 2^31 − 1.
 The index of the right side is the same 32 bits as an unsigned number.
-For a negative index the two differ: −1 gives the zero hash, and the arithmetic shift of the AuxPoW fold copies the sign bit.
+The theorem does not cover a negative index, where the two can differ.
+There −1 gives the zero hash, and the arithmetic shift of the AuxPoW fold copies the sign bit.
 -/
 theorem checkMerkleBranch_eq_merkleRootFromBranch (hash : Hash256) (branch : List Hash256) (index : Int32)
     (nonneg : 0 ≤ index) :

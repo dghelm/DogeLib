@@ -103,6 +103,13 @@ Adoption of the record establishes no result.
 It is proposed for maintainer review, and every decision of its section 10 is open.
 No stage has started, and the proposal establishes no result.
 
+### Light-client proofs
+
+[Design record 0015](docs/design/0015-light-client-proofs.md) proposes what a client with mainnet headers and a Merkle branch can conclude, and the stages that prove it.
+It keeps three conclusions apart: the header checks passed, the branch commits to the transaction, and the path is the chain that the client trusts.
+It is proposed for maintainer review, and every decision of its section 14 is open.
+No stage has started, and the proposal establishes no result.
+
 ### Unscheduled
 
 One other candidate is unscheduled, and it needs an approved scope before work starts:

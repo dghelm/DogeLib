@@ -105,10 +105,12 @@ No stage has started, and the proposal establishes no result.
 
 ### Light-client proofs
 
-[Design record 0015](docs/design/0015-light-client-proofs.md) proposes what a client with mainnet headers and a Merkle branch can conclude, and the stages that prove it.
+[Design record 0015](docs/design/0015-light-client-proofs.md) defines what a client with mainnet headers and a Merkle branch can conclude, and the stages that prove it.
 It keeps three conclusions apart: the header checks passed, the branch commits to the transaction, and the path is the chain that the client trusts.
-It is proposed for maintainer review, and every decision of its section 14 is open.
-No stage has started, and the proposal establishes no result.
+The maintainer adopted it on 2026-12-09, with all 19 decisions of its section 14.
+Its section 12 gives the stages and their exit conditions.
+No stage has started.
+Adoption of the record establishes no result.
 
 ### Unscheduled
 

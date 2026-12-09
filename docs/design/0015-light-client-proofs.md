@@ -1,7 +1,7 @@
 # Light-client proofs
 
-**Status:** Proposed for maintainer review.
-Section 14 lists the open decisions.
+**Status:** Adopted on 2026-12-09, with the decisions of section 14.
+This record is frozen. Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-09
 **Companions:** [Contribution policy](../../CONTRIBUTING.md), [sources](../../SOURCES.md), [coverage](../../COVERAGE.md), [soundness](../../SOUNDNESS.md), [the soundness of headers](../soundness/headers.md), [the soundness of work](../soundness/work.md), [the guide for a consumer](../consuming.md), [design record 0004](0004-header-proof-of-work.md), [design record 0006](0006-contextual-header-validation.md), [design record 0008](0008-header-sequence-validation.md) and [design record 0010](0010-block-validity.md).
@@ -675,30 +675,30 @@ No stage changes a pin, a baseline definition or the trust policy.
 
 ## 14. Decisions
 
-**Decision maker:** Maintainer.
-Each row is a proposal:
+**Date:** 2026-12-09. **Decision maker:** Maintainer.
+The maintainer adopted every proposal, as its status states:
 
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Scope | Three separate conclusions. No combined predicate, and no definition named for confirmations, finality or the best chain. | One theorem that joins the three under named network hypotheses. | Proposed |
-| 2 | Header checks | Conclusion 1 reuses `processNewBlockHeaders` and `process_linear` on an index with an anchor. No new header rule. | A separate light-client header check. | Proposed |
-| 3 | Known headers | The claim covers only headers that the call added. `process_path_checked` requires that the index lacks each hash. | A new step that checks a known header again. | Proposed |
-| 4 | Anchor | The anchor of design record 0008. The trusted fact is one hash at one height, with its chain work. `ancestorView_eq_or_collision` covers the entries below it. | An index that reaches the genesis block. | Proposed |
-| 5 | Checkpoints | A checkpoint counts only when the index holds its entry. The documents state what the claim lacks above an anchor without one. | A rule that compares the anchor with the table. | Proposed |
-| 6 | Branch form | The single branch of `ComputeMerkleRootFromBranch` first, with `ComputeMerkleBranch` as its builder. | The partial Merkle tree first, because Core serves it. | Proposed |
-| 7 | Client obligation: the index | The client checks that the index is below 2^length. `branch_sound` has that hypothesis, because Core's fold ignores the higher bits. | A fold that rejects such an index, which is not Core's function. | Proposed |
-| 8 | Client obligation: the position | The client treats an index as a position only up to odd duplication, except for index 0. For an exact position, the client also rejects a step with index bit 1 whose branch hash equals the running hash (`branch_position_exact`). | No statement about positions. | Proposed |
-| 9 | Alternatives | `branch_sound` concludes membership, `BranchCollision`, `EncodesInnerNode` or `LeafEncodesBranchStep`. Each alternative names its inputs. | A hypothesis that double SHA-256 has no collision. | Proposed |
-| 10 | Client domain | A transaction that is not 64 bytes removes statement 3 alone. The documents call it a client domain, not a consensus rule, and say that statement 4 stays. | No such theorem. | Proposed |
-| 11 | Depth | Stage 6: a coinbase branch of the same length fixes the depth, apart from `BranchCollision`, `MerkleCoinbasePattern` and `CoinbaseEncodesBranchStep`. The client can test the last one on its coinbase branch. | Leave statement 4 as a conclusion, with no second theorem. | Proposed |
-| 12 | Partial Merkle tree | Stage 7: specify `ExtractMatches` with its failures, and the builder with the preconditions of section 5.6. State the accepted and the rejected built trees by explicit conditions, and reduce each match to a single branch. | Exclude the partial Merkle tree. | Proposed |
-| 13 | Work | `process_chainWork` modulo 2^256, and `process_chainWork_exact` with the no-overflow condition. No best header and no rule of comparison. | Specify `pindexBestHeader`, option W3 of design record 0008. | Proposed |
-| 14 | Hash policy | No hypothesis about SHA-256 or scrypt. Every alternative is a conclusion that is local to the inputs. | Not applicable: the rule of [A4](../../SOUNDNESS.md#a4-idealisations) already binds. The row records that it applies here. | Proposed |
-| 15 | Networks | The targets hold for every network where the existing theorems do. The fixtures and the example use mainnet. | Mainnet alone. | Proposed |
-| 16 | Oracle and comparison | Stage 4: additive oracle operations for the builder and the fold, each against Core's function in the harness. Stage 7 adds `ExtractMatches`. | Known answers alone, with no Core comparison. | Proposed |
-| 17 | Downstream example | Stage 5: a second library of `tests/downstream`, with fixtures from a node at the pin and an independent derivation. | An example in `tests/` of the root package. | Proposed |
-| 18 | Block-validity spine | Stage 8 alone needs part 1 of the spine. It is not scheduled before that part merges. | Wait for the spine before stage 1. | Proposed |
-| 19 | Client document | A section of [docs/consuming.md](../consuming.md) with the three conclusions and the table of section 8. | A new file `docs/light-client.md`. | Proposed |
+| 1 | Scope | Three separate conclusions. No combined predicate, and no definition named for confirmations, finality or the best chain. | One theorem that joins the three under named network hypotheses. | Adopted (2026-12-09) |
+| 2 | Header checks | Conclusion 1 reuses `processNewBlockHeaders` and `process_linear` on an index with an anchor. No new header rule. | A separate light-client header check. | Adopted (2026-12-09) |
+| 3 | Known headers | The claim covers only headers that the call added. `process_path_checked` requires that the index lacks each hash. | A new step that checks a known header again. | Adopted (2026-12-09) |
+| 4 | Anchor | The anchor of design record 0008. The trusted fact is one hash at one height, with its chain work. `ancestorView_eq_or_collision` covers the entries below it. | An index that reaches the genesis block. | Adopted (2026-12-09) |
+| 5 | Checkpoints | A checkpoint counts only when the index holds its entry. The documents state what the claim lacks above an anchor without one. | A rule that compares the anchor with the table. | Adopted (2026-12-09) |
+| 6 | Branch form | The single branch of `ComputeMerkleRootFromBranch` first, with `ComputeMerkleBranch` as its builder. | The partial Merkle tree first, because Core serves it. | Adopted (2026-12-09) |
+| 7 | Client obligation: the index | The client checks that the index is below 2^length. `branch_sound` has that hypothesis, because Core's fold ignores the higher bits. | A fold that rejects such an index, which is not Core's function. | Adopted (2026-12-09) |
+| 8 | Client obligation: the position | The client treats an index as a position only up to odd duplication, except for index 0. For an exact position, the client also rejects a step with index bit 1 whose branch hash equals the running hash (`branch_position_exact`). | No statement about positions. | Adopted (2026-12-09) |
+| 9 | Alternatives | `branch_sound` concludes membership, `BranchCollision`, `EncodesInnerNode` or `LeafEncodesBranchStep`. Each alternative names its inputs. | A hypothesis that double SHA-256 has no collision. | Adopted (2026-12-09) |
+| 10 | Client domain | A transaction that is not 64 bytes removes statement 3 alone. The documents call it a client domain, not a consensus rule, and say that statement 4 stays. | No such theorem. | Adopted (2026-12-09) |
+| 11 | Depth | Stage 6: a coinbase branch of the same length fixes the depth, apart from `BranchCollision`, `MerkleCoinbasePattern` and `CoinbaseEncodesBranchStep`. The client can test the last one on its coinbase branch. | Leave statement 4 as a conclusion, with no second theorem. | Adopted (2026-12-09) |
+| 12 | Partial Merkle tree | Stage 7: specify `ExtractMatches` with its failures, and the builder with the preconditions of section 5.6. State the accepted and the rejected built trees by explicit conditions, and reduce each match to a single branch. | Exclude the partial Merkle tree. | Adopted (2026-12-09) |
+| 13 | Work | `process_chainWork` modulo 2^256, and `process_chainWork_exact` with the no-overflow condition. No best header and no rule of comparison. | Specify `pindexBestHeader`, option W3 of design record 0008. | Adopted (2026-12-09) |
+| 14 | Hash policy | No hypothesis about SHA-256 or scrypt. Every alternative is a conclusion that is local to the inputs. | Not applicable: the rule of [A4](../../SOUNDNESS.md#a4-idealisations) already binds. The row records that it applies here. | Adopted (2026-12-09) |
+| 15 | Networks | The targets hold for every network where the existing theorems do. The fixtures and the example use mainnet. | Mainnet alone. | Adopted (2026-12-09) |
+| 16 | Oracle and comparison | Stage 4: additive oracle operations for the builder and the fold, each against Core's function in the harness. Stage 7 adds `ExtractMatches`. | Known answers alone, with no Core comparison. | Adopted (2026-12-09) |
+| 17 | Downstream example | Stage 5: a second library of `tests/downstream`, with fixtures from a node at the pin and an independent derivation. | An example in `tests/` of the root package. | Adopted (2026-12-09) |
+| 18 | Block-validity spine | Stage 8 alone needs part 1 of the spine. It is not scheduled before that part merges. | Wait for the spine before stage 1. | Adopted (2026-12-09) |
+| 19 | Client document | A section of [docs/consuming.md](../consuming.md) with the three conclusions and the table of section 8. | A new file `docs/light-client.md`. | Adopted (2026-12-09) |
 
 Decisions 7 and 8 state obligations of a client, not rules of DogeLib, and decision 11 adds a third for its corollary.
 A client that skips one of them is outside the hypotheses of the targets.

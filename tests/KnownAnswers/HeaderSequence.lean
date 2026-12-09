@@ -35,6 +35,9 @@ The checks of stage 3 run whole sequences, `processNewBlockHeaders`, through the
 
 The checks of stage 4 compare the chain work of added entries.
 `checkRegtestSequences` compares the fixture's `chain_work` of each added entry, and `checkMainnetSequences` compares two mainnet sequences.
+
+`checkMainnetPathWork` runs one mainnet path of 100 full headers above an anchor (design record 0015, stage 3).
+It compares the height and the chain work of each added entry with `path-work.txt`, which `scripts/path_chain_work.py` writes without DogeLib code.
 -/
 
 namespace KnownAnswers.HeaderSequence
@@ -886,6 +889,78 @@ def checkMainnetSequences : IO Nat := do
   IO.println s!"header sequence, mainnet: 14 sequences; {failures} failures"
   return failures
 
+/--
+The chain work that the path check supplies for the tip of its path.
+It is a made number, not the chain work of the mainnet block.
+Nothing in a header commits to the chain work, so the caller of the model supplies it for an anchor.
+-/
+def suppliedTipWork : Nat := 2 ^ 80 + 20261209
+
+/-- The lines of `path-work.txt`: a height, a display hash and the decimal work above the tip. -/
+def parsePathWork (text : String) : Except String (List (Nat × String × Nat)) :=
+  (text.splitOn "\n").filter (!·.isEmpty) |>.mapM fun line => do
+    let [heightText, hash, workText] := line.splitOn " " | throw "expected a height, a hash and a work"
+    let some height := heightText.toNat? | throw s!"bad height: {heightText}"
+    let some work := workText.toNat? | throw s!"bad work: {workText}"
+    return (height, hash, work)
+
+/--
+One mainnet path above an anchor, with its chain work (design record 0015, stage 3, exit condition 2).
+
+The anchor is the first header of `tests/block/mainnet-bip66-full-headers`, at height 1032483.
+Its display hash is `80d1364201e5df97e696c03bdd24dc885e8617b9de51e453c10a4f629b1e797a`, which `loadFullRange` requires.
+The index holds the anchor and the ten headers above it, so the view of the first header of the path has 11 entries.
+The entry at 1032493 is the tip, with the chain work `suppliedTipWork`.
+The path is the 100 full headers at heights 1032494 to 1032593, each with its AuxPoW payload.
+
+The check first tests the conditions of `process_path_checked` that a caller can test.
+The index is well formed, it lacks each hash of the path, and the hashes differ.
+Then `processNewBlockHeaders` must accept the path with the hash of the last header.
+For each header, the result index must hold an entry at the height of the file.
+Its chain work must be `suppliedTipWork` plus the work of the file, and the sum at the last header must be below 2^256.
+
+The expected values are the lines of `path-work.txt` in the fixture directory.
+`scripts/path_chain_work.py` writes them from the bytes of `headers.txt` with Python integers and `hashlib`.
+It computes each hash, each target by the rule of Core's `SetCompact` and each block proof as `2**256 // (target + 1)`.
+No value comes from `blockProof`, `PureBlockHeader.getHash` or other DogeLib code.
+-/
+def checkMainnetPathWork : IO Nat := do
+  let first := 1032483
+  let some (records, headers) ← loadFullRange "tests/block/mainnet-bip66-full-headers/headers.txt"
+      first 1908 first bip66CommentHash
+    | return 1
+  let expected ← match parsePathWork (← IO.FS.readFile "tests/block/mainnet-bip66-full-headers/path-work.txt") with
+    | .ok lines => pure lines
+    | .error e => return (← require s!"path work fixture: {e}" false)
+  let mut failures := 0
+  failures := failures + (← require "path work fixture has heights 1032494 to 1032593"
+    (expected.map (·.1) == List.range' 1032494 100))
+  let supplied := indexOf records 0 11
+  let tipHash := records[1032493 - first]!.header.getHash
+  let some tip := supplied.lookup tipHash | return failures + (← require "path tip in the index" false)
+  let index := supplied.insert tipHash { tip with chainWork := ArithUint256.ofNat suppliedTipWork }
+  let path := headersBetween headers first 1032494 1032593
+  let hashes := path.map (·.pure.getHash)
+  failures := failures + (← require "path index is well formed" (checkWellFormed .mainnet index))
+  failures := failures + (← require "path index lacks each hash of the path"
+    (hashes.all fun hash => (index.lookup hash).isNone))
+  failures := failures + (← require "path hashes differ" (hashes.eraseDups.length == hashes.length))
+  failures := failures + (← require "path has AuxPoW payloads" (path.all (·.auxpow.isSome)))
+  let (after, result) := processNewBlockHeaders (sequenceCtx path true) index path
+  failures := failures + (← require s!"path accepted: {repr result}"
+    (match result with
+      | .ok (some last) => some (displayHex last) == expected.getLast?.map (·.2.1)
+      | _ => false))
+  for (header, height, hash, work) in path.zip expected do
+    let key := header.pure.getHash
+    failures := failures + (← require s!"path entry at {height}"
+      (displayHex key == hash && (after.lookup key).any fun entry =>
+        entry.height == height && entry.chainWork.val == suppliedTipWork + work))
+  failures := failures + (← require "path work has no overflow"
+    (expected.getLast?.any fun (_, _, work) => suppliedTipWork + work < 2 ^ 256))
+  IO.println s!"header path, mainnet 1032494-1032593 above the anchor 1032483: {path.length} headers with chain work; {failures} failures"
+  return failures
+
 end KnownAnswers.HeaderSequence
 
 /-- Named checks for the block-index model, in alphabetical order. -/
@@ -897,6 +972,7 @@ def KnownAnswers.HeaderSequence.checks : List (String × IO Nat) := [
   ("genesisRange", KnownAnswers.HeaderSequence.checkGenesisRange),
   ("interface", KnownAnswers.HeaderSequence.checkInterface),
   ("laterRanges", KnownAnswers.HeaderSequence.checkLaterRanges),
+  ("pathWorkMainnet", KnownAnswers.HeaderSequence.checkMainnetPathWork),
   ("sequenceMainnet", KnownAnswers.HeaderSequence.checkMainnetSequences),
   ("sequenceRegtest", KnownAnswers.HeaderSequence.checkRegtestSequences)
 ]

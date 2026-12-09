@@ -104,7 +104,7 @@ See [docs/soundness/work.md](../soundness/work.md) for theorem hypotheses and bo
 ## Block proof
 
 - **Definition**: `Work.blockProof`, `Work.ArithUint256.complement` in `Work.ChainWork`
-- **Theorems**: `blockProof_eq`: for every compact value, `⌊2^256 / (t + 1)⌋` when `SetCompact` reports no sign and no overflow and the target `t` is not zero, and 0 otherwise. `setCompact_value_ne_max`: no compact value decodes to 2^256 − 1, so the divisor `t + 1` is never zero ([soundness](../soundness/work.md#chain-work))
+- **Theorems**: `blockProof_eq`: for every compact value, `⌊2^256 / (t + 1)⌋` when `SetCompact` reports no sign and no overflow and the target `t` is not zero, and 0 otherwise. `setCompact_value_ne_max`: no compact value decodes to 2^256 − 1, so the divisor `t + 1` is never zero. `blockProof_le`: at most 2^255 for every compact value. `blockProof_le_of_powLimit`: at least `⌊2^256 / (powLimit + 1)⌋` for a compact value that passes `validProofOfWorkTarget` of a parameter record ([soundness](../soundness/work.md#chain-work))
 - **Comparison**: `lake test`: 11 compact values with hand-derived expectations. They include the limits `0x1e0fffff` and `0x207fffff` and the mainnet genesis `nBits` `0x1e0ffff0`. They also include the targets 1, 2^248 and `0xffff * 2^240`, a negative value and an overflow from D16, and three zero targets
 - **Refinement**: None
 - **Excluded**: No word model of `GetBlockProof`: the arithmetic results of `operator~`, `+` and `/` stand for Core's word loops. No comparison with Core

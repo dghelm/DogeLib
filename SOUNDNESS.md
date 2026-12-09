@@ -65,7 +65,7 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 | Cryptography | [docs/soundness/cryptography.md](docs/soundness/cryptography.md) | SHA-1, SHA-256, HMAC-SHA-256, PBKDF2, RFC 7914 scrypt, Dogecoin scrypt, double SHA-256, RIPEMD-160, Hash160, and secp256k1 |
 | Transactions and legacy sighash | [docs/soundness/transactions.md](docs/soundness/transactions.md) | Packed slice reader, base and witness transaction formats, legacy signature hashing, transformation reference, and `SIGHASH_ALL` commitments |
 | Proof of work and retarget | [docs/soundness/work.md](docs/soundness/work.md) | Compact targets, difficulty retargets, supplied-hash PoW, 256-bit word models, next-work selection, median time past, and chain work |
-| Block headers and AuxPoW | [docs/soundness/headers.md](docs/soundness/headers.md) | Pure and full headers, Merkle roots, AuxPoW check, header PoW, version gating, contextual headers, and header sequences |
+| Block headers and AuxPoW | [docs/soundness/headers.md](docs/soundness/headers.md) | Pure and full headers, Merkle roots, AuxPoW check, header PoW, version gating, contextual headers, header sequences, and a header path above an entry |
 | Block validation and coin sets | [docs/soundness/blocks.md](docs/soundness/blocks.md) | Block subsidy, `CheckTransaction`, `CheckBlock`, version bits, contextual body, `ConnectBlock`, the inputs of an accepted block, issuance bounds, the five steps of `validateBlock`, a chain of blocks, and coin-set restriction |
 | Script execution | [docs/soundness/script.md](docs/soundness/script.md) | Instruction reading, execution state, signature code, script numbers, `EvalScript`, encodings, opcodes, `VerifyScript`, and worked properties, including malleability of a `scriptSig` |
 | Proposed revisions | [docs/soundness/proposals.md](docs/soundness/proposals.md) | Script and block frameworks, `RelativeLockTime`, and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime` |
@@ -217,6 +217,11 @@ The theorems of the block-index model take `WellFormed` as a hypothesis.
 [The block-index model](docs/soundness/headers.md#the-block-index-model) states both hypotheses and what discharges them.
 `checkWellFormed_iff` makes the first hypothesis checkable, and `wellFormed_preserved` shows that each step keeps it.
 `accept_genesis_insert` assumes that the index lacks the genesis header's `hashPrevBlock` ([one step](docs/soundness/headers.md#one-step-acceptblockheader)).
+
+`process_path_checked` and the theorems for the work of a path take the hypotheses of `process_linear` and a successful call.
+One of them is that the index lacks every hash of the path, because a known header is accepted without a check.
+`process_chainWork_exact` also takes the no-overflow condition: the chain work of `tip` plus the work of the path is below 2^256.
+A caller can test both ([a header path above an entry](docs/soundness/headers.md#a-header-path-above-an-entry)).
 
 `transactions_eq_of_merkleRoot_eq` takes two transaction lists with the same Merkle root.
 It assumes that each list starts with a coinbase and does not set the mutation flag.
@@ -617,6 +622,12 @@ The index is then a position only up to odd duplication.
 A client can restrict itself to transactions that are not 64 bytes, which is a client domain and not a consensus rule.
 One alternative then stays that a client with a single branch cannot test.
 [Soundness of a Merkle branch](docs/soundness/headers.md#soundness-of-a-merkle-branch) states the obligations, the domain and that limit.
+
+A client that supplies a block index with an anchor supplies the anchor's height and chain work.
+No check tests them, and no theorem says that the anchor is a block of any chain.
+A wrong height gives the header checks of another era, and the chain work of each entry above the anchor includes the supplied number.
+No theorem compares the work of two paths.
+[A header path above an entry](docs/soundness/headers.md#a-header-path-above-an-entry) and [chain work](docs/soundness/work.md#chain-work) state these limits.
 
 ### D2. Dependency changes
 

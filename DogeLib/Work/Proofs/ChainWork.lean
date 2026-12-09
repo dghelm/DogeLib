@@ -1,6 +1,7 @@
 module
 
 public import DogeLib.Work.ChainWork
+public import DogeLib.Work.Proofs.ProofOfWork
 
 /-!
 # Properties of the block proof
@@ -10,6 +11,8 @@ public import DogeLib.Work.ChainWork
 - `blockProof_eq` (design record 0008, section 11) covers a compact value whose target `t` is not negative, does not overflow and is not zero.
   For such a value, `blockProof` is `⌊2^256 / (t + 1)⌋`.
   Otherwise it is 0.
+- `blockProof_le`: `blockProof` of every compact value is at most 2^255.
+- `blockProof_le_of_powLimit` (design record 0015, section 6.2): for a compact value that passes the target check, `blockProof` is at least `⌊2^256 / (powLimit + 1)⌋`.
 -/
 
 @[expose] public section
@@ -83,5 +86,39 @@ theorem blockProof_eq (nBits : UInt32) :
     have small : 2 ^ 256 / (t + 1) < 2 ^ 256 :=
       Nat.div_lt_self (Nat.two_pow_pos 256) (by omega)
     rw [show 2 ^ 256 - 1 - t = 2 ^ 256 - (t + 1) by omega, ← eq, Nat.mod_eq_of_lt small]
+
+/--
+For every 32-bit compact value, `blockProof` is at most 2^255.
+A target that `blockProof` counts is at least 1, and the divisor is the target plus one.
+-/
+theorem blockProof_le (nBits : UInt32) : (blockProof nBits).val ≤ 2 ^ 255 := by
+  rw [blockProof_eq]
+  split
+  · next valid =>
+    calc 2 ^ 256 / ((setCompact nBits).value.val + 1)
+        ≤ 2 ^ 256 / 2 := Nat.div_le_div_left (by omega) (by decide)
+      _ = 2 ^ 255 := by decide
+  · exact Nat.zero_le _
+
+/--
+The target `blockProof_le_of_powLimit` of design record 0015, section 6.2.
+Let the compact value `nBits` pass the target check of a parameter record (`validProofOfWorkTarget`).
+So its target is not negative, does not overflow, is not zero and is at most `powLimit`.
+Then `blockProof nBits` is at least `⌊2^256 / (powLimit + 1)⌋` and at most 2^255.
+
+The upper bound holds for every compact value (`blockProof_le`).
+The lower bound is not zero, because `powLimit` is below 2^256.
+-/
+theorem blockProof_le_of_powLimit (nBits : UInt32) (params : RetargetParams)
+    (valid : validProofOfWorkTarget nBits params = true) :
+    2 ^ 256 / (params.powLimit.val + 1) ≤ (blockProof nBits).val ∧ (blockProof nBits).val ≤ 2 ^ 255 := by
+  refine ⟨?_, blockProof_le nBits⟩
+  obtain ⟨negative, nonzero, overflow, le⟩ := (validProofOfWorkTarget_iff nBits params).mp valid
+  have positive : (setCompact nBits).value.val ≠ 0 := fun zero => nonzero (Fin.ext zero)
+  have bound : (setCompact nBits).value.val ≤ params.powLimit.val := le
+  rw [blockProof_eq]
+  split
+  · exact Nat.div_le_div_left (by omega) (by omega)
+  · next invalid => exact absurd ⟨negative, overflow, positive⟩ invalid
 
 end DogeLib.Work

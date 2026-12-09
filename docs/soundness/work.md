@@ -440,6 +440,37 @@ The theorems hold for every compact value, network and context:
   Otherwise the new entry has no predecessor, and its chain work is `blockProof` of `nBits`.
 - `accept_ok_addToBlockIndex`: an acceptance of a hash that the index lacks returns `addToBlockIndex` of the input index.
 - `accept_genesis_insert`, `accept_genesis_parent`, `accept_ok_insert` and `addToBlockIndex_of_unknown` state the chain work of the inserted entry with its other fields.
+- `blockProof_le` (`Work.Proofs.ChainWork`): `blockProof` of every compact value is at most 2^255.
+- `blockProof_le_of_powLimit`: let a compact value pass the target check `validProofOfWorkTarget` of a parameter record.
+  Then its `blockProof` is at least `⌊2^256 / (powLimit + 1)⌋` and at most 2^255.
+
+Three theorems in `Block.Proofs.HeaderPath` state the work of a path (design record 0015, section 6.2).
+They take the setting of `process_linear` and a successful call of `processNewBlockHeaders`, as [a header path above an entry](headers.md#a-header-path-above-an-entry) states it.
+`pathWork` of a list of headers is the sum of `blockProof` of each `nBits`, as a natural number with no reduction.
+
+- `process_chainWork`: the chain work of the entry at position `i` is the chain work of `tip` plus `pathWork` of the first `i + 1` headers, modulo 2^256.
+- `process_chainWork_exact`: let that sum be below 2^256, as a natural number.
+  This hypothesis is the *no-overflow condition* at position `i`.
+  Then the chain work of the entry is the sum itself.
+- `process_chainWork_between`: take two positions `i ≤ j`, with the no-overflow condition at `j`.
+  Let `w` be `pathWork` of the headers at the positions `i + 1` to `j`.
+  Then the chain work of the entry at `j` is that of the entry at `i` plus `w`.
+
+A caller can test the no-overflow condition, because it can compute `pathWork` without the reduction.
+`pathWork_take_le` says that the work of a prefix is at most the work of the list.
+So the condition at the last header gives it at each position.
+Without the condition, a path with more work can have a smaller `chainWork`.
+`pathWork_le` bounds the sum by 2^255 for each header, so two headers can reach 2^256 in the model.
+
+The work claims have these limits:
+
+- The chain work of `tip` comes from the caller when `tip` or one of its ancestors is an anchor.
+  So the sum is the work above `tip` plus a supplied number.
+  Nothing in a header commits to that number.
+- `process_chainWork_between` does not mention the chain work of `tip`.
+  So the difference of two entries of one path does not depend on the supplied number, under the no-overflow condition.
+- No theorem compares two paths.
+  The model has no best header, so no theorem says that a path has more work than another path, or than every other path.
 
 These theorems establish the behaviour of DogeLib's definitions.
 No theorem says that a supplied chain work is the value that a node holds.
@@ -455,6 +486,11 @@ No theorem says that a supplied chain work is the value that a node holds.
   The version cases start from supplied anchor work, and in `version-upgraded-1351` the last entry wraps from 2^256 − 1 to 1.
 - The genesis range from an empty index: the entry at height `h` has chain work `0x100010 * (h + 1)`.
 - 300 mainnet headers from 144730: five sums of block proofs, computed with Python integers from the fixture's `nBits` fields.
+- 100 mainnet full headers at heights 1032494 to 1032593, above the anchor 1032483 and a tip with a made chain work (`checkMainnetPathWork`).
+  The chain work of each added entry must be the tip's chain work plus the sum of the file `path-work.txt`.
+  The last sum must be below 2^256.
+  `scripts/path_chain_work.py` writes the file from the bytes of the fixture D81.
+  It decodes each `nBits` by the rule of `SetCompact` and adds `2**256 // (target + 1)` with Python integers, without DogeLib code.
 
 These known-answer checks do not run Core.
 The [header-sequence comparison](../comparison-evidence.md#header-sequence-comparison-evidence) supplies separate finite evidence from Core's `AcceptBlockHeader`.
@@ -463,4 +499,4 @@ By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
-| `propext`, `Classical.choice`, `Quot.sound` | `setCompact_value_ne_max` and `blockProof_eq` in `Work.Proofs.ChainWork`. `chainWork_add` and `accept_ok_addToBlockIndex` in `Block.Proofs.HeaderSequence` |
+| `propext`, `Classical.choice`, `Quot.sound` | `setCompact_value_ne_max`, `blockProof_eq`, `blockProof_le` and `blockProof_le_of_powLimit` in `Work.Proofs.ChainWork`. `chainWork_add` and `accept_ok_addToBlockIndex` in `Block.Proofs.HeaderSequence`. `pathWork_le`, `process_chainWork`, `process_chainWork_exact` and `process_chainWork_between` in `Block.Proofs.HeaderPath` |

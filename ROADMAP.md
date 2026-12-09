@@ -109,7 +109,8 @@ No stage has started, and the proposal establishes no result.
 It keeps three conclusions apart: the header checks passed, the branch commits to the transaction, and the path is the chain that the client trusts.
 The maintainer adopted it on 2026-12-09, with all 19 decisions of its section 14.
 Its section 12 gives the stages and their exit conditions.
-No stage has started.
+Stages 1 and 2, the Merkle branch and its soundness, are implemented ([Merkle branch](docs/coverage/blocks.md#merkle-branch)).
+Stage 3, the header path and its work, is implemented ([header path above an entry](docs/coverage/blocks.md#header-path-above-an-entry)).
 Adoption of the record establishes no result.
 
 ### Unscheduled

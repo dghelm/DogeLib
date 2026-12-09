@@ -169,7 +169,7 @@ None. A maintainer decision that blocks a lane becomes an issue with the `needs-
 Deferred work is tracked as GitHub issues with the `deferred` label.
 Decisions that only a maintainer can make carry the `needs-maintainer` label.
 
-A human source audit of header acceptance against Core was deferred on 2026-12-09, because no reviewer is available.
+A human source audit of header acceptance against Core was deferred on 2026-12-09, because no reviewer is available ([#250](https://github.com/dghelm/DogeLib/issues/250)).
 The specification has no human line-by-line audit against Core ([SOUNDNESS.md](SOUNDNESS.md)).
 
 The EthLib pin audit leaves these follow-up tasks:

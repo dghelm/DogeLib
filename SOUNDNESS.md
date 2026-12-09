@@ -2,7 +2,7 @@
 
 This document says what the proofs of DogeLib establish, and what a user of DogeLib trusts on top of them.
 
-This document describes DogeLib at revision `b43aff2` (2026-11-23) with Lean `v4.35.0`.
+This document describes DogeLib at revision `b6da866` (2026-12-08) with Lean `v4.35.0`.
 No human line-by-line audit of the specification against Dogecoin Core exists.
 [docs/reviews/README.md](docs/reviews/README.md) records AI model reads against Core source, not human audits.
 
@@ -76,14 +76,14 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 A `partial` definition, an `opaque` constant, or a definition that unfolds to one cannot be evaluated by the kernel.
 CONTRIBUTING.md says to avoid `partial` definitions in the specification library (*Specification code*), and requires explicit treatment of `opaque` (*Proofs*).
 
-On `main` at revision `b43aff2` (2026-11-23), `lake exe check-decls` reports:
+On `main` at revision `b6da866` (2026-12-08), after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
 
 ```text
-check-decls: 13316 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
+check-decls: 13796 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
 ```
 
 Under [`scripts/CheckDecls.lean`](scripts/CheckDecls.lean), that output covers the seven default roots (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports`, and `Refinement`).
-It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,316 checked declarations under `DogeLib` and `Refinement`.
+It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,796 checked declarations under `DogeLib` and `Refinement`.
 The `reaches-opaque` check skips declarations in `Proofs` and `Exports` modules, `Repr` and `ToString` formatting helpers, and `initialize` helpers.
 It also exempts `System.Platform.getNumBits` reached from `Refinement`, and drops message arguments of `panicCore`, `panic`, `panicWithPos`, and `panicWithPosWithDecl`.
 For example, the `Exports` input loop uses Lean core's `partial` `repeat` (B4), and `Refinement` uses `System.Platform.getNumBits` for Rust `usize` (B6, C1).

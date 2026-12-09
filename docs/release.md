@@ -86,7 +86,7 @@ The search includes the day of the previous tag, so leave out each pull request 
 
 Group the entries by layer, and link each capability to its row in [COVERAGE.md](../COVERAGE.md#operations).
 Name each breaking change, from the titles with `!`.
-State the boundaries of the release, as the [status in README.md](../README.md#status) gives them.
+State the boundaries of the release, as [README.md](../README.md#what-dogelib-does-not-do) gives them.
 For example, DogeLib does not specify `ConnectBlock` on testnet and regtest, or chain selection.
 Check the notes with the writing checker:
 

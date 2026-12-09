@@ -127,6 +127,10 @@ Code states what a program did, and its comments and commit messages state why.
 The register uses both and says which one an entry rests on.
 An earlier Dogecoin release is a source because it is the program that ran when the rule activated.
 
+A later account of what a released program did, such as I14, is not an intent source.
+It states no purpose or requirement of the rule when the rule activated.
+The register uses it as evidence for the history of a rule, beside the code of the release that it describes. It never gives a class.
+
 A rule with no source of any kind has the source *none*.
 The order of the list is not a rank.
 The register does not decide which source states the true intent when two sources disagree.
@@ -437,10 +441,10 @@ So many rules below have the class *source silent* against W, and the code of Na
 
 **IR-auxpow-16: the marker and the position of the chain root.**
 
-- Rule: if the marker `fa be 6d 6d` occurs in the script, no second marker follows it, and the root starts just after it. If no marker occurs, the root starts at an offset of at most 20 bytes.
+- Rule: the root occurs in the script. If the marker `fa be 6d 6d` occurs in the script, no second marker follows its first occurrence. The first occurrence of the root then starts just after that marker. If no marker occurs, the first occurrence of the root starts at an offset of at most 20 bytes. Core finds each first occurrence with `std::search` (C3, lines 113 to 117), and `searchChainRoot_eq_ok_iff` states the same.
 - Core: C3, lines 113 to 138. Items 21 to 23 of design record 0004.
 - DogeLib: `searchChainRoot` and `MarkerCondition`, with `searchChainRoot_eq_ok_iff`.
-- Sources: N conforms (I3, `auxpow.cpp`, lines 92 to 115). Its branch without a marker has the comment "For backward compatibility". W conforms, with the mark *source ambiguous* for one phrase. W tells the miner to insert "exactly one" header, and says that the marker is "only required if over 20 bytes past the start of the script". One reading requires the marker for a root at offset 20, and the other does not. Core does not require it there. D1.8 differs. D1.8 rejects a script without the marker (I4, `auxpow.cpp`, lines 51 to 52). The tag `v1.8.3` has the same rejection.
+- Sources: N conforms (I3, `auxpow.cpp`, lines 92 to 115). Its branch without a marker has the comment "For backward compatibility". W has the mark *source ambiguous* for one phrase, and its class depends on the reading. W tells the miner to insert "exactly one" header, and says that the marker is "only required if over 20 bytes past the start of the script". The first reading counts the bytes before the root. A root at offset 20 is then not "over 20 bytes" past the start, and needs no marker. The second reading also counts the first byte of the root. A root at offset 20 is then 21 bytes past the start, and needs the marker. The phrase does not say which bytes it counts. Core does not require the marker at offset 20. Under the first reading W conforms, and under the second W differs at that offset. D1.8 differs. D1.8 rejects a script without the marker (I4, `auxpow.cpp`, lines 51 to 52). The tag `v1.8.3` has the same rejection.
 - Dogecoin's history: I14 gives it. The code of 1.8 came from another project than Namecoin Core. The code of 1.10 came from Namecoin Core with the commit `eabf633f` of I5, which has no such rejection. The author of I14 found no document or announcement of the change. I14 names block 1,731,044 as the first mainnet block without the marker.
 - History: the verdict of `CAuxPow::check`, with D1.8's rejection added to Core's. Core wider: the rejection removes inputs and adds none. Used. I14 counts 6,918 mainnet blocks without the marker to height 5,040,000. Section 7.1 gives a scan that agrees. So Core's rule is part of history and is fixed.
 - Proposed: a known answer for the full header at height 1,731,044, from a pinned source. A stage 2 lane that commits the scan of section 7.1 as an exact independent test.
@@ -460,7 +464,7 @@ Design record 0010, section 2, gives the behaviour of the pin.
 - Core: C6, lines 131 to 141.
 - DogeLib: `getDogecoinBlockSubsidy` and `uniformInt`, with `uniformInt_preimages`.
 - Sources: A and R differ. A gives "0-1,000,000 DogeCoin Reward" for the first range. R gives the same two ranges, and its text describes "a number between 0 and the maximum reward". D1.6 conforms: its code has the same two ranges as the pin.
-- History: outputs, closed era. At each height for which A or R prints a range, Core's range lies in that range, except for A at height 100,000 (IR-subsidy-4). So no such height can show a value that the printed range excludes. R prints no range for heights 99,001 to 99,999, and the comparison does not cover them. A and R state a range and no map from a seed to a reward, so they give no second value to compare. The `block.subsidy` comparison covers each height from 1 to 145,000 on its real previous hash ([subsidy evidence](../comparison-evidence.md#block-subsidy-comparison-evidence)).
+- History: outputs, closed era. The printed-schedule comparison sets Core's range beside the range that A or R prints for a height. At each height for which A or R prints a range, Core's range lies in that range. At height 100,000, Core's range of 2 to 500,000 coins lies inside A's first range (IR-subsidy-4). So no such height can show a value that the printed range excludes. R prints no range for heights 99,001 to 99,999, and the printed-schedule comparison does not cover them. A and R state a range and no map from a seed to a reward, so they give no second value to compare. The `block.subsidy` run is a separate comparison of DogeLib with Core's code, not with a printed schedule. It covers each height from 1 to 145,000 on its real previous hash ([subsidy evidence](../comparison-evidence.md#block-subsidy-comparison-evidence)).
 - Proposed: a theorem for a mainnet height from 1 to 144,999 at which `getDogecoinBlockSubsidy` succeeds, that is, the draw ends within its fuel. The subsidy is then at least 2 coins and at most `maxReward + 1` coins. [The block subsidy coverage](../coverage/blocks.md#block-subsidy) says that no theorem bounds a subsidy today.
 
 **IR-subsidy-2: the seed.**

@@ -1,5 +1,8 @@
 module
 
+public import DogeLib.Block.Validate
+public import DogeLib.Block.Proofs.ConnectProperties
+public import DogeLib.Block.Proofs.Validate
 public import DogeLib.Script.CoreVerifier
 public import DogeLib.Script.MultisigRecovery
 public import DogeLib.Script.Proofs.CoreVerifier
@@ -12,11 +15,12 @@ A project that depends on DogeLib imports these modules by their public names an
 The file imports the specification and the `Proofs` library only.
 It imports no module of `Exports`, of the proposals or of the refinement package.
 
-The file checks three parts of the public surface of Script:
+The file checks four parts of the public surface of Script and of block validation:
 
 - `multisigRecoveryScript`, a public builder, gives the redeem script of a committed Core fixture.
   The kernel checks the equality, so the builder's body must stay exposed.
 - `accepted_lowLockTime_ordinary` cites `multisigRecovery_sound_coreVerifier`, with its statement and its premises.
+- `accepted_block_recovery_spend` cites `validateBlock_inputs_checked`. It lifts the soundness of the template to an input of a block that `validateBlock` accepts, other than a block with the genesis hash.
 - The executable `consumer-known-answers` in `KnownAnswers.lean` runs two Core-signed spends through `verifyLegacySpend`.
 
 A failure of this package can reveal an incompatible change to that public surface.
@@ -29,6 +33,7 @@ For an intended interface change, keep the old declaration, statement or exposed
 namespace Consumer
 
 open DogeLib.Script
+open DogeLib.Block
 
 /-!
 ## The redeem script of a Core fixture
@@ -106,6 +111,50 @@ theorem accepted_lowLockTime_ordinary {ctx : InputContext} {prevScriptPubKey : D
   refine (multisigRecovery_sound_coreVerifier h hacc).resolve_right ?_
   rintro ⟨_, _, _, _, _, hle, _⟩
   omega
+
+/-!
+## A spend of the template inside an accepted block
+
+Take a block that `validateBlock` accepts, whose hash is not the hash of the mainnet genesis block.
+`validateBlock_inputs_checked` says that `verifyLegacySpend` accepted each input of each of its transactions that is not a coinbase.
+So the soundness of the template holds for such an input, with no separate hypothesis that the script check passed.
+-/
+
+/--
+Suppose that `validateBlock` with `coreVerifier` accepts the block `b` on the coin set `s`.
+Suppose also that the hash of `b` is not the hash of the mainnet genesis block.
+Take input `i` of a transaction of `b` that is not a coinbase, and the context `ictx` of the input.
+Let `coin` be the coin that the input spends in the set just before the transaction (`coinsBefore`).
+Suppose that the input meets the premises `MultisigRecoverySpend` for the redeem script of the Core fixture.
+The flags of the premises are the script flags of the height of the block.
+
+Then the ordinary branch or the recovery branch holds.
+
+The premises include the flag `CHECKLOCKTIMEVERIFY`, which `connectScriptFlags` has from height 3,464,751.
+The caller supplies the premises. The theorem does not derive them from the block.
+-/
+theorem accepted_block_recovery_spend {fCheckPOW fCheckMerkleRoot : Bool} {vctx : ValidateContext}
+    {s : CoinSet} {b : Block} {r : ConnectResult}
+    (h : validateBlock coreVerifier fCheckPOW fCheckMerkleRoot vctx s b = .ok r)
+    (hg : some b.header.pure.getHash ≠ genesisHash? .mainnet)
+    {index : Nat} {tx : DogeLib.Transaction.Transaction} (htx : b.transactions[index]? = some tx)
+    (hcb : tx.isCoinBase = false)
+    {i : Nat} {input : DogeLib.Transaction.TxIn} (hin : tx.inputs.val[i]? = some input)
+    {coin : Coin} (hcoin : (coinsBefore s vctx.height b.transactions index).coin input.prevout = some coin)
+    {ictx : InputContext} (hictx : inputContext? tx i = some ictx)
+    {S : List (List UInt8)}
+    (hspend : MultisigRecoverySpend ictx coin.out.scriptPubKey (connectScriptFlags vctx.height) coreVerifier
+      2 [key1, key2, key3] recoveryKey S) :
+    OrdinaryBranch ictx coreVerifier (connectScriptFlags vctx.height) 2 [key1, key2, key3] recoveryKey S ∨
+      RecoveryBranch ictx coreVerifier (connectScriptFlags vctx.height) 2 [key1, key2, key3] recoveryKey S := by
+  obtain ⟨_, hall⟩ :=
+    validateBlock_inputs_checked coreVerifier fCheckPOW fCheckMerkleRoot vctx s b r h hg index tx htx hcb
+  obtain ⟨coin', hcoin', _, ictx', hictx', hacc⟩ := hall i input hin
+  rw [hcoin] at hcoin'
+  cases hcoin'
+  rw [hictx] at hictx'
+  cases hictx'
+  exact multisigRecovery_sound_coreVerifier hspend hacc
 
 end Consumer
 

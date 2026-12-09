@@ -381,7 +381,58 @@ That can occur when every coin of the earlier entry is spent, or for a coinbase 
 The theorem does not exclude a spend of the later coin, because it is another coin at the same outpoint.
 
 The theorem does not say that the scripts of the inputs pass, that a coinbase coin is mature, or that the amounts suffice.
-`connectBlock` tests those conditions, and no theorem here states them.
+`connectBlock` tests those conditions, and `connect_inputs_checked` states them ([next section](#connect_inputs_checked-what-an-accepted-block-checked-for-each-input)).
+
+## `connect_inputs_checked`: what an accepted block checked for each input
+
+`connect_inputs_checked` (in `DogeLib.Block.Proofs.Validate`) has the hypotheses of `connect_spends_available`.
+`connectBlock` accepts a block on a coin set, and the block's hash is not the hash of the mainnet genesis block.
+`tx` is a transaction of the block that is not a coinbase.
+The theorem has four conclusions:
+
+1. The output total of `tx` is at most `inputValue` of `coinsBefore`. That value is the sum of the amounts of the coins that the inputs name.
+2. Every input of `tx` has a coin in `coinsBefore`.
+3. A coin from a coinbase is mature: its height plus its `coinbaseMaturity` is at most the height of the block.
+4. `inputContext?` gives a context for the input, and `verifyLegacySpend` accepted it against the script of the coin. The flags are `connectScriptFlags` of the height of the block, and the verifier is that of the call.
+
+`inputValue` adds the amount of the coin of each input, so a coin that two inputs name would count twice.
+Conclusion 1 of `connect_spends_available` excludes that case.
+
+**The maturity.**
+Core selects `nCoinbaseMaturity` with `GetConsensus(coins->nHeight)`, the height of the coin and not of the spending block (D114, lines 1431 to 1438).
+`coinbaseMaturity` does the same: 30 for a coin below height 145,000, and 240 from that height.
+The statement is in the natural numbers. `checkInputValues` tests the difference of the two heights in the integers, and the two forms are equivalent.
+
+**The script checks.**
+Conclusion 4 follows the model, which runs the script of every input.
+Core runs the scripts only when `fScriptChecks` is true (D114, lines 1481 and 1978).
+`fScriptChecks` starts true (line 1827).
+Core can clear it for a block that is an ancestor of the block of `hashAssumeValid` and of the best header (lines 1828 to 1850).
+
+The option `-assumevalid` sets that hash, and its mainnet default is not null (`src/init.cpp`, line 953, and `src/chainparams.cpp`, line 117).
+So a node with the default options can accept such a block without a script check, and conclusion 4 does not describe that run.
+`connectBlock` is the case of a null `hashAssumeValid`, which is also the configuration of the [Core harness](oracle-and-harness.md).
+
+**The flags.**
+`connectScriptFlags` gives `P2SH`, with `DERSIG` from height 1,034,383 and `CHECKLOCKTIMEVERIFY` from height 3,464,751.
+No other flag occurs, because `connectBlock` returns `csvActive` on an active CSV state.
+
+**The verifier.**
+The verifier is a parameter, as in `connectBlock`.
+Conclusion 4 says that `verifyLegacySpend` accepted with that verifier.
+A statement about a signature needs a hypothesis on the verifier, or `coreVerifier` ([Script](script.md)).
+
+The theorem holds for every verifier, both values of `fJustCheck`, every context and every coin set.
+It does not need `CoinSet.ValuesInRange`.
+It says nothing about the coinbase, about a block with the genesis hash, or about Core's coin database.
+`validateBlock_inputs_checked` gives the same four conclusions for a block that `validateBlock` accepts, at the height of its context.
+It has the same hypothesis on the hash of the block.
+
+[`tests/downstream/Consumer.lean`](../../tests/downstream/Consumer.lean) uses that theorem in `accepted_block_recovery_spend`.
+Take an input of such a block that meets the premises of the multisig template with a recovery key.
+It satisfies one of the two branches of `multisigRecovery_sound_coreVerifier`.
+
+By `#print axioms`, `connect_inputs_checked` and `validateBlock_inputs_checked` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## `connect_value_bound`: a block adds at most its subsidy
 
@@ -454,6 +505,36 @@ The two are equal whenever the subsidy has fuel, and a subsidy without fuel is a
 
 By `#print axioms`, `connect_spends_available`, `connect_valuesInRange`, `connect_value_bound`, `connectChain_issuance_bound` and `chain_issuance_bound` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
+## `validateBlock_ok_iff`: an accepted block passed the five steps
+
+`validateBlock_ok_iff` (in `DogeLib.Block.Proofs.Validate`) states an accepted `validateBlock` as five conditions.
+`validateBlock` accepts a block with a result exactly when all five hold:
+
+1. `checkBlockHeader` accepted the header, or `fCheckPOW` is false, or the header has the hash of the mainnet genesis block.
+2. `contextualCheckBlockHeader` accepted the pure header with the fields of the context, or the header has the genesis hash.
+3. `checkBlock` accepted the block with the two flags of the call.
+4. `contextualCheckBlockBody` accepted the block at the height of the context.
+5. `connectBlock` accepted the block on the same coin set with `fJustCheck` true, and gave the result.
+
+The theorem is a characterization: it restates the definition as a predicate.
+With it, a theorem about one of the five checks applies to a block that `validateBlock` accepts.
+`validateBlock_inputs_checked` is an example.
+
+The theorem does not relate the context to a chain.
+The caller supplies the view, and the theorem does not show that `hashPrevBlock` is the hash of the first entry of the view.
+`validateBlock` is not `AcceptBlock`: it has no block index, writes nothing and chooses no chain.
+
+**How to prove a property of `validateBlock`.**
+Use `validateBlock_ok_iff`, and do not unfold `validateBlock`.
+A proof that unfolds the whole definition and then splits its first test fails in the kernel with `deep recursion detected`, after minutes.
+That test compares the hash of the header with the concrete hash of the mainnet genesis block.
+
+The hexadecimal string of the hash is not the cost: `decide` evaluates `genesisHash? .mainnet` in about one second.
+With a variable in the place of the concrete hash, each step takes under a second.
+`validateBlockAt` has that variable, and `validateBlockAt_ok_iff` is proved on it.
+
+By `#print axioms`, `validateBlock_ok_iff` depends on `propext`, `Classical.choice` and `Quot.sound`.
+
 ## `validateBlock_restrict`: a block on the coins that it names
 
 `validateBlock_restrict` (in `DogeLib.Block.Proofs.Restrict`) is the theorem target of design record 0011, section 3.3 and decision 2.
@@ -492,6 +573,6 @@ The theorems do not cover these parts of a `block.validate` request with `coins_
 
 The proofs use `validateBlockAt`, which is `validateBlock` with the hash of the genesis block as a parameter.
 `validateBlock_eq_at` shows that `validateBlock` is that function at the hash of mainnet, by reflexivity.
-The definition exists because the kernel otherwise evaluates the hash from its hexadecimal string when a proof unfolds `validateBlock`, which takes minutes.
+The definition exists because a proof that unfolds the whole of `validateBlock` with the concrete hash fails in the kernel after minutes ([above](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps)).
 
 By `#print axioms`, `validateBlock_restrict`, `validateBlock_agree` and `validateBlock_frame` depend on `propext`, `Classical.choice` and `Quot.sound`.

@@ -293,6 +293,26 @@ The recorded branches themselves have one source, the script.
 `lake test` checks the branch and the fold of each of the 221 positions.
 The same script wrote the leaves and the branches, so the check does not test the reader of the script against a second reader.
 
+**Made transactions for a branch of another depth.** The known answer `merkleBranchAlternatives` has no fixture file.
+`tests/KnownAnswers/Block.lean` holds its bytes, and no transaction is from a chain.
+
+- For a branch that is shorter than the depth, it uses the made transactions `a`, `b` and `t` of `merkleInnerTransaction`.
+- For a branch that is longer than the depth, `make_branch_step_transactions.py` made the transactions `t4` and `u` and the hash `b4`.
+  Its docstring states the method and the inputs.
+
+```bash
+python3 -I tests/block/make_branch_step_transactions.py
+```
+
+The script uses Python `hashlib` only.
+It tries the lock times of a fixed transaction in the order 0, 1, 2.
+It takes the first one whose ID has the byte 1 at offset 4.
+That lock time is 42.
+
+The 64 bytes of `u` are that ID and then 32 fixed bytes.
+They have the layout of a transaction with one input and one output.
+The script prints the bytes, the two IDs and the root, and the test compares the DogeLib results with them.
+
 ## Licence
 
 The mainnet headers, payloads and transactions are public chain data, not server software or explorer text.

@@ -5,7 +5,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 
 - **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, and `processNewBlockHeaders`.
 - **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `MerkleBranch`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
-- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`.
+- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList` and `MerkleBranchSound`.
 - **Key boundaries**: Adjusted time, checkpoint flags, and initial block indexes are caller inputs, and no theorem establishes hash collision resistance (A4, D1).
   Source correspondence to Core's header checks and little-endian, arithmetic-shift host assumptions remain A1 claims.
 
@@ -181,7 +181,7 @@ The theorems in `Block.Proofs.MerkleBranch` hold for every finite list, and none
 These theorems state completeness alone: a branch that `merkleBranch` builds folds to the root.
 No theorem says the converse.
 A fold that gives the root of a list does not show that the leaf is in the list.
-That statement needs alternatives for a collision and for a branch of another depth, and it is stage 2 of the record.
+That statement needs alternatives for a collision and for a branch of another depth ([soundness of a Merkle branch](#soundness-of-a-merkle-branch)).
 
 Two facts limit what a caller can read from an index, and each is an obligation of the caller:
 
@@ -201,8 +201,109 @@ The expected root of that block is bytes 36 to 67 of its header, and the header 
 `tests/block/README.md` records the method and the inputs (D3).
 These finite checks do not establish equivalence with Core.
 
-By `#print axioms` with Lean `v4.35.0`, `merkleRootFromBranch_merkleBranch`, `merkleBranch_length`, `merkleBranch_of_length_le`, `merkleRootFromBranch_duplicate` and `merkleLevel_length_eq` depend on `propext` and `Quot.sound`.
-`merkleDepth_le_iff`, `merkleRootFromBranch_index_mod` and `checkMerkleBranch_eq_merkleRootFromBranch` depend on `propext`, `Classical.choice` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, `merkleBranch_length`, `merkleBranch_of_length_le` and `merkleLevel_length_eq` depend on `propext` and `Quot.sound`.
+`merkleRootFromBranch_merkleBranch`, `merkleRootFromBranch_duplicate`, `merkleDepth_le_iff`, `merkleRootFromBranch_index_mod` and `checkMerkleBranch_eq_merkleRootFromBranch` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+## Soundness of a Merkle branch
+
+`Block.Proofs.MerkleBranchSound` is stage 2 of [design record 0015](../design/0015-light-client-proofs.md) (sections 5.3 to 5.5).
+A client holds a transaction `t`, a branch and an index.
+The fold of the ID of `t` along the branch gives a Merkle root.
+The theorems state what that equality shows about a transaction list with that root.
+
+They quantify over every such list.
+They do not say that a list with that root exists, or that Core accepts a block with it.
+They say nothing about the header that holds the root, or about the chain of that header.
+
+### The four statements
+
+`branch_sound` takes a nonempty list `ts` whose Merkle root is the result of the fold.
+One of four statements then holds:
+
+1. *Membership.* The branch has `merkleDepth ts.length` hashes, and `t` is the transaction of `ts` at the real position of the index.
+2. `BranchCollision`. Two different byte strings have the same double SHA-256 digest.
+   Each is an input of the tree over `ts` (`MerkleInput`) or an input of the fold (`BranchInput`).
+   An input of the fold is the base serialization of `t`, or the 64 bytes of one of its steps.
+3. `EncodesInnerNode`. The branch is shorter than the depth.
+   The base serialization of `t` is the 64 bytes of two nodes of one level of the tree.
+4. `LeafEncodesBranchStep`. The branch is longer than the depth.
+   Some transaction `u` of `ts` has a base serialization of 64 bytes.
+   They are the two hashes of one step of the fold.
+
+Statements 2, 3 and 4 name their byte strings among the inputs of the theorem.
+A statement that some two byte strings collide holds for every hash with a fixed output length, so no theorem here uses it.
+DogeLib has no hypothesis about SHA-256, and it does not assume that statement 2, 3 or 4 is false (A4).
+Each is false on a small example.
+`not_branchCollision_singleton` gives a list of one transaction with its empty branch.
+`not_encodesInnerNode_singleton` gives a list of one transaction, and `not_leafEncodesBranchStep_nil` gives the empty branch.
+
+Statements 3 and 4 are not collisions, and both have examples with no assumption about the hash.
+`blockMerkleRoot_inner_transaction` gives statement 3, and `leafEncodesBranchStep_example` gives statement 4.
+In statement 4, let the 64 bytes of `u` be the ID of `t` and then a hash `b`.
+The fold of the ID of `t` along the branch `[b]` with index 0 gives the root of the list `[u]`.
+That list does not hold `t` when `t` is not `u`.
+
+The known answer `merkleBranchAlternatives` of `lake test` holds made transactions for both statements, and `checkTransaction` accepts each of them.
+A Python script made the transactions of statement 4, and hashlib gives each expected ID and root (`tests/block/README.md`, D3).
+
+### The obligations of the client
+
+Design record 0015 states `branch_sound` with the hypothesis that the index is below `2 ^ branch.length`.
+The theorem here has no such hypothesis, so it is the stronger statement.
+The *real position* is `realPosition ts.length branch.length index`, the position that a walk from the root reaches.
+The walk follows the bits of the index, and it takes the left neighbour of each node that the tree lacks.
+It reads only the low `branch.length` bits of the index (`realPosition_mod`), as the fold does.
+So statement 1 does not make a larger index a position, and the two obligations of the client stay:
+
+- *The client checks that the index is below `2 ^ branch.length`*, or it cannot use the index as a position.
+- *The client treats the index as a position only up to odd duplication.*
+  The real position is the index when the index is below the length of the list (`realPosition_of_lt`).
+  The client does not know that length, because the root does not hold it.
+  For the last of three leaves, the indexes 2 and 3 have the real position 2.
+
+A second check makes the position exact.
+`branchCopyStep` is `true` when some step with index bit 1 has a branch hash that equals its running hash.
+A client may call it and reject such a branch.
+`branch_position_exact` has the bound on the index and the result `false` of that check as hypotheses.
+Statement 1 then gives the index itself: it is below the length of `ts`, and `t` is the transaction at the index.
+Statements 2, 3 and 4 stay in its conclusion.
+
+The check does not count a branch hash that equals the running hash at a step with index bit 0.
+That equality can come from the ordinary duplication of an odd level, so the check allows it.
+It does not show that origin, because two equal nodes of an even level give it too.
+`branchCopyStep` and `realPosition` are definitions of the proof library, because Core has no such function.
+Neither is the test of Core's `TraverseAndExtract` for a partial Merkle tree, which is stage 7 of the record.
+
+### The client domain of transactions that are not 64 bytes
+
+A client can test the transaction that it holds.
+`branch_sound_of_length_ne_64` adds the hypothesis that the base serialization of `t` does not have 64 bytes.
+Statement 3 is then false, and the conclusion has statements 1, 2 and 4.
+
+This hypothesis is a *client domain*.
+It restricts the transactions for which the client accepts a branch.
+It is not a consensus rule.
+At the pin, no rule of Core rejects a transaction because it has 64 bytes ([the record of that reading](#transaction-lists-with-one-merkle-root)).
+DogeLib makes no claim about which transactions the mainnet chain holds.
+A client with this domain refuses a branch for a real transaction of 64 bytes.
+
+The domain does not remove statement 4.
+There the 64 bytes belong to a transaction of the list, which the client does not hold.
+The transaction of the client can have any length.
+A single branch gives the client no test for it.
+The record names three sources that can remove it: the block, an authenticated depth, and a branch of the coinbase with the same length.
+The third is stage 6 of the record, and no theorem states it yet.
+
+### A block
+
+`checkBlock_branch_sound` states `branch_sound` for a block.
+Let `checkBlock` accept a block with the Merkle check, and let the fold give the `hashMerkleRoot` of its header.
+Then one of the four statements holds for the transaction list of the block.
+The theorem is about `checkBlock`, and it does not show that Core's `CheckBlock` has the property.
+A light client does not hold the block, so it cannot establish the first hypothesis itself.
+
+By `#print axioms` with Lean `v4.36.0`, `realPosition_of_lt` depends on `propext` and `Quot.sound`.
+`branch_sound`, `branch_position_exact`, `branch_sound_of_length_ne_64`, `checkBlock_branch_sound`, `leafEncodesBranchStep_example`, `not_branchCollision_singleton`, `not_leafEncodesBranchStep_nil` and `realPosition_mod` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## Full headers and the AuxPoW payload
 

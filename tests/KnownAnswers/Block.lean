@@ -463,10 +463,85 @@ def checkMerkleInnerTransaction : IO Nat := do
       (match Transaction.checkTransaction tx true with | .ok () => true | .error _ => false))
   IO.println s!"Merkle inner transaction: {failures} failures"
   return failures
+/--
+The two alternatives of `branch_sound` for a branch of another depth (design record 0015, section 5.4), on made transactions.
+No transaction is from a chain.
+
+*Statement 3, a branch that is shorter than the depth.*
+The transactions `a`, `b` and `t` are those of `checkMerkleInnerTransaction`: the 64 bytes of `t` are `txid(a) ++ txid(b)`.
+The fold of `txid(t)` along the empty branch gives the root of `[a, b]`, a list of depth 1 that does not hold `t`.
+
+*Statement 4, a branch that is longer than the depth.*
+`tests/block/make_branch_step_transactions.py` made `t4`, the hash `b4` and `u`, and its docstring states the method and the inputs.
+The 64 bytes of `u` are `txid(t4) ++ b4`, the two hashes of one step of a fold.
+The fold of `txid(t4)` along the branch `[b4]` with index 0 gives the root of `[u]`.
+That list has depth 0, and it does not hold `t4`.
+
+The expected IDs and roots are independent of DogeLib: Python's `hashlib` gives each as `sha256(sha256(bytes))` of the bytes below.
+The check also shows that `checkTransaction` accepts `t4` and `u`.
+The tree over `[u]` and the fold have two different inputs, the bytes of `t4` and of `u`, and their two digests differ.
+-/
+def checkMerkleBranchAlternatives : IO Nat := do
+  let parsed : Except String (List (List UInt8)) :=
+    [ "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff043b000000ffffffff010000000000000000015100000000",
+      "010000000111111111111111111111111111111111111111111111111111111111111111110000000000ffffffff01000000000000000001511c454508",
+      "9b8e849701bffec5d09b50502cf0bebda5647719b835f6708c26dd53a0a57c24",
+      "50b0f5b04a9c4a149100ac8860ae01adafc095bed4640804c05cb887add36899",
+      "936897d9c3d11b40a608ec4132fbe238034e1334ee4efa3a2005d4d79588e40b",
+      "01000000012222222222222222222222222222222222222222222222222222222222222222000000000151ffffffff01000000000000000001512a000000",
+      "730d6d4e010f4cdb2cc6d388c55f4229aa8e76858d875f2686c26f934b65e8db",
+      "33333333330000000000ffffffff010000000000000000045151515100000000",
+      "f46e08cf03e327ed43b75baa461e55fa00a8af8b9f2d3b9d27d250ccbc5c2286"
+    ].mapM fun h => do return (← parseHex h).toList
+  let values ← match parsed with
+    | .ok p => pure p
+    | .error e => throw (IO.userError e)
+  let [rawA, rawB, idA, idB, root3, rawT4, idT4, rawB4, root4] := values
+    | throw (IO.userError "branch alternatives: nine values")
+  let decode (label : String) (raw : List UInt8) : IO Transaction.Transaction :=
+    match Transaction.Transaction.decodeBaseComplete raw with
+    | .ok tx => pure tx
+    | .error _ => throw (IO.userError s!"branch alternatives: {label} does not decode")
+  let a ← decode "a" rawA
+  let b ← decode "b" rawB
+  let t ← decode "t" (idA ++ idB)
+  let t4 ← decode "t4" rawT4
+  let u ← decode "u" (idT4 ++ rawB4)
+  let some b4 := Hash256.ofDisplayBytes? rawB4.reverse
+    | throw (IO.userError "branch alternatives: b4 is not 32 bytes")
+  -- Statement 3.
+  let mut failures ← require "branch alternatives: root of [a, b]"
+    ((blockMerkleRoot [a, b]).root.val == root3)
+  failures := failures + (← require "branch alternatives: the empty branch of t gives the root of [a, b]"
+    ((merkleRootFromBranch t.txid [] 0).val == root3))
+  failures := failures + (← require "branch alternatives: t has 64 bytes and is not in [a, b]"
+    ((Codec.encode t).length == 64 && t != a && t != b))
+  -- Statement 4.
+  failures := failures + (← require "branch alternatives: ID of t4" (t4.txid.val == idT4))
+  failures := failures + (← require "branch alternatives: b4 keeps its bytes" (b4.val == rawB4))
+  failures := failures + (← require "branch alternatives: u has the 64 bytes of the step"
+    (Codec.encode u == t4.txid.val ++ b4.val && (Codec.encode u).length == 64))
+  failures := failures + (← require "branch alternatives: ID of u is the root of [u]"
+    (u.txid.val == root4 && (blockMerkleRoot [u]).root.val == root4 &&
+      !(blockMerkleRoot [u]).mutated))
+  failures := failures + (← require "branch alternatives: the branch [b4] of t4 gives the root of [u]"
+    ((merkleRootFromBranch t4.txid [b4] 0).val == root4))
+  failures := failures + (← require "branch alternatives: t4 is not u, and neither is a coinbase"
+    (t4 != u && !t4.isCoinBase && !u.isCoinBase))
+  let inputs := [rawT4, idT4 ++ rawB4]
+  let digests := inputs.map (fun p => (Cryptography.Hash.Sha256d.hash p.toByteArray).toList)
+  failures := failures + (← require "branch alternatives: two inputs, two digests"
+    (inputs.eraseDups.length == 2 && digests.eraseDups.length == 2))
+  for (label, tx) in [("t4", t4), ("u", u)] do
+    failures := failures + (← require s!"branch alternatives: checkTransaction accepts {label}"
+      (match Transaction.checkTransaction tx true with | .ok () => true | .error _ => false))
+  IO.println s!"Merkle branch alternatives: {failures} failures"
+  return failures
 end KnownAnswers.Block
 
 /-- Named checks for Block known answers, in alphabetical order. -/
 def KnownAnswers.Block.checks : List (String × IO Nat) := [
   ("blocks", KnownAnswers.Block.check),
+  ("merkleBranchAlternatives", KnownAnswers.Block.checkMerkleBranchAlternatives),
   ("merkleInnerTransaction", KnownAnswers.Block.checkMerkleInnerTransaction)
 ]

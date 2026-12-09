@@ -535,6 +535,57 @@ With a variable in the place of the concrete hash, each step takes under a secon
 
 By `#print axioms`, `validateBlock_ok_iff` depends on `propext`, `Classical.choice` and `Quot.sound`.
 
+## `validateChain`: a chain of blocks
+
+`validateChain` (in `DogeLib.Block.ValidateChain`) runs `validateBlock` on a list of blocks in order.
+`validateBlock` takes the chain view, the height and the version-bits states as supplied values.
+`validateChain` derives them from the block index of [design record 0008](../design/0008-header-sequence-validation.md), which the header of each accepted block extends.
+
+A state has the index, the coin set after the last block, and the hash of that block, the *tip*.
+One step, `validateChainStep`, has four parts:
+
+1. The block is linked. Its `hashPrevBlock` is the tip. A state without a tip takes only a block with the hash of the mainnet genesis block.
+2. `acceptBlockHeader` accepts the header on the index.
+3. `chainContext` derives the context of `validateBlock` from the index before the step.
+4. `validateBlock` accepts the block with that context, on the coin set of the state.
+
+`chainContext` takes the view and the last checkpoint as `acceptBlockHeader` does (`ancestorView`, `lastCheckpointInIndex`).
+The median time past is that of the view, and the BIP34 ancestor is `ancestorHashAt` at height 1,034,383.
+The CSV and SegWit states are `versionBitsStateInIndex`: the full walk `versionBitsStateFull` over the index entries from height 0.
+
+### The theorems
+
+- `validateChainStep_ok_iff`: a step accepts with a new state exactly when the four parts passed. The new state has the index of part 2, the coin set of part 4, and the hash of the block as its tip.
+- `validateChain_ok_steps`: each block of an accepted chain has an accepted step, on the state after the blocks before it.
+- `validateChainStep_inputs_checked`: take an accepted step of a block whose hash is not the genesis hash. The index has an entry under `hashPrevBlock`, which is the tip. The height of the context is the height of that entry plus one. The four conclusions of [`connect_inputs_checked`](#connect_inputs_checked-what-an-accepted-block-checked-for-each-input) hold at that height, on the coin set of the state.
+- `validateChain_genesis_inactive`: suppose that `validateChain` accepts a chain from the empty state, and that its first block has version 1. Then `chainContext` has a value on the final index for every header, with `csvActive` and `segwitActive` false. `validateChain_ok_inactive` states the same for the context of each block of the chain.
+
+So for a chain from the empty state, the height and the version-bits states of each block are derived, not supplied.
+The proof of the last two follows `csv_never_lockedIn`, with its lemmas.
+It does not cite that theorem, which takes full headers that all passed `checkBlockHeader`.
+The index keeps pure headers, and no step runs `checkBlockHeader` on a block with the genesis hash.
+
+The version of the first block is a hypothesis for that reason. The step tests its hash alone, and a hash does not give the fields of its header without an assumption about SHA-256.
+The header of the real genesis block has version 1.
+
+### Properties of the model
+
+- **The index must reach the genesis block for the version-bits walk.** Core's `GetStateFor` walks back only to the latest period boundary whose median time is below the start time (D102, lines 36 to 51). `versionBitsStateInIndex` walks to height 0. Where the chain of the predecessor ends at an anchor, `chainContext` returns the adapter error `versionBitsBelowAnchor`. So a chain above an anchor needs an index with the headers down to the genesis block. The coin set can start at the anchor. The same holds for the BIP34 ancestor, with `bip34AncestorBelowAnchor`.
+- **The header checks can run twice.** `acceptBlockHeader` skips its checks for a hash that the index has. So the step also runs `validateBlock`, which runs both header checks on the same view. Core's `AcceptBlock` also runs `CheckBlockHeader` a second time, through `CheckBlock` (D33, lines 3329 and 2946 to 2949). It runs `ContextualCheckBlockHeader` once.
+- **`fCheckPOW` does not reach the header side.** `AcceptBlockHeader` has no such flag. A block with a new hash other than the genesis hash needs a valid proof of work for both values of the flag.
+- **`scriptsValid` is not modelled.** Core raises the entry of a connected block to `BLOCK_VALID_SCRIPTS` (D114, line 2026). The step leaves the flag false, so step 6 of `acceptBlockHeader` walks the failed list for each next header. On an index with an empty failed list the result is the same.
+- **A failed step returns its error alone.** Core marks the entry of a block that fails `CheckBlock` or `ContextualCheckBlock` (D33, lines 3329 to 3334), and step 6 of `AcceptBlockHeader` marks entries. `validateChain` returns the position and the error of the first failing block, and no state.
+- **No chain is chosen.** The definitions have no fork choice, no reorganization and no undo data. In Core, `ConnectBlock` runs when a block joins the active chain, and not in `AcceptBlock`.
+
+### What the theorems do not say
+
+- **A supplied state.** No theorem shows that a start state with an index, a coin set and a tip is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone.
+- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state. No theorem relates that adapter to `validateChain`, and no request runs `validateChain`.
+- **Core.** The evidence for these definitions is their composition of compared parts and the four known answers of `lake test`. No comparison runs Core on a chain against them.
+- **Proofs.** A proof uses `validateChainStep_ok_iff` or the parametrized `validateChainStepWith`. A proof that makes the kernel evaluate the genesis test of a step on a concrete state fails after minutes, as for [`validateBlock`](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps).
+
+By `#print axioms`, `validateChainStep_ok_iff`, `validateChain_ok_steps`, `validateChainStep_inputs_checked`, `validateChain_genesis_inactive` and `validateChain_ok_inactive` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
 ## `validateBlock_restrict`: a block on the coins that it names
 
 `validateBlock_restrict` (in `DogeLib.Block.Proofs.Restrict`) is the theorem target of design record 0011, section 3.3 and decision 2.

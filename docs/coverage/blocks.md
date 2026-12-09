@@ -70,6 +70,14 @@ See [docs/comparison-evidence.md](../comparison-evidence.md) for finite Core com
 - **Refinement**: None
 - **Excluded**: `AcceptBlock`, `ProcessNewBlock` and `ActivateBestChain`: the block index, the choice of a chain, and every write. Any relation of the supplied context to a chain. The steps of `AcceptBlockHeader` other than the two header checks, which are in *Header acceptance, one step*
 
+## Block validation, a chain of blocks
+
+- **Definition**: `Block.validateChain`, `validateChainStep`, `validateChainStepWith`, `ChainState`, `chainContext`, `versionBitsStateInIndex` in `Block.ValidateChain`. For each block in order: the link to the block before, `acceptBlockHeader` on the block index, a `ValidateContext` that `chainContext` derives from the index, and `validateBlock` (D33, D102, D114). `validateChainStep` is `validateChainStepWith` at the genesis hash of mainnet and at `validateBlock`
+- **Theorems**: `validateChainStep_ok_iff` (*characterization*): a step accepts exactly when four parts passed. The block is linked, `acceptBlockHeader` accepted its header, `chainContext` gave a context, and `validateBlock` accepted the block with that context. `validateChain_ok_steps` (*characterization*): each block of an accepted chain has an accepted step on the state after the blocks before it. `validateChainStep_inputs_checked` (*property*): take an accepted step of a block whose hash is not the genesis hash. The conclusions of `connect_inputs_checked` hold at the height of the index entry of the tip plus one. `validateChain_genesis_inactive` and `validateChain_ok_inactive` (*property*): on a chain from the empty state whose first block has version 1, every derived context has `csvActive` and `segwitActive` false. All hold for every verifier, both flags and every adjusted time ([soundness](../soundness/blocks.md#validatechain-a-chain-of-blocks))
+- **Comparison**: `lake test`: from the empty state, the genesis block is accepted with no coin and one index entry at height 0. A second genesis block and a first block without the genesis hash are `notLinked`. A hand-built block at height 1 without proof of work gives `high-hash`. No request of the oracle runs these definitions: `block.validate` has its own adapter in `Block.Exports.Validate`
+- **Refinement**: None
+- **Excluded**: Fork choice, reorganization, undo data, `ProcessNewBlock` and `ActivateBestChain`. `BLOCK_VALID_SCRIPTS` and the failure flags of a rejected block. Core's bounded backward walk of `GetStateFor`: a chain above an anchor needs an index with the headers to height 0. Any claim that a supplied start state is a state of a chain. Agreement of `validateChain` with the oracle's adapter or with Core on real blocks
+
 ## Block validation, on the coins that a block names
 
 - **Definition**: `CoinSet.restrict`, `CoinSet.AgreeOn`, `NamesWithin`, `NotNamed`, `SameOutcome` in `Block.Proofs.Restrict`. They state the theorems, and Core has no such function

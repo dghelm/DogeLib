@@ -23,6 +23,12 @@ None of them comes from DogeLib.
   `ConnectBlock` accepts a coinbase that pays at most the subsidy (D114, lines 1996 to 2001).
   An output whose script starts with `OP_RETURN` does not enter the set (D113, `src/coins.h`, lines 90 to 96).
   The block at height 1 has no valid proof of work, so the checks run with `fJustCheck`, which skips that test (D114, line 1804).
+- `validateChain` from the empty state, on the genesis block and on the hand-built block.
+  A mainnet node accepts the genesis block, which adds no coin, and its index then has one entry at height 0.
+  `AcceptBlockHeader` runs `CheckBlockHeader` on a header with a new hash (D33, line 3224).
+  The hand-built block has no valid proof of work, so the reason is `high-hash`.
+  The two `notLinked` results follow from the link rule of `validateChainStep`.
+  The first block has the genesis hash, and each next block names the block before it.
 -/
 namespace KnownAnswers.Connect
 open DogeLib DogeLib.Block DogeLib.Transaction
@@ -91,6 +97,29 @@ def checkTotalValue (genesis : Block) : IO Nat := do
       (match run [(subsidy - 5, [0x51]), (5, [0x6a])] with
         | some (_, .ok final) => final.totalValue == 6841599999995
         | _ => false))
+    -- `validateChain` from the empty state. The flags are those of a node, and the Merkle check is off for the made block.
+    let chain (merkle : Bool) (blocks : List Block) :=
+      validateChain Script.coreVerifier true merkle 0 true 0 ChainState.empty blocks
+    failures := failures + (← require "chain: the genesis block alone is accepted, with one entry at height 0"
+      (match chain true [genesis] with
+        | .ok st => st.coins.entries.isEmpty && st.tip == some prev && st.index.entries.length == 1 &&
+            (st.index.lookup prev).map (·.height) == some 0
+        | .error _ => false))
+    failures := failures + (← require "chain: a second genesis block is not linked"
+      (match chain true [genesis, genesis] with
+        | .error (1, .notLinked) => true
+        | _ => false))
+    match Block.decodeComplete .allowWitness (blockBytes prev.val [(subsidy, [0x51])]) with
+    | .error _ => failures := failures + (← require "chain: the made block decodes" false)
+    | .ok b =>
+      failures := failures + (← require "chain: a first block without the genesis hash is not linked"
+        (match chain false [b] with
+          | .error (0, .notLinked) => true
+          | _ => false))
+      failures := failures + (← require "chain: the made block at height 1 has no proof of work: high-hash"
+        (match chain false [genesis, b] with
+          | .error (1, .header (.rejection r)) => r.rejectReason == "high-hash"
+          | _ => false))
   return failures
 
 /-- Core's accurate and P2SH sigop counts, the two maturity values, the genesis block in `connectBlock` and `validateBlock`, and the total values of `checkTotalValue`. -/
@@ -134,7 +163,7 @@ def check : IO Nat := do
       failures := failures + (← checkTotalValue b)
   | _, _ => failures := failures + (← require "genesis block: fixture" false)
   if failures == 0 then
-    IO.println "block connect: 7 sigop counts, 4 maturity values, the genesis block and 6 total values agree"
+    IO.println "block connect: 7 sigop counts, 4 maturity values, the genesis block, 6 total values and 4 chain results agree"
   return failures
 
 end KnownAnswers.Connect

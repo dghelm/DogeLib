@@ -103,8 +103,11 @@ def isUnsafeRec (env : Environment) (n : Name) : Bool :=
 
 /-- The type of `T.ctorIdx` and the values of `T.ctorIdx` and `T.ctorIdx._impl` that Lean v4.36.0 generates for `T`.
 They are rebuilt from the inductive type with the steps of `mkCtorIdx` and `mkCtorIdxImpl` (Lean/Meta/Constructions/CtorIdx.lean).
-The result is `none` when Lean generates no `_impl` for `T`: a type that is unsafe, has fewer than two constructors,
-is built into the runtime, is a proposition or has no large elimination. The runtime tag of such a type is not its index. -/
+
+The result is `none` when Lean generates no `_impl` for `T`.
+That is a type that is unsafe, is a proposition, has no large elimination, has one constructor or is built into the runtime.
+For the last two, the runtime tag is not the index.
+The result is also `none` for a type with no constructor. Lean generates an `_impl` for it, but this check is narrower and exempts none. -/
 def expectedCtorIdx (t : Name) : MetaM (Option (Expr × Expr × Expr)) := do
   let some (.inductInfo info) := (← getEnv).find? t | return none
   if info.isUnsafe || info.numCtors < 2 || Compiler.LCNF.isRuntimeBuiltinType t then return none

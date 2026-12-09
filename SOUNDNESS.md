@@ -372,9 +372,11 @@ The comparison is Lean's `==` on expressions, which ignores the names and annota
 `T.ctorIdx` must also be a safe definition and `T.ctorIdx._impl` an unsafe one, both with the universe parameters of `T`.
 The attribute of `T.ctorIdx` must name `T.ctorIdx._impl`.
 
-Lean generates `_impl` only for a safe type with at least two constructors and a large elimination.
-The type must not be a proposition or a type that the runtime builds in, such as `Nat`.
-The check rebuilds no pair for the other types, because their runtime tag is not the index.
+Lean generates `_impl` only for a safe type with a large elimination that is not a proposition.
+It generates none for a type with exactly one constructor or a type that the runtime builds in, such as `Nat`.
+The runtime tag of such a type is not its index, and the check rebuilds no pair for it.
+The check is also narrower than Lean, because it requires at least two constructors.
+So it exempts no pair for a type with no constructor, although Lean generates one.
 Every other `@[implemented_by]` and every other unsafe declaration is still reported.
 
 `scripts/CheckDeclsTest/Good.lean` holds a hand-written copy of the generated pair for an indexed type with a parameter, and the check exempts it.

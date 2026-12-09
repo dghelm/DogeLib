@@ -220,7 +220,8 @@ def http_body(data: bytes, closed: bool) -> bytes | None:
     """The body of an HTTP response in `data`, or None while it is incomplete. With `closed` the server
     has closed the connection, so a response without Content-Length is complete. A response whose
     headers or body are incomplete at the close, a chunked response and one without a status line raise
-    OSError."""
+    OSError. So do a header line without a colon, a Content-Length that is not a string of decimal digits
+    and two Content-Length fields with different values."""
     head, separator, rest = data.partition(b'\r\n\r\n')
     if not separator:
         if closed:
@@ -231,8 +232,16 @@ def http_body(data: bytes, closed: bool) -> bytes | None:
         raise OSError(f'the node answered with no status line: {lines[0][:80]!r}')
     fields = {}
     for line in lines[1:]:
-        name, _, value = line.partition(':')
-        fields[name.strip().lower()] = value.strip()
+        name, colon, value = line.partition(':')
+        if not colon:
+            raise OSError(f'the node answered with a header line without a colon: {line[:80]!r}')
+        name, value = name.strip().lower(), value.strip()
+        if name == 'content-length':
+            if not re.fullmatch(r'[0-9]+', value):
+                raise OSError(f'the node answered with a malformed Content-Length: {value[:80]!r}')
+            if fields.get(name, value) != value:
+                raise OSError('the node answered with two different Content-Length fields')
+        fields[name] = value
     if 'chunked' in fields.get('transfer-encoding', '').lower():
         raise OSError('the node answered with a chunked response')
     if 'content-length' in fields:

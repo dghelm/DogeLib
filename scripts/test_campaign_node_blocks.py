@@ -348,12 +348,28 @@ def threadless():
     head = b'HTTP/1.0 200 OK\r\nContent-Length: 4\r\n\r\n'
     good = {'by length': (head + b'abcd', False, b'abcd'), 'by length, more': (head + b'abcdef', False, b'abcd'),
             'at the close': (b'HTTP/1.1 500 Error\r\n\r\nxyz', True, b'xyz'),
-            'incomplete': (head + b'ab', False, None), 'no headers yet': (b'HTTP/1.0 2', False, None)}
+            'incomplete': (head + b'ab', False, None), 'no headers yet': (b'HTTP/1.0 2', False, None),
+            'mixed case and optional white space': (b'HTTP/1.0 200 OK\r\ncOnTeNt-LeNgTh: \t4 \t\r\n\r\nabcd', False,
+                                                    b'abcd'),
+            'two equal lengths': (b'HTTP/1.0 200 OK\r\nContent-Length: 4\r\ncontent-length: 4\r\n\r\nabcd', False,
+                                  b'abcd')}
     for name, (data, closed, expected) in good.items():
         check(cp.http_body(data, closed) == expected, f'http_body {name}: {cp.http_body(data, closed)!r}')
     bad = {'a truncated body': (head + b'ab', True), 'truncated headers': (b'HTTP/1.0 200 OK\r\n', True),
            'a chunked body': (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n', False),
-           'no status line': (b'hello\r\n\r\n', True)}
+           'no status line': (b'hello\r\n\r\n', True),
+           'a negative length': (b'HTTP/1.0 200 OK\r\nContent-Length: -1\r\n\r\n{}x', False),
+           'a length with a plus sign': (b'HTTP/1.0 200 OK\r\nContent-Length: +2\r\n\r\n{}', False),
+           'two different lengths': (b'HTTP/1.0 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\n{}x', False),
+           'a header line without a colon': (b'HTTP/1.0 200 OK\r\nContent-Length: 2\r\nbroken\r\n\r\n{}', False),
+           'chunked hidden by a later coding': (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n'
+                                                b'Transfer-Encoding: identity\r\nContent-Length: 2\r\n\r\n{}', False),
+           'another transfer coding': (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nContent-Length: 2\r\n\r\n{}',
+                                       False),
+           'an empty field name': (b'HTTP/1.0 200 OK\r\n: x\r\nContent-Length: 2\r\n\r\n{}', False),
+           'white space before the colon': (b'HTTP/1.0 200 OK\r\nContent-Length : 2\r\n\r\n{}', False),
+           'a vertical tab before a length': (b'HTTP/1.0 200 OK\r\nContent-Length:\x0b2\r\n\r\n{}', False),
+           'a no-break space before a length': (b'HTTP/1.0 200 OK\r\nContent-Length:\xa02\r\n\r\n{}', False)}
     for name, (data, closed) in bad.items():
         try:
             cp.http_body(data, closed)

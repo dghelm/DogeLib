@@ -152,6 +152,77 @@ def checkMerkleVectors : IO Nat := do
       (rebuilt == leaves))
   return failures
 
+/-- One record of `tests/block/merkle-branch.json`: the leaves, the root, the depth and the branch of each position. -/
+structure BranchRecord where
+  leaves : List Hash256
+  root : Hash256
+  depth : Nat
+  branches : List (List Hash256)
+
+/-- Parse one record of `tests/block/merkle-branch.json`. -/
+def parseBranchRecord (j : Lean.Json) : Except String BranchRecord := do
+  let hashes (v : Lean.Json) : Except String (List Hash256) := do
+    (← v.getArr?).toList.mapM fun e => do parseHash (← e.getStr?)
+  let leaves ← hashes (← j.getObjVal? "leaves")
+  let count ← (← j.getObjVal? "count").getNat?
+  if count != leaves.length then throw "count differs from the number of leaves"
+  return {
+    leaves, root := ← parseHash (← j.getObjValAs? String "root"),
+    depth := ← (← j.getObjVal? "depth").getNat?,
+    branches := ← (← (← j.getObjVal? "branches").getArr?).toList.mapM hashes }
+
+/--
+Check one record: for each position, `merkleBranch` gives the recorded branch, and the fold gives the recorded root.
+The recorded branch has the recorded depth.
+An index with a set bit above the branch gives the same root, because the fold ignores it.
+-/
+def checkBranchRecord (label : String) (r : BranchRecord) : IO Nat := do
+  let mut failures ← require s!"{label}: one branch for each leaf" (r.branches.length == r.leaves.length)
+  failures := failures + (← require s!"{label}: depth is the least d with count ≤ 2^d"
+    (r.leaves.length ≤ 2 ^ r.depth && (r.depth == 0 || 2 ^ (r.depth - 1) < r.leaves.length)))
+  for (expected, p) in r.branches.zipIdx do
+    let some leaf := r.leaves[p]? | throw (IO.userError s!"{label}: missing leaf {p}")
+    let position := p.toUInt32
+    failures := failures + (← require s!"{label}, position {p}: branch"
+      (merkleBranch r.leaves position == expected))
+    failures := failures + (← require s!"{label}, position {p}: length" (expected.length == r.depth))
+    failures := failures + (← require s!"{label}, position {p}: fold"
+      (merkleRootFromBranch leaf expected position == r.root))
+    failures := failures + (← require s!"{label}, position {p}: fold with a higher index bit"
+      (merkleRootFromBranch leaf expected (position + (1 : UInt32) <<< r.depth.toUInt32) == r.root))
+  failures := failures + (← require s!"{label}: a position outside the list gives the empty branch"
+    (merkleBranch r.leaves r.leaves.length.toUInt32 == []))
+  return failures
+
+/--
+Check the branches that `tests/block/derive_merkle_branches.py` computed with hashlib by the full-tree method.
+The records are the unmutated lists of `merkle.json` of sizes 1 to 16, and the mainnet block at height 145,000.
+-/
+def checkMerkleBranches : IO Nat := do
+  let json ← jsonFile "tests/block/merkle-branch.json"
+  let parsed : Except String (List BranchRecord × BranchRecord) := do
+    let rows ← (← (← json.getObjVal? "deterministic").getArr?).toList.mapM parseBranchRecord
+    return (rows, ← parseBranchRecord (← json.getObjVal? "mainnet"))
+  let (rows, mainnet) ← match parsed with
+    | .ok p => pure p
+    | .error e => throw (IO.userError e)
+  let mut failures ← require "Merkle branches: sizes 1 to 16"
+    (rows.map (·.leaves.length) == (List.range 16).map (· + 1))
+  for r in rows do
+    failures := failures + (← checkBranchRecord s!"Merkle branch, size {r.leaves.length}" r)
+  -- The copy position of section 5.3 of design record 0015: the last of three leaves at index 3.
+  for r in rows do
+    if let [_, _, c] := r.leaves then
+      if let some branch := r.branches[2]? then
+        failures := failures + (← require "Merkle branch, size 3: index 3 also gives the root"
+          (merkleRootFromBranch c branch 3 == r.root))
+  failures := failures + (← require "Merkle branches: mainnet block 145000 has 85 transactions"
+    (mainnet.leaves.length == 85))
+  failures := failures + (← checkBranchRecord "Merkle branch, mainnet 145000" mainnet)
+  let positions := rows.foldl (· + ·.leaves.length) mainnet.leaves.length
+  IO.println s!"Merkle branches: {rows.length + 1} lists, {positions} positions; {failures} failures"
+  return failures
+
 /-- One recorded AuxPoW payload: the fields that the independent importer parsed and checked against Blockchair's decoded JSON. -/
 structure PayloadRecord where
   txHex : List UInt8
@@ -308,6 +379,7 @@ def check : IO Nat := do
   let mut failures ← checkHeaders
   failures := failures + (← checkMainnet)
   failures := failures + (← checkMerkleVectors)
+  failures := failures + (← checkMerkleBranches)
   failures := failures + (← checkAuxPowHeaders)
   failures := failures + (← checkAuxPowCases)
   let parsed : Except String (PureBlockHeader × Transaction.Transaction × Hash256) := do

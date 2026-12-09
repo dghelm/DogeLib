@@ -609,6 +609,12 @@ No theorem says that a caller supplies the values that a node would compute.
 A client that passes another chain, a stale time or a checkpoint that its block index does not hold gets the result for those inputs.
 [Contextual header validation](docs/soundness/headers.md#contextual-header-validation) describes each input.
 
+`merkleRootFromBranch` never rejects, and it reads one index bit for each branch hash.
+A client that uses the index as a position must check that it is below `2 ^ branch.length`.
+The index is then a position only up to odd duplication.
+No theorem says that the leaf is in a list with the resulting root.
+[Merkle branches](docs/soundness/headers.md#merkle-branches) states both obligations and that limit.
+
 ### D2. Dependency changes
 
 A change to a pinned dependency can change a definition or a proof that DogeLib relies on.

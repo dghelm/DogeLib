@@ -4,7 +4,7 @@ This file states what the header, Merkle-root, AuxPoW, contextual-header, and he
 See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and [docs/coverage/blocks.md](../coverage/blocks.md) for per-operation evidence.
 
 - **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, and `processNewBlockHeaders`.
-- **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
+- **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `MerkleBranch`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
 - **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`.
 - **Key boundaries**: Adjusted time, checkpoint flags, and initial block indexes are caller inputs, and no theorem establishes hash collision resistance (A4, D1).
   Source correspondence to Core's header checks and little-endian, arithmetic-shift host assumptions remain A1 claims.
@@ -151,6 +151,58 @@ DogeLib makes no claim about which transactions the mainnet chain holds.
 
 By `#print axioms` with Lean `v4.36.0`, `transactions_eq_or_encodesInnerNode`, `merkleRoot_eq_levels` and `blockMerkleRoot_inner_transaction` depend on `propext` and `Quot.sound`, and `transactions_eq_of_merkleRoot_eq` and `isCoinBase_encode_pattern` depend on `propext`, `Classical.choice` and `Quot.sound`.
 `checkBlock_transactions_eq_of_merkleRoot_eq` and `checkBlock_transactions_unique` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+## Merkle branches
+
+`merkleBranch` and `merkleRootFromBranch` in `DogeLib.Block.MerkleBranch` specify Core's `ComputeMerkleBranch` and `ComputeMerkleRootFromBranch` (D42, lines 139 to 156).
+They are stage 1 of [design record 0015](../design/0015-light-client-proofs.md).
+A branch holds one hash for each level below the root: the neighbour of the node on the path from the leaf.
+The fold combines the running hash with each branch hash, and bit `k` of the index gives the side at step `k`.
+
+Core builds a branch during its one pass over the leaves (`MerkleComputation`, D42, lines 46 to 131).
+`merkleBranch` takes the neighbour from each level of `merkleLevel`.
+The neighbour of the last node of an odd level is that node itself.
+For a position at or above the number of leaves, Core's loop adds no hash, and `merkleBranch` returns the empty branch (`merkleBranch_of_length_le`).
+The source review, not a theorem, connects these definitions to Core.
+No Core comparison runs them yet.
+
+The theorems in `Block.Proofs.MerkleBranch` hold for every finite list, and none has a hypothesis about the hash:
+
+- `merkleRootFromBranch_merkleBranch`: take a list of leaves and a position below its length.
+  The fold of that leaf along its built branch, with the position as the index, gives the root of `computeMerkleRoot`.
+- `merkleBranch_length`: for such a position, the branch has `merkleDepth leaves.length` hashes.
+  `merkleDepth_le_iff` gives that depth as the least `d` with `n ≤ 2 ^ d`.
+- `merkleRootFromBranch_index_mod`: two indexes that agree modulo `2 ^ branch.length` give the same result.
+- `checkMerkleBranch_eq_merkleRootFromBranch`: `AuxPow.checkMerkleBranch` equals the fold for a signed index from 0 to 2^31 − 1.
+  It does not cover a negative index, where the two can differ ([the AuxPoW check](#the-auxpow-check)).
+- `merkleRootFromBranch_duplicate`: for three leaves `a`, `b` and `c`, the branch of position 2 is `c` and the pair of `a` and `b`.
+  The fold of `c` along it gives the root with index 2 and with index 3.
+
+These theorems state completeness alone: a branch that `merkleBranch` builds folds to the root.
+No theorem says the converse.
+A fold that gives the root of a list does not show that the leaf is in the list.
+That statement needs alternatives for a collision and for a branch of another depth, and it is stage 2 of the record.
+
+Two facts limit what a caller can read from an index, and each is an obligation of the caller:
+
+- The fold ignores each index bit at or above the length of the branch (`merkleRootFromBranch_index_mod`).
+  A caller that uses the index as a position checks that it is below `2 ^ branch.length`.
+- A position is known only up to odd duplication (`merkleRootFromBranch_duplicate`).
+  Index 3 names no leaf of a list of three leaves, and the fold still gives the root.
+  The root does not hold the number of leaves, so a caller cannot test the index against it.
+
+`lake test` runs both definitions through the compiled code (B1) on `tests/block/merkle-branch.json`.
+A Python script computes the expected branches with hashlib from every padded level of the tree.
+The script is separate code, and it uses no DogeLib definition.
+Its method goes level by level, as `merkleBranch` does, and it is not Core's one pass.
+
+The lists are the 16 unmutated Core-list vectors of sizes 1 to 16 and the 85 transaction IDs of mainnet block 145,000.
+The expected root of that block is bytes 36 to 67 of its header, and the header has the hash of Core's checkpoint.
+`tests/block/README.md` records the method and the inputs (D3).
+These finite checks do not establish equivalence with Core.
+
+By `#print axioms` with Lean `v4.35.0`, `merkleRootFromBranch_merkleBranch`, `merkleBranch_length`, `merkleBranch_of_length_le`, `merkleRootFromBranch_duplicate` and `merkleLevel_length_eq` depend on `propext` and `Quot.sound`.
+`merkleDepth_le_iff`, `merkleRootFromBranch_index_mod` and `checkMerkleBranch_eq_merkleRootFromBranch` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## Full headers and the AuxPoW payload
 

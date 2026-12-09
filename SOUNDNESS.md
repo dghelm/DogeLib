@@ -2,7 +2,7 @@
 
 This document says what the proofs of DogeLib establish, and what a user of DogeLib trusts on top of them.
 
-This document describes DogeLib with Lean `v4.36.0`, after the toolchain upgrade of 2026-12-09, applied on top of revision `91f3b63`.
+This document describes DogeLib with Lean `v4.36.0`, after the toolchain upgrade of 2026-12-09, applied on top of revision `1aca172`.
 No human line-by-line audit of the specification against Dogecoin Core exists.
 [docs/reviews/README.md](docs/reviews/README.md) records AI model reads against Core source, not human audits.
 
@@ -76,14 +76,14 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 A `partial` definition, an `opaque` constant, or a definition that unfolds to one cannot be evaluated by the kernel.
 CONTRIBUTING.md says to avoid `partial` definitions in the specification library (*Specification code*), and requires explicit treatment of `opaque` (*Proofs*).
 
-At revision `3d8b5c3` (2026-12-09) of the toolchain upgrade, after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
+At revision `7207025` (2026-12-09) of the toolchain upgrade, after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
 
 ```text
-check-decls: 13497 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
+check-decls: 13718 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
 ```
 
 Under [`scripts/CheckDecls.lean`](scripts/CheckDecls.lean), that output covers the seven default roots (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports`, and `Refinement`).
-It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,497 checked declarations under `DogeLib` and `Refinement`.
+It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,718 checked declarations under `DogeLib` and `Refinement`.
 The `reaches-opaque` check skips declarations in `Proofs` and `Exports` modules, `Repr` and `ToString` formatting helpers, and `initialize` helpers.
 It also exempts `System.Platform.getNumBits` reached from `Refinement`, and drops message arguments of `panicCore`, `panic`, `panicWithPos`, and `panicWithPosWithDecl`.
 For example, the `Exports` input loop uses Lean core's `partial` `repeat` (B4), and `Refinement` uses `System.Platform.getNumBits` for Rust `usize` (B6, C1).
@@ -463,15 +463,15 @@ The checker still follows their transitive axiom dependencies at each in-scope u
 
 #### Axiom sets with Lean `v4.36.0`
 
-With Lean `v4.36.0`, 680 theorems of `DogeLib` and `ProposalExamples` have another axiom set than with `v4.35.0`.
+With Lean `v4.36.0`, 685 theorems of `DogeLib` and `ProposalExamples` have another axiom set than with `v4.35.0`.
 Each set stays within the three allowed axioms, and no theorem changed its type.
 Two changes in Lean core cause the difference.
 
 Lean `v4.36.0` adds the instances `instLinearOrderPackageUInt8` to `instLinearOrderPackageUInt64`.
 In DogeLib, the comparison `≤` of `UInt8` in definitions such as `isDisabled` and `HeaderIndex.lookup` elaborates through them.
 The instance reaches `Classical.choice` through this chain: `instLinearOrderPackageUInt8`, `Std.LinearOrderPackage.ofLE`, `Std.LinearOrderPackage.ofLE._proof_2`, `Std.instLawfulOrderMaxOfIsLinearPreorderOfLawfulOrderLeftLeaningMax`, `Classical.propDecidable`, `Classical.choice`.
-671 theorems gain `Classical.choice`, and some of them also gain `propext` or `Quot.sound`.
-With these four instances removed from the dependency graph, none of the 671 reaches `Classical.choice`.
+676 theorems gain `Classical.choice`, and some of them also gain `propext` or `Quot.sound`.
+With these four instances removed from the dependency graph, none of the 676 reaches `Classical.choice`.
 
 Nine generated theorems lose `Classical.choice`: `inj`, `injEq` and `sizeOf_spec` of `DogeLib.Exports.Failure.request`, `DogeLib.Exports.Failure.spec` and `DogeLib.Exports.Operation.mk`.
 They are about the types `Failure` and `Operation`, which hold `Lean.Json` values.

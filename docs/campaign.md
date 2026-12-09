@@ -717,6 +717,11 @@ A Core-side candidate has the failing side `core`, `both` or `undetermined`.
 | Any other | A `reproduced` outcome at either level | `reproduced` |
 | Any | Every other combination, including an L1 `error` | `undetermined` |
 
+The SHA-256 of the harness that found the candidate is `revisions.core_sha256` of the saved failure.
+The search records it from the harness file when the run starts, so a later rebuild at that path does not change it.
+For a saved failure without that value, the replay hashes the file that `--candidate-harness` names.
+Without either, the hash is unknown, and a Core-side `digest` candidate that L1 does not reproduce gets the label `undetermined`.
+
 For a `verdict`, L3 overrides L1, because only a node runs the production caller of [section 9.1](design/0009-bug-finding-campaign.md#91-levels).
 Suppose that L1 reproduces the candidate and L3 does not.
 Then the fault is in the harness's own code around `VerifyScript`, such as its transaction or flag handling.

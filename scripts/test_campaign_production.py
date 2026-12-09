@@ -15,6 +15,7 @@ build/campaign/, which the self-test otherwise deletes.
 
 import argparse
 import copy
+import hashlib
 import json
 import pathlib
 import shlex
@@ -148,6 +149,45 @@ def stamped(directory, script, harness):
     return str(program)
 
 
+def check_candidate_digest(check, tmp, target, args, planted):
+    """L1 compares the harness with the SHA-256 that the run recorded, not with the file at its path now."""
+    def digest(path):
+        return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+    saved = json.loads(target.read_text())
+    check(saved['revisions']['core_sha256'] == digest(planted), 'the run did not record the SHA-256 of its harness')
+    check(saved['production']['replays'][-1]['distinct_from_candidate'] is True,
+          'L1 with the unchanged harness counts as the harness that found the candidate')
+    # The path of the record's replay command now holds a copy of the unchanged harness, as after a rebuild.
+    rebuilt = tmp / 'rebuilt-build'
+    rebuilt.mkdir()
+    shutil.copy(args.harness, rebuilt / 'core-oracle')
+    shutil.copy(pathlib.Path(args.harness).with_name('core.stamp'), rebuilt / 'core.stamp')
+    outcomes = {}
+    for name, recorded in (('recorded', True), ('unrecorded', False)):
+        record = json.loads(target.read_text())
+        words = shlex.split(record['replay'])
+        words[6] = str(rebuilt / 'core-oracle')
+        record['replay'] = shlex.join(words)
+        record.pop('production', None)
+        if not recorded:
+            del record['revisions']['core_sha256']
+        path = tmp / f'rebuilt-{name}.json'
+        path.write_text(json.dumps(record, indent=2) + '\n')
+        status, output, error = command('replay', '--level', 'L1', str(path), args.oracle, args.harness)
+        check(status == 1 and output['outcome'] == 'not-reproduced', f'L1 {name}: {status} {output} {error}')
+        outcomes[name] = json.loads(path.read_text())['production']['replays'][-1]
+    check(outcomes['recorded']['distinct_from_candidate'] is True
+          and outcomes['recorded']['candidate_harness']['sha256'] == digest(planted),
+          f"a rebuilt path hid the harness that found the candidate: {outcomes['recorded']['candidate_harness']}")
+    check(outcomes['unrecorded']['distinct_from_candidate'] is False
+          and outcomes['unrecorded']['candidate_harness'] is None,
+          f"a record without the SHA-256 used the file at its path: {outcomes['unrecorded']['candidate_harness']}")
+    print('ok candidate digest: L1 compares with the SHA-256 that the run recorded, and a rebuilt path does not '
+          'change it. Without the value the harness that found the candidate is unknown')
+    return 1
+
+
 def check_labels(check):
     """The classification table of campaign_production.label, on stated outcomes."""
     verdict = dict(failing_side='core', **{'class': 'verdict'})
@@ -224,6 +264,7 @@ def stage4(args, check, wrapper, node=None, upstream=None, keep=None):
               'the unchanged harness does not give the expected verdict')
         print(f"ok L1 pin: the unchanged harness at {campaign.PIN[:7]} does not reproduce the candidate")
         checks += 1
+        checks += check_candidate_digest(check, tmp, target, args, planted)
 
         check_labels(check)
         checks += 1

@@ -1,6 +1,6 @@
 # Building DogeLib
 
-DogeLib needs [elan](https://github.com/leanprover/elan), which installs the Lean toolchain that `lean-toolchain` pins, `v4.35.0`.
+DogeLib needs [elan](https://github.com/leanprover/elan), which installs the Lean toolchain that `lean-toolchain` pins, `v4.36.0`.
 The root DogeLib package uses Lean core and has no Lake dependencies.
 Downstream projects that require it do not fetch Aeneas or Mathlib.
 The optional package under `Refinement/` owns those dependencies and the Rust refinement library.
@@ -127,7 +127,7 @@ It writes each thousandth height to standard error.
 Build the Rust adapter, then compare only CompactSize reader requests through the oracle, Core and compiled Rust:
 
 ```bash
-cargo +nightly-2026-09-17 build --locked --manifest-path Refinement/Rust/Cargo.toml --example compactsize_oracle --jobs 4
+cargo +nightly-2026-11-25 build --locked --manifest-path Refinement/Rust/Cargo.toml --example compactsize_oracle --jobs 4
 python3 -I scripts/compare_core.py --rust-compactsize Refinement/Rust/target/debug/examples/compactsize_oracle .lake/build/bin/dogelib-oracle build/core-harness/core-oracle
 ```
 
@@ -226,7 +226,7 @@ Run the same checks locally:
 ```bash
 Refinement/Rust/setup-tools.sh
 Refinement/Rust/regenerate.sh --check
-cargo +nightly-2026-09-17 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
+cargo +nightly-2026-11-25 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
 lake env lean --run scripts/CheckRefinementImports.lean
 ```
 
@@ -265,7 +265,7 @@ Without the argument `revision`, both executables must write the bytes of `dogel
 
 ## Module boundaries
 
-DogeLib uses the module system of Lean v4.35.0, as EthLib does.
+DogeLib uses the module system of Lean v4.36.0, as EthLib does.
 A definition file has this shape:
 
 ```lean
@@ -296,7 +296,7 @@ Then add `` `DogeLib.<Layer>.Proofs `` to the `roots` of the `Proofs` library in
 
 ## Shared machines
 
-Lake v4.35.0 has no option to limit its parallel jobs.
+Lake v4.36.0 has no option to limit its parallel jobs.
 On a machine that other builds share, limit the CPUs of the process instead:
 
 ```bash

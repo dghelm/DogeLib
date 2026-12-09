@@ -2,7 +2,7 @@
 
 This document says what the proofs of DogeLib establish, and what a user of DogeLib trusts on top of them.
 
-This document describes DogeLib at revision `b6da866` (2026-12-08) with Lean `v4.35.0`.
+This document describes DogeLib with Lean `v4.36.0`, after the toolchain upgrade of 2026-12-09 on revision `91f3b63`.
 No human line-by-line audit of the specification against Dogecoin Core exists.
 [docs/reviews/README.md](docs/reviews/README.md) records AI model reads against Core source, not human audits.
 
@@ -76,14 +76,14 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 A `partial` definition, an `opaque` constant, or a definition that unfolds to one cannot be evaluated by the kernel.
 CONTRIBUTING.md says to avoid `partial` definitions in the specification library (*Specification code*), and requires explicit treatment of `opaque` (*Proofs*).
 
-On `main` at revision `b6da866` (2026-12-08), after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
+After the toolchain upgrade of 2026-12-09, and after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
 
 ```text
-check-decls: 13796 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
+check-decls: 13441 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
 ```
 
 Under [`scripts/CheckDecls.lean`](scripts/CheckDecls.lean), that output covers the seven default roots (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports`, and `Refinement`).
-It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,796 checked declarations under `DogeLib` and `Refinement`.
+It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,441 checked declarations under `DogeLib` and `Refinement`.
 The `reaches-opaque` check skips declarations in `Proofs` and `Exports` modules, `Repr` and `ToString` formatting helpers, and `initialize` helpers.
 It also exempts `System.Platform.getNumBits` reached from `Refinement`, and drops message arguments of `panicCore`, `panic`, `panicWithPos`, and `panicWithPosWithDecl`.
 For example, the `Exports` input loop uses Lean core's `partial` `repeat` (B4), and `Refinement` uses `System.Platform.getNumBits` for Rust `usize` (B6, C1).
@@ -440,20 +440,6 @@ The allowed axioms remain the same three standard axioms.
 Aeneas and Mathlib belong only to the separate refinement package and remain outside the checked module namespaces.
 The checker still follows their transitive axiom dependencies at each in-scope use.
 
-### C2. Tactics that trust compiled code
-
-`native_decide`, `bv_decide` and `decide +native` each add an axiom that trusts the compiled code.
-A proof that uses one is no longer checked by the kernel alone.
-It also trusts every `@[implemented_by]` and `@[extern]` that the compiled code reaches (B2).
-
-CONTRIBUTING.md does not allow these tactics (*Proofs*).
-btc-verified allows the axioms that `bv_decide` records, and its `CompactSize.decode_encode` and `encode_head` use `bv_decide`.
-A proof adopted from btc-verified has those steps replaced by proofs the kernel checks alone (design record 0002, section 5).
-In `DogeLib.Serialization.Proofs.CompactSize`, `toUInt8_lt_fd` and `toUInt8_ne_zero` replace them.
-
-No theorem across the seven default roots under `DogeLib` and `Refinement` uses them, by `lake exe check-decls`.
-The fixtures in `scripts/CheckDeclsTest` use them on purpose.
-
 #### Axiom sets with Lean `v4.36.0`
 
 With Lean `v4.36.0`, 679 theorems of `DogeLib` and `ProposalExamples` have another axiom set than with `v4.35.0`.
@@ -470,6 +456,20 @@ Nine generated theorems lose `Classical.choice`: `inj`, `injEq` and `sizeOf_spec
 They are about the types `Failure` and `Operation`, which hold `Lean.Json` values.
 With `v4.35.0`, `Lean.Json` reached `Classical.choice` through the order of its object keys: `Json.obj` holds a `Std.TreeMap.Raw String Json compare`, and `String.compare` used `String.decidableLT`, `String.toList` and lemmas about UTF-8 decoding that use `Classical.propDecidable`.
 With `v4.36.0`, `String.compare` compares the UTF-8 bytes, and `Lean.Json` depends on `propext` and `Quot.sound` only.
+
+### C2. Tactics that trust compiled code
+
+`native_decide`, `bv_decide` and `decide +native` each add an axiom that trusts the compiled code.
+A proof that uses one is no longer checked by the kernel alone.
+It also trusts every `@[implemented_by]` and `@[extern]` that the compiled code reaches (B2).
+
+CONTRIBUTING.md does not allow these tactics (*Proofs*).
+btc-verified allows the axioms that `bv_decide` records, and its `CompactSize.decode_encode` and `encode_head` use `bv_decide`.
+A proof adopted from btc-verified has those steps replaced by proofs the kernel checks alone (design record 0002, section 5).
+In `DogeLib.Serialization.Proofs.CompactSize`, `toUInt8_lt_fd` and `toUInt8_ne_zero` replace them.
+
+No theorem across the seven default roots under `DogeLib` and `Refinement` uses them, by `lake exe check-decls`.
+The fixtures in `scripts/CheckDeclsTest` use them on purpose.
 
 ### C3. Declarations the kernel did not check
 

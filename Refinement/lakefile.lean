@@ -5,7 +5,7 @@ open Lake DSL
 
 require DogeLib from ".."
 require aeneas from git
-  "https://github.com/AeneasVerif/aeneas.git" @ "d1e177bb9fdc17fa62e730d524ac905ba19776ed" / "backends/lean"
+  "https://github.com/AeneasVerif/aeneas.git" @ "0a8562fa5bf989a4ecfd7d89af51f6b70509142b" / "backends/lean"
 
 package «dogelib-refinement» where
 

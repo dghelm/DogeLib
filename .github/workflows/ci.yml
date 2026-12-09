@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Refinement/.lake/packages/aeneas/backends/lean/.lake/build
-          key: aeneas-${{ runner.os }}-${{ runner.arch }}-d1e177bb9fdc17fa62e730d524ac905ba19776ed-${{ hashFiles('lean-toolchain', 'Refinement/lean-toolchain', 'Refinement/lake-manifest.json') }}
+          key: aeneas-${{ runner.os }}-${{ runner.arch }}-0a8562fa5bf989a4ecfd7d89af51f6b70509142b-${{ hashFiles('lean-toolchain', 'Refinement/lean-toolchain', 'Refinement/lake-manifest.json') }}
 
       - name: Mathlib cache
         run: lake -d Refinement exe cache get
@@ -129,9 +129,9 @@ jobs:
         with:
           path: |
             build/tools
-            ~/.rustup/toolchains/nightly-2026-09-17-x86_64-unknown-linux-gnu
-            ~/.rustup/update-hashes/nightly-2026-09-17-x86_64-unknown-linux-gnu
-          key: rust-extraction-${{ runner.os }}-${{ runner.arch }}-nightly-2026-09-17-${{ hashFiles('Refinement/Rust/setup-tools.sh') }}
+            ~/.rustup/toolchains/nightly-2026-11-25-x86_64-unknown-linux-gnu
+            ~/.rustup/update-hashes/nightly-2026-11-25-x86_64-unknown-linux-gnu
+          key: rust-extraction-${{ runner.os }}-${{ runner.arch }}-nightly-2026-11-25-${{ hashFiles('Refinement/Rust/setup-tools.sh') }}
 
       - name: pinned extraction tools
         env:
@@ -139,7 +139,7 @@ jobs:
         run: Refinement/Rust/setup-tools.sh
 
       - name: Rust known answers
-        run: cargo +nightly-2026-09-17 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
+        run: cargo +nightly-2026-11-25 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
 
       - name: Rust extraction freshness
         if: ${{ !cancelled() }}

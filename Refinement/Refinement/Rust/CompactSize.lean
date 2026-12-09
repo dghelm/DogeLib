@@ -62,6 +62,10 @@ private theorem payload_mod (v : BitVec n) (h : n ≤ 64) :
     v.toNat % 18446744073709551616 = v.toNat := by
   exact Nat.mod_eq_of_lt (BitVec.toNat_lt_twoPow_of_le h)
 
+/-- One step of the little-endian join of bytes, as arithmetic. -/
+private theorem or_byte (a : Nat) (b : U8) : a <<< 8 ||| b.val = a * 256 + b.val := by
+  rw [← Nat.shiftLeft_add_eq_or_of_lt (by simpa using b.hBounds) a, Nat.shiftLeft_eq]
+
 set_option linter.unusedSimpArgs false in
 set_option linter.unusedTactic false in
 /-- Every Rust-representable byte slice has the same complete result as the bounded specification.
@@ -81,7 +85,7 @@ theorem decode_refines (s : Slice U8) :
       UScalar.cast, lift, join_append, CompactSize.maxSize,
       scalar_mk_val, BitVec.toNat_setWidth, byte_mod, zero_byte,
       payload_mod]
-    <;> split_ifs <;> simp_all [Result.match.ok, byte_mod, payload_mod] <;> omega
+    <;> split_ifs <;> simp_all [Result.match.ok, byte_mod, payload_mod, or_byte] <;> scalar_tac
 
 set_option linter.unusedSimpArgs false in
 set_option linter.unusedTactic false in

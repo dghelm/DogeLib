@@ -284,7 +284,7 @@ theorem connectBlock_agree {verify : SignatureVerifier} {fJustCheck : Bool} {ctx
 `validateBlock` with the hash of the genesis block as the parameter `g`.
 `validateBlock` is this function at `genesisHash? .mainnet` (`validateBlock_eq_at`).
 
-The definition exists for the proofs of this module alone.
+The definition exists for proofs, here and in `DogeLib.Block.Proofs.Validate`: it keeps the hash symbolic while a proof unfolds the checks.
 A proof that unfolds the whole of `validateBlock` makes the kernel compare its body with a term.
 The kernel then evaluates the first test of the body, which compares the hash of the header with the concrete hash of the genesis block.
 That fails with `deep recursion detected`, after minutes.

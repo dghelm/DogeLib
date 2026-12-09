@@ -71,7 +71,7 @@ A Lean project states its theorems with DogeLib's definitions and cites DogeLib'
 
 - `multisigRecoveryScript_eq_core`: the builder `multisigRecoveryScript` gives the redeem script of a Core fixture. The kernel checks the equality by `decide`.
 - `accepted_lowLockTime_ordinary`: a corollary of `multisigRecovery_sound_coreVerifier`. If `verifyLegacySpend` with `coreVerifier` accepts a spend of the template, and the lock time is below 1,000,000, the ordinary branch holds.
-- `accepted_block_recovery_spend`: a corollary of `validateBlock_inputs_checked`. Take an input of a block that `validateBlock` accepts with `coreVerifier`, in a transaction that is not a coinbase. If the input meets the premises of the template, one of the two branches of `multisigRecovery_sound_coreVerifier` holds. The caller supplies no hypothesis that the script check passed.
+- `accepted_block_recovery_spend`: a corollary of `validateBlock_inputs_checked`. Take a block that `validateBlock` accepts with `coreVerifier`, whose hash is not the hash of the mainnet genesis block. Take an input of a transaction of it that is not a coinbase. If the input meets the premises of the template, one of the two branches of `multisigRecovery_sound_coreVerifier` holds. The caller supplies no hypothesis that the script check passed.
 
 A project can also run the compiled specification on its own bytes.
 [`tests/downstream/KnownAnswers.lean`](../tests/downstream/KnownAnswers.lean) decodes two Core-signed transactions and runs `verifyLegacySpend` with `coreVerifier`.

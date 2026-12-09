@@ -20,7 +20,7 @@ The file checks four parts of the public surface of Script and of block validati
 - `multisigRecoveryScript`, a public builder, gives the redeem script of a committed Core fixture.
   The kernel checks the equality, so the builder's body must stay exposed.
 - `accepted_lowLockTime_ordinary` cites `multisigRecovery_sound_coreVerifier`, with its statement and its premises.
-- `accepted_block_recovery_spend` cites `validateBlock_inputs_checked`, and lifts the soundness of the template to an input of a block that `validateBlock` accepts.
+- `accepted_block_recovery_spend` cites `validateBlock_inputs_checked`. It lifts the soundness of the template to an input of a block that `validateBlock` accepts, other than a block with the genesis hash.
 - The executable `consumer-known-answers` in `KnownAnswers.lean` runs two Core-signed spends through `verifyLegacySpend`.
 
 A failure of this package can reveal an incompatible change to that public surface.
@@ -115,8 +115,9 @@ theorem accepted_lowLockTime_ordinary {ctx : InputContext} {prevScriptPubKey : D
 /-!
 ## A spend of the template inside an accepted block
 
-`validateBlock_inputs_checked` says that `verifyLegacySpend` accepted each input of each transaction of an accepted block that is not a coinbase.
-So the soundness of the template holds for an input of an accepted block, with no separate hypothesis that the script check passed.
+Take a block that `validateBlock` accepts, whose hash is not the hash of the mainnet genesis block.
+`validateBlock_inputs_checked` says that `verifyLegacySpend` accepted each input of each of its transactions that is not a coinbase.
+So the soundness of the template holds for such an input, with no separate hypothesis that the script check passed.
 -/
 
 /--

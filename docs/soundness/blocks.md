@@ -426,9 +426,10 @@ The theorem holds for every verifier, both values of `fJustCheck`, every context
 It does not need `CoinSet.ValuesInRange`.
 It says nothing about the coinbase, about a block with the genesis hash, or about Core's coin database.
 `validateBlock_inputs_checked` gives the same four conclusions for a block that `validateBlock` accepts, at the height of its context.
+It has the same hypothesis on the hash of the block.
 
 [`tests/downstream/Consumer.lean`](../../tests/downstream/Consumer.lean) uses that theorem in `accepted_block_recovery_spend`.
-Take an input of an accepted block that meets the premises of the multisig template with a recovery key.
+Take an input of such a block that meets the premises of the multisig template with a recovery key.
 It satisfies one of the two branches of `multisigRecovery_sound_coreVerifier`.
 
 By `#print axioms`, `connect_inputs_checked` and `validateBlock_inputs_checked` depend on `propext`, `Classical.choice` and `Quot.sound`.

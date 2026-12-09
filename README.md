@@ -105,7 +105,7 @@ The public proposal `RelativeLockTime` states BIP 68, BIP 112 and BIP 113, and D
 
 ## Status
 
-DogeLib follows Dogecoin Core `v1.14.9` at commit `e0a1c15` with Lean `v4.35.0` ([SOURCES.md](SOURCES.md)).
+DogeLib follows Dogecoin Core `v1.14.9` at commit `e0a1c15` with Lean `v4.36.0` ([SOURCES.md](SOURCES.md)).
 The root Lake package uses Lean core with no external dependencies, and `Refinement/` owns Aeneas and Mathlib ([BUILDING.md](BUILDING.md)).
 
 | Area | Implemented scope | Detail |

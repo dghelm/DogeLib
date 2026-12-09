@@ -9,9 +9,9 @@ while [[ $# -gt 0 ]]; do
     *) echo "usage: $0 [--tools-dir DIR]" >&2; exit 2 ;;
   esac
 done
-aeneas_pin=d1e177bb9fdc17fa62e730d524ac905ba19776ed
-charon_pin=a58d159210b3a36fedeaba4437bda896a8b12f0d
-aeneas_tag=nightly-2026.11.04-d1e177b
+aeneas_pin=0a8562fa5bf989a4ecfd7d89af51f6b70509142b
+charon_pin=3f69bd9f4c823f77943875ae377a43b7e2c3117a
+aeneas_tag=nightly-2026.12.09-0a8562f
 if [[ $(uname -sm) != "Linux x86_64" ]]; then
   echo "This setup script requires Linux x86_64." >&2
   exit 1
@@ -24,7 +24,7 @@ test "$(git -C "$tools_dir/aeneas" rev-parse HEAD)" = "$aeneas_pin"
 if [[ ! -f "$tools_dir/aeneas-linux-x86_64.tar.gz" ]]; then
   gh release download "$aeneas_tag" --repo AeneasVerif/aeneas --pattern aeneas-linux-x86_64.tar.gz --dir "$tools_dir"
 fi
-echo "955928facac9853047edee5c68dd35bb40840955e1a5ddda66668dcb3198d72e  $tools_dir/aeneas-linux-x86_64.tar.gz" | sha256sum --check
+echo "f12b4bab3fbc08a1f021432a8dd00a819aaf9e7f533d47b087e0d83f6e55a829  $tools_dir/aeneas-linux-x86_64.tar.gz" | sha256sum --check
 mkdir -p "$tools_dir/aeneas-dist"
 tar -xzf "$tools_dir/aeneas-linux-x86_64.tar.gz" -C "$tools_dir/aeneas-dist"
 aeneas_version=$("$tools_dir/aeneas-dist/aeneas" -version)
@@ -38,9 +38,9 @@ if [[ ! -d "$tools_dir/charon/.git" ]]; then
 fi
 test "$(git -C "$tools_dir/charon" rev-parse HEAD)" = "$charon_pin"
 cd "$repo_root"
-rustup toolchain install nightly-2026-09-17 --profile minimal --component rustc-dev --component llvm-tools-preview --component rust-src
+rustup toolchain install nightly-2026-11-25 --profile minimal --component rustc-dev --component llvm-tools-preview --component rust-src
 cd "$tools_dir/charon/charon"
-RUSTUP_TOOLCHAIN=nightly-2026-09-17 cargo build --release --locked --jobs 4 --no-default-features --features rustc --bin charon --bin charon-driver
+RUSTUP_TOOLCHAIN=nightly-2026-11-25 cargo build --release --locked --jobs 4 --no-default-features --features rustc --bin charon --bin charon-driver
 charon_version=$(./target/release/charon version)
 echo "$charon_version"
-test "$charon_version" = "0.1.308 ($charon_pin)"
+test "$charon_version" = "0.1.338 ($charon_pin)"

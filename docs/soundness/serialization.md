@@ -69,7 +69,7 @@ No theorem covers these implementations (B1, B2).
 
 ## Axioms of the codec theorems
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -125,7 +125,7 @@ On every slice, it gives the same error, or the same value and remainder bytes.
 `abstractRead` is the `Except` counterpart of `abstractParse`.
 `lake test` runs the bounded cases through it at offset 3 of a buffer.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -154,7 +154,7 @@ The Rust integration tests run the 20 bounded cases from `tests/KnownAnswers/Ser
 The expected values and errors come from Core's assertions and a reading of D1 and D21.
 These tests run the compiled Rust reader, without running Core or the generated Lean model.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Declaration | Axioms |
 | --- | --- |
@@ -210,7 +210,7 @@ In `lake env lean --run`, the recursive forms overflowed at 5,000,000.
 An element reader that itself recurses deeply can still use more stack, and `MAX_SIZE` itself (33,554,432 elements) was not run.
 CI reads lists of 3,000,000 elements through the three readers, which checks results, not stack use.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |

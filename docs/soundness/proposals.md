@@ -66,13 +66,14 @@ The worked example states Script-local theorems with the identity projection.
 
 The framework adds no axiom, hypothesis or trust assumption.
 A proposal's theorems are about DogeLib's definitions, and they inherit the gaps of the baseline definitions that they reuse.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
 | None | `VerifyOutcome.verdict_ofBaseline` |
 | `propext` | `Activation.none_inactive`, `Activation.isActive_lt`, `Activation.isActive_of_le`, `baselineVerdict_eq_accepted`, `VerifyOutcome.verdict_eq_accepted` |
-| `propext`, `Quot.sound` | `evalLoopWith_baseline`, `evalScriptWith_baseline`, `verifyScriptWith_baseline`, `evalLoopWith_restricts`, `evalScriptWith_restricts`, `verifyScriptWith_restricts`, `verifyScript_of_restricts`, `evalLoopWith_congr`, `evalScriptWith_congr`, `verifyScriptWith_congr`, `Activation.isActive_iff`, `Activation.isActive_mono`, `inactiveEq_verifyScriptWith`, `restrictsAcceptance_verifyScriptWith` |
+| `propext`, `Quot.sound` | `evalLoopWith_restricts`, `evalScriptWith_restricts`, `evalLoopWith_congr`, `evalScriptWith_congr`, `Activation.isActive_iff`, `Activation.isActive_mono` |
+| `propext`, `Classical.choice`, `Quot.sound` | `evalLoopWith_baseline`, `evalScriptWith_baseline`, `verifyScriptWith_baseline`, `verifyScriptWith_restricts`, `verifyScript_of_restricts`, `verifyScriptWith_congr`, `inactiveEq_verifyScriptWith`, `restrictsAcceptance_verifyScriptWith` |
 
 ## Proposed revisions: the block level
 
@@ -165,7 +166,7 @@ The kernel checks `validateBlock_value` as it checks every theorem, and the two 
 The elaborator is not trusted: a wrong value would fail that check.
 
 The block level adds no axiom, hypothesis or trust assumption.
-By `#print axioms` with Lean `v4.35.0`, each theorem named in this subsection depends on `propext`, `Classical.choice` and `Quot.sound` alone.
+By `#print axioms` with Lean `v4.36.0`, each theorem named in this subsection depends on `propext`, `Classical.choice` and `Quot.sound` alone.
 
 ## Proposed revisions: the worked example
 
@@ -204,14 +205,14 @@ It has these boundaries:
 - **Witnesses.** `example_strict` and `example_use` are computed by the kernel with `decide +kernel`. The spends contain no signature opcode, so no digest is computed.
 - **Evidence.** The known answers in `tests/KnownAnswers/Proposals/ExampleVersionVerify.lean` have results derived by hand from section 10.1. No other implementation of the rule exists, so there is no comparison.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Axioms | Theorems |
 | --- | --- |
 | None | `projection_eq_identity` |
 | `propext` | `readInstruction_operandScript_nop10` |
-| `propext`, `Quot.sound` | `versionCheck_next`, `exampleStep_false`, `exampleStep_restricts`, `exampleStep_eq_of_not_nop10`, `example_evalScript_inactive_eq`, `example_inactive_eq`, `example_spend_inactive_eq`, `example_inactiveEq`, `example_verifyScript_soft_fork_local`, `example_soft_fork_local`, `example_restrictsAcceptance`, `example_evalScript_eq_of_no_nop10`, `example_eq_of_no_nop10`, `example_step_state`, `example_evalScript_state`, `example_soft_fork_projected`, `toNat_lengthByte`, `readInstruction_operandScript_zero`, `readInstruction_append`, `opcodeFreeFrom_append`, `example_strict`, `example_use`, `example_softFork` |
-| `propext`, `Classical.choice`, `Quot.sound` | `example_accepted_iff`, `example_spend_accepted_iff` |
+| `propext`, `Quot.sound` | `toNat_lengthByte`, `readInstruction_operandScript_zero`, `readInstruction_append`, `opcodeFreeFrom_append` |
+| `propext`, `Classical.choice`, `Quot.sound` | `versionCheck_next`, `exampleStep_false`, `exampleStep_restricts`, `exampleStep_eq_of_not_nop10`, `example_evalScript_inactive_eq`, `example_inactive_eq`, `example_spend_inactive_eq`, `example_inactiveEq`, `example_verifyScript_soft_fork_local`, `example_soft_fork_local`, `example_restrictsAcceptance`, `example_evalScript_eq_of_no_nop10`, `example_eq_of_no_nop10`, `example_step_state`, `example_evalScript_state`, `example_soft_fork_projected`, `example_strict`, `example_use`, `example_softFork`, `example_accepted_iff`, `example_spend_accepted_iff` |
 
 ## Proposed revisions: the deliberately faulty example
 
@@ -246,7 +247,7 @@ It has these boundaries:
 - **Witnesses.** The kernel evaluates every concrete spend and step with `decide +kernel`. The spends contain no signature opcode, so no digest is computed.
 - **Evidence.** The known answers in `tests/KnownAnswers/Proposals/ExampleFaultyLocktime.lean` have results derived by hand. No implementation of the rule exists, so there is no comparison of the rule. The baseline verdicts of the counterexample and of the lock-time spend `01 02 b3 75 51` agree with the Core harness, by the commands in docs/in-practice.md.
 
-By `#print axioms` with Lean `v4.35.0`, every theorem of the example depends on `propext` and `Quot.sound` only.
+By `#print axioms` with Lean `v4.36.0`, every theorem of the example depends on `propext`, `Classical.choice` and `Quot.sound` alone.
 The theorems are `lockStep_false`, `lockCheck_corrected_next`, `correctedStep_restricts`, `revisedVerifyScript_inactive_eq`, `revisedSpend_inactive_eq`, `inactiveEq`, `corrected_verifyScript_soft_fork_local`, `corrected_soft_fork_local`, `corrected_restrictsAcceptance`, `faultyStep_pops`, `faultyStep_not_restricts`, `faulty_counterexample`, `faulty_counterexample_short`, `faulty_not_restrictsAcceptance`, `faulty_not_softFork`, `faulty_strict`, `faulty_incompatible`, `corrected_counterexample`, `corrected_strict`, `corrected_use` and `corrected_softFork`.
 
 ## Proposed revisions: `RelativeLockTime`
@@ -379,6 +380,6 @@ The theorems do not say:
 - Anything about a block that an empty candidate list leaves out. The list is the output of a script, and it is a trusted premise of a count.
 
 The revision adds no axiom and no trust assumption.
-By `#print axioms` with Lean `v4.35.0`, each theorem named in this subsection depends on `propext`, `Classical.choice` and `Quot.sound` alone.
+By `#print axioms` with Lean `v4.36.0`, each theorem named in this subsection depends on `propext`, `Classical.choice` and `Quot.sound` alone.
 
 The comparison of the rule with Core's own code uses a harness input that no theorem supports ([the forced CSV state](oracle-and-harness.md#per-operation-oracle-and-harness-boundaries)).

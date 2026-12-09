@@ -57,7 +57,7 @@ On a shared machine, prefix each command with `taskset -c 0-3 nice -n 10` for a 
 ## Known answers
 
 ```bash
-cargo +nightly-2026-09-17 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
+cargo +nightly-2026-11-25 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
 ```
 
 The integration tests run the compiled Rust reader on the 20 bounded cases recorded in `tests/KnownAnswers/Serialization.lean`.
@@ -84,7 +84,7 @@ The example does not form part of the extracted model.
 Build the adapter and compare it with the oracle and pinned Core harness:
 
 ```bash
-cargo +nightly-2026-09-17 build --locked --manifest-path Refinement/Rust/Cargo.toml --example compactsize_oracle --jobs 4
+cargo +nightly-2026-11-25 build --locked --manifest-path Refinement/Rust/Cargo.toml --example compactsize_oracle --jobs 4
 python3 -I scripts/compare_core.py --rust-compactsize Refinement/Rust/target/debug/examples/compactsize_oracle .lake/build/bin/dogelib-oracle build/core-harness/core-oracle
 ```
 

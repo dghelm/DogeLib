@@ -62,7 +62,9 @@ A request is one JSON object:
 - `op` names the operation. It is required.
 - `id` is any JSON value. The response repeats it. It is optional.
 - The other fields are the arguments of the operation. A field that the operation does not read is a request error, so that a misspelled argument cannot be ignored.
-- A request should not repeat a key. The oracle does not detect a repeated key: Lean core's JSON parser keeps its last value.
+- A request must not repeat a key in any object. Lean core's JSON parser rejects such a line. The oracle answers it with a request error and the `id` `null`, as for any line that is not valid JSON.
+  Core's harness accepts a repeated key and reads its first value, because UniValue's `find_value` returns the first member with the name (`src/univalue/lib/univalue.cpp` at `e0a1c15`).
+  This difference is outside the comparison. `scripts/compare_core.py` leaves out each fixture with a repeated key and each fixture whose expected response is a request error. It builds its other requests from Python dictionaries, which cannot repeat a key.
 
 Arguments use these types:
 

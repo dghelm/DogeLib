@@ -16,7 +16,7 @@ The conversions between JSON values and the arguments and results of the oracle,
 - An unsigned 64-bit field is a string of decimal digits with no sign and no leading zero, so that no JSON reader rounds it.
 - The signed `adjusted_time` field is a JSON number with an integer value, checked exactly by `argInt`.
 
-Lean core's `Json.parse` reads the request. It keeps the last value of a repeated key.
+Lean core's `Json.parse` reads the request. With Lean `v4.36.0` it rejects an object that repeats a key, so the oracle answers such a line with a request error.
 -/
 
 @[expose] public section

@@ -36,7 +36,7 @@ The benchmark in BUILDING.md measures generated workloads separately from this c
 There is no theorem about execution time, allocation or stack use.
 Core's compiled byte-array operations remain trusted (B1, B2).
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -96,7 +96,7 @@ The 39 other records use the witness-allowed format, which the next section cove
 Without `SERIALIZE_TRANSACTION_NO_WITNESS`, Core reads an empty input list as a marker and then a flags byte (A5).
 A transaction with no inputs, `01000000 00 01 …`, has a different reading in that mode.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -146,7 +146,7 @@ Each of them has witness data, so the writer uses the extended form.
 `bash scripts/test_oracle.sh` checks both hashes against Python hashlib on all 198 corpus records, including the 39 with witness data.
 `scripts/compare_core.py` compares both witness operations with pinned Core, including those 39 records and their malformed variants.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -193,16 +193,14 @@ The caller of `legacySignatureHash` prepares the script code. Core's interpreter
 A theorem about a supplied script code says nothing about that preparation (A5).
 [Script signature-code preparation](script.md#script-signature-code-preparation) specifies the preparation, and [the checker](script.md#script-signature-opcodes-and-the-checker) specifies `TransactionSignatureChecker::CheckSig`, which takes the hash type from the last byte of a signature.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `readPush_stop` | None |
 | `readPush_op_append`, `readOp_op_append`, `readOp_stop_nil`, `lengthFieldWidth_of_gt`, `lengthFieldWidth_of_lt`, `pushSize_of_gt` | `propext` |
-| `readPush_eq_op_iff`, `readPush_eq_stop_iff`, `ByteArray.toList_toByteArray_eq` | `propext`, `Quot.sound` |
-| `readOp_cons_eq`, `readOp_eq_op_iff`, `readOp_eq_stop_iff` | `propext`, `Classical.choice`, `Quot.sound` |
-| `readOp_rest_length`, `readOp_stop_prefix`, `scanOps_prefix`, `scanOps_eq_of_complete`, `legacySignatureHashPlan_eq_fixedDigest_iff`, `legacySignatureHashPlan_eq_hashBytes`, `legacySignatureHash_eq_legacyOne`, `legacySignatureHash_eq_of_reachesFixedDigest`, `legacyPreimage_eq`, `HashType.flags_eq_of_and`, `LegacyHashPlan.digest_fixedDigest`, `LegacyHashPlan.digest_hashBytes_val` | `propext`, `Quot.sound` |
-| `scriptCodeBytes_eq_encode`, `toList_legacyInputInto`, `toList_legacyInputsLoop`, `toList_legacyInputsInto`, `toList_legacySingleOutputsLoop`, `toList_legacyOutputsInto`, `toList_legacyPreimageBytes`, `legacySignatureHash_eq_digest` | `propext`, `Classical.choice`, `Quot.sound` |
+| `readPush_eq_op_iff`, `readPush_eq_stop_iff`, `ByteArray.toList_toByteArray_eq`, `readOp_rest_length`, `readOp_stop_prefix`, `scanOps_prefix`, `scanOps_eq_of_complete`, `LegacyHashPlan.digest_fixedDigest`, `LegacyHashPlan.digest_hashBytes_val` | `propext`, `Quot.sound` |
+| `readOp_cons_eq`, `readOp_eq_op_iff`, `readOp_eq_stop_iff`, `legacySignatureHashPlan_eq_fixedDigest_iff`, `legacySignatureHashPlan_eq_hashBytes`, `legacySignatureHash_eq_legacyOne`, `legacySignatureHash_eq_of_reachesFixedDigest`, `legacyPreimage_eq`, `HashType.flags_eq_of_and`, `scriptCodeBytes_eq_encode`, `toList_legacyInputInto`, `toList_legacyInputsLoop`, `toList_legacyInputsInto`, `toList_legacySingleOutputsLoop`, `toList_legacyOutputsInto`, `toList_legacyPreimageBytes`, `legacySignatureHash_eq_digest` | `propext`, `Classical.choice`, `Quot.sound` |
 
 ## Legacy signature hash: transformation reference
 
@@ -254,16 +252,16 @@ Every corpus script parses fully, so the corpus does not test the difference.
 Core's `FindAndDelete` counts the copies it removes in an `int`, and `findAndDelete` counts them in a `Nat`.
 The Core compatibility of `findAndDelete` excludes a count that overflows an `int`.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `take_one_set_zero` | None |
 | `CountedList.encodeElems_eq_flatten`, `CountedList.encode_eq_flatten`, `readOp_separator`, `readOp_cons_opcode` | `propext` |
-| `dropMatches_length_le`, `findAndDeleteLoop_length_le`, `findAndDelete_length_le`, `referenceInputs_length_le`, `referenceOutputs_length_le`, `TxIn.encode_eq`, `Transaction.encode_eq`, `Script.encode_eq`, `scanOps_of_op`, `scanOps_of_stop`, `dropMatches_nil`, `dropMatches_separator_cons`, `dropMatches_separator_of_ne`, `findAndDeleteLoop_of_op`, `findAndDeleteLoop_of_stop`, `findAndDeleteLoop_separator_cons`, `legacyPlans_differ_shortPush` | `propext`, `Quot.sound` |
-| `findAndDeleteLoop_separator`, `keptBytes_length_add`, `findAndDelete_separator`, `encode_referenceScriptCode`, `referenceSequencedInputs_map_encode`, `encode_referenceInputs`, `encode_referenceOutputs`, `legacySignatureHashPlan_eq_reference`, `legacySignatureHash_eq_reference` | `propext`, `Classical.choice`, `Quot.sound` |
+| `referenceInputs_length_le`, `referenceOutputs_length_le`, `TxIn.encode_eq`, `Transaction.encode_eq`, `Script.encode_eq`, `scanOps_of_op`, `scanOps_of_stop` | `propext`, `Quot.sound` |
+| `dropMatches_length_le`, `findAndDeleteLoop_length_le`, `findAndDelete_length_le`, `dropMatches_nil`, `dropMatches_separator_cons`, `dropMatches_separator_of_ne`, `findAndDeleteLoop_of_op`, `findAndDeleteLoop_of_stop`, `findAndDeleteLoop_separator_cons`, `legacyPlans_differ_shortPush`, `findAndDeleteLoop_separator`, `keptBytes_length_add`, `findAndDelete_separator`, `encode_referenceScriptCode`, `referenceSequencedInputs_map_encode`, `encode_referenceInputs`, `encode_referenceOutputs`, `legacySignatureHashPlan_eq_reference`, `legacySignatureHash_eq_reference` | `propext`, `Classical.choice`, `Quot.sound` |
 
-The reader corollaries and their supporting bounds have these axiom dependencies, by `#print axioms` with Lean `v4.35.0`:
+The reader corollaries and their supporting bounds have these axiom dependencies, by `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -283,7 +281,7 @@ The cursor is at a boundary when the bytes before it parse completely.
 
 The pattern hypothesis is needed.
 The script `02 4c 01` parses as one push. The pattern `02` matches at its start, and the bytes that remain, `4c 01`, are a short `OP_PUSHDATA1`.
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
@@ -346,9 +344,9 @@ For each mode it changes one committed and one open field, and expects a differe
 These checks test DogeLib against itself: the expected results come from these theorems, not from Core.
 An expected difference assumes no collision on those inputs.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
-| `legacyAllFields_eq_iff`, `legacyInputBytes_congr`, `legacyInputsBytes_anyoneCanPay_congr`, `legacyOutputsBytes_all_congr`, `referenceTransaction_inputs_allOnly`, `referenceTransaction_outputs_allOnly`, `legacyReferencePlan_eq_hashBytes_of_allOnly`, `lt_of_legacyReferencePlan_eq`, `referenceTransaction_eq_of_legacyReferencePlan_eq`, `HashType.isSingle_eq_false_of_isNone`, `HashType.isNone_eq_false_of_isSingle`, `legacySignatureHashPlan_eq_of_anyoneCanPay`, `legacySignatureHashPlan_anyoneCanPay_set_other`, `legacySignatureHashPlan_eq_of_none_anyoneCanPay` | `propext`, `Quot.sound` |
-| `mapIdx_eq_of_getElem`, `legacyInputsBytes_congr`, `legacyOutputsBytes_single_congr`, `legacySignatureHashPlan_eq_of_allFields`, `referenceSequencedInputs_false_eq`, `referenceSequencedInputs_signedFields`, `referenceTransaction_eq_of_allFields`, `legacyReferencePlan_eq_of_allFields`, `legacyAllFields_eq_of_referenceTransaction_eq`, `legacyReferencePlan_allOnly_commits`, `legacySignatureHashPlan_allOnly_commits`, `legacyReferencePlan_eq_iff_allFields`, `legacySignatureHashPlan_eq_iff_allFields`, `legacySignatureHash_eq_of_allFields`, `legacyReferencePlan_allOnly_index_eq`, `legacySignatureHashPlan_eq_of_none`, `legacySignatureHashPlan_eq_of_single`, `legacySignatureHashPlan_none_outputs`, `legacySignatureHashPlan_single_set_other_output`, `legacySignatureHashPlan_eq_of_single_anyoneCanPay` | `propext`, `Classical.choice`, `Quot.sound` |
+| `legacyAllFields_eq_iff`, `legacyOutputsBytes_all_congr` | `propext`, `Quot.sound` |
+| `legacyInputBytes_congr`, `legacyInputsBytes_anyoneCanPay_congr`, `referenceTransaction_inputs_allOnly`, `referenceTransaction_outputs_allOnly`, `legacyReferencePlan_eq_hashBytes_of_allOnly`, `lt_of_legacyReferencePlan_eq`, `referenceTransaction_eq_of_legacyReferencePlan_eq`, `HashType.isSingle_eq_false_of_isNone`, `HashType.isNone_eq_false_of_isSingle`, `legacySignatureHashPlan_eq_of_anyoneCanPay`, `legacySignatureHashPlan_anyoneCanPay_set_other`, `legacySignatureHashPlan_eq_of_none_anyoneCanPay`, `mapIdx_eq_of_getElem`, `legacyInputsBytes_congr`, `legacyOutputsBytes_single_congr`, `legacySignatureHashPlan_eq_of_allFields`, `referenceSequencedInputs_false_eq`, `referenceSequencedInputs_signedFields`, `referenceTransaction_eq_of_allFields`, `legacyReferencePlan_eq_of_allFields`, `legacyAllFields_eq_of_referenceTransaction_eq`, `legacyReferencePlan_allOnly_commits`, `legacySignatureHashPlan_allOnly_commits`, `legacyReferencePlan_eq_iff_allFields`, `legacySignatureHashPlan_eq_iff_allFields`, `legacySignatureHash_eq_of_allFields`, `legacyReferencePlan_allOnly_index_eq`, `legacySignatureHashPlan_eq_of_none`, `legacySignatureHashPlan_eq_of_single`, `legacySignatureHashPlan_none_outputs`, `legacySignatureHashPlan_single_set_other_output`, `legacySignatureHashPlan_eq_of_single_anyoneCanPay` | `propext`, `Classical.choice`, `Quot.sound` |

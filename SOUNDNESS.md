@@ -2,7 +2,7 @@
 
 This document says what the proofs of DogeLib establish, and what a user of DogeLib trusts on top of them.
 
-This document describes DogeLib at revision `b6da866` (2026-12-08) with Lean `v4.35.0`.
+This document describes DogeLib with Lean `v4.36.0`, after the toolchain upgrade of 2026-12-09, applied on top of revision `1aca172`.
 No human line-by-line audit of the specification against Dogecoin Core exists.
 [docs/reviews/README.md](docs/reviews/README.md) records AI model reads against Core source, not human audits.
 
@@ -76,14 +76,14 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 A `partial` definition, an `opaque` constant, or a definition that unfolds to one cannot be evaluated by the kernel.
 CONTRIBUTING.md says to avoid `partial` definitions in the specification library (*Specification code*), and requires explicit treatment of `opaque` (*Proofs*).
 
-On `main` at revision `b6da866` (2026-12-08), after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
+At revision `7207025` (2026-12-09) of the toolchain upgrade, after `lake build --wfail` and `lake -d Refinement build --wfail`, `lake exe check-decls` reports:
 
 ```text
-check-decls: 13796 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
+check-decls: 13718 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
 ```
 
 Under [`scripts/CheckDecls.lean`](scripts/CheckDecls.lean), that output covers the seven default roots (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports`, and `Refinement`).
-It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,796 checked declarations under `DogeLib` and `Refinement`.
+It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 13,718 checked declarations under `DogeLib` and `Refinement`.
 The `reaches-opaque` check skips declarations in `Proofs` and `Exports` modules, `Repr` and `ToString` formatting helpers, and `initialize` helpers.
 It also exempts `System.Platform.getNumBits` reached from `Refinement`, and drops message arguments of `panicCore`, `panic`, `panicWithPos`, and `panicWithPosWithDecl`.
 For example, the `Exports` input loop uses Lean core's `partial` `repeat` (B4), and `Refinement` uses `System.Platform.getNumBits` for Rust `usize` (B6, C1).
@@ -324,7 +324,7 @@ Its hash and script reads use `ByteArray.copySlice` (`lean_byte_array_copy_slice
 `ByteArray.toList` also calls `ByteArray.get!` (`lean_byte_array_get`).
 
 `ByteSlice.size` subtracts its offsets, and `ByteSlice.take` and `ByteSlice.drop` use `ByteSlice.slice` to construct views.
-Those slice operations have no separate `@[extern]` or `@[implemented_by]` body in Lean `v4.35.0`.
+Those slice operations have no separate `@[extern]` or `@[implemented_by]` body in Lean `v4.36.0`.
 Only conversion of consumed hash or script bytes to a list copies bytes in this reader.
 
 ### B3. Native code during elaboration
@@ -354,9 +354,50 @@ Any later foreign boundary, such as a C or Rust binding, is listed here with its
 `@[implemented_by]` and `@[extern]` make the compiled code run something other than the definition, with no proof that the two agree.
 `@[csimp]` replaces a function with one proved equal to it, so it adds no logical trust. The code that runs is still not the definition a reader reads.
 
-The seven default roots under `DogeLib` and `Refinement` (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports` and `Refinement`) have no `@[extern]`, `@[implemented_by]` or `@[csimp]` declarations, by `lake exe check-decls`.
+The seven default roots under `DogeLib` and `Refinement` (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports` and `Refinement`) have no `@[extern]` or `@[csimp]` declarations, by `lake exe check-decls`.
+Their only `@[implemented_by]` declarations are the constructor indices that Lean generates, which the next paragraphs describe.
 Their safe declarations depend on at most `propext`, `Classical.choice` and `Quot.sound`.
 The fixtures in `scripts/CheckDeclsTest` contain them on purpose, to test the check, and no library imports them.
+
+Lean `v4.36.0` adds one generated substitution, which the check exempts.
+For an inductive type `T` with more than one constructor, Lean generates the constructor index `T.ctorIdx`.
+Its body is a `casesOn` that gives the `i`-th constructor the number `i`, and the kernel checks it.
+Through `@[implemented_by]`, the compiled code runs the unsafe definition `T.ctorIdx._impl` in its place, which reads the tag of the runtime object with `getObjTagNat`.
+So the compiled code trusts that the runtime tag of each constructor is its index, as the Lean compiler lays out the object.
+
+`lake exe check-decls` reports neither constant only when the pair equals the pair that Lean generates for `T`.
+The check rebuilds that pair from the stored inductive type with the steps of Lean's `mkCtorIdx` and `mkCtorIdxImpl` (`Lean/Meta/Constructions/CtorIdx.lean`).
+It compares the whole rebuilt type and both bodies: the binder domains, the parameters, the indices, the motive, the universe levels and the type argument of `getObjTagNat`.
+The comparison is Lean's `==` on expressions, which ignores the names and annotations of the binders.
+`T.ctorIdx` must also be a safe definition and `T.ctorIdx._impl` an unsafe one, both with the universe parameters of `T`.
+The attribute of `T.ctorIdx` must name `T.ctorIdx._impl`.
+
+Lean generates `_impl` only for a safe type with a large elimination that is not a proposition.
+It generates none for a type with exactly one constructor or a type that the runtime builds in, such as `Nat`.
+The runtime tag of such a type is not its index, and the check rebuilds no pair for it.
+The check is also narrower than Lean, because it requires at least two constructors.
+So it exempts no pair for a type with no constructor, although Lean generates one.
+Every other `@[implemented_by]` and every other unsafe declaration is still reported.
+
+`scripts/CheckDeclsTest/Good.lean` holds a hand-written copy of the generated pair for an indexed type with a parameter, and the check exempts it.
+`scripts/CheckDeclsTest/Bad.lean` plants twelve pairs that the check reports.
+Each differs in one part from what Lean generates:
+
+- The type, specialized to `Nat → Spec Nat → Nat` for the parameterized type `Spec`.
+- The binder domain of the value of `ctorIdx`.
+- The parameter, the index or the motive that `ctorIdx` passes to `casesOn`, in three pairs.
+- The type argument of `getObjTagNat`.
+- The name of the universe parameter.
+- The named type `T`, which is a definition and not an inductive type.
+- The constructor numbers, swapped.
+- The body of `_impl`, which returns 0.
+- The target of the attribute, another unsafe function with the same body.
+- The number of constructors: a structure with one field, whose runtime tag is the tag of its field.
+
+No fixture plants a type that the runtime builds in, because a library cannot add the attribute to `Nat.ctorIdx`.
+The exemption is adapted from EthLib commit `6d767e7a8`, with this stricter condition.
+
+In DogeLib, `ScriptError.code` uses `ScriptError.ctorIdx` to give Core's enumerator value, and the oracle reports that value.
 
 | Declaration | Kind | Proof-backed | Justification |
 | --- | --- | --- | --- |
@@ -406,7 +447,7 @@ Detection does not require attribution to a declaration that uses the axiom dire
 It does not check the kernel, and it does not show that the axioms are consistent.
 
 The check walks the dependencies itself and does not use `Lean.collectAxioms`.
-In Lean `v4.35.0`, `collectAxioms` can miss an axiom of an imported inductive type that only one of its constructors carries.
+In Lean `v4.36.0`, `collectAxioms` can miss an axiom of an imported inductive type that only one of its constructors carries.
 It can also miss one that only another type of the same mutual declaration carries.
 The check walks an inductive type, the other types of its declaration and all their constructors as one group.
 The self-test plants both cases.
@@ -419,6 +460,23 @@ The allowed axioms remain the same three standard axioms.
 
 Aeneas and Mathlib belong only to the separate refinement package and remain outside the checked module namespaces.
 The checker still follows their transitive axiom dependencies at each in-scope use.
+
+#### Axiom sets with Lean `v4.36.0`
+
+With Lean `v4.36.0`, 685 theorems of `DogeLib` and `ProposalExamples` have another axiom set than with `v4.35.0`.
+Each set stays within the three allowed axioms, and no theorem changed its type.
+Two changes in Lean core cause the difference.
+
+Lean `v4.36.0` adds the instances `instLinearOrderPackageUInt8` to `instLinearOrderPackageUInt64`.
+In DogeLib, the comparison `≤` of `UInt8` in definitions such as `isDisabled` and `HeaderIndex.lookup` elaborates through them.
+The instance reaches `Classical.choice` through this chain: `instLinearOrderPackageUInt8`, `Std.LinearOrderPackage.ofLE`, `Std.LinearOrderPackage.ofLE._proof_2`, `Std.instLawfulOrderMaxOfIsLinearPreorderOfLawfulOrderLeftLeaningMax`, `Classical.propDecidable`, `Classical.choice`.
+676 theorems gain `Classical.choice`, and some of them also gain `propext` or `Quot.sound`.
+With these four instances removed from the dependency graph, none of the 676 reaches `Classical.choice`.
+
+Nine generated theorems lose `Classical.choice`: `inj`, `injEq` and `sizeOf_spec` of `DogeLib.Exports.Failure.request`, `DogeLib.Exports.Failure.spec` and `DogeLib.Exports.Operation.mk`.
+They are about the types `Failure` and `Operation`, which hold `Lean.Json` values.
+With `v4.35.0`, `Lean.Json` reached `Classical.choice` through the order of its object keys: `Json.obj` holds a `Std.TreeMap.Raw String Json compare`, and `String.compare` used `String.decidableLT`, `String.toList` and lemmas about UTF-8 decoding that use `Classical.propDecidable`.
+With `v4.36.0`, `String.compare` compares the UTF-8 bytes, and `Lean.Json` depends on `propext` and `Quot.sound` only.
 
 ### C2. Tactics that trust compiled code
 
@@ -438,7 +496,7 @@ The fixtures in `scripts/CheckDeclsTest` use them on purpose.
 
 A metaprogram can add a declaration to the environment without the kernel checking it.
 
-`scripts/replay.sh` replays the declarations of each module of `DogeLib` into Lean's kernel, with the function `replayFromImports` of leanchecker in Lean `v4.35.0`.
+`scripts/replay.sh` replays the declarations of each module of `DogeLib` into Lean's kernel, with the function `replayFromImports` of leanchecker in Lean `v4.36.0`.
 The replay reads the private part of each module, so it checks the proof bodies again.
 The script replays every module: the root `DogeLib.lean` and each `.lean` file under `DogeLib/`.
 A second run replays the test-only library of the proposal examples in the same way, the root `tests/ProposalExamples.lean` and each `.lean` file under `tests/ProposalExamples/`.
@@ -455,7 +513,7 @@ An unchecked theorem in the root fails it, and so does one on the `namespace` li
 
 #### Stored inductive types (Lean issues 16730 and 16688)
 
-The replay function of Lean `v4.35.0`, `Kernel.Environment.replay`, sends each inductive declaration to the kernel, but never compares the stored inductive types with the ones that the kernel generates.
+The replay function of Lean `v4.36.0`, `Kernel.Environment.replay`, sends each inductive declaration to the kernel, but never compares the stored inductive types with the ones that the kernel generates.
 In a mutual declaration it sends the kernel the `numParams` of one member only.
 A metaprogram can store another member again with a changed `numParams` and `numIndices`, through the private `Lean.Kernel.Environment.add`, which adds a constant without the kernel check.
 A module that imports it reads the stored value.
@@ -467,7 +525,7 @@ Before this change, `scripts/replay.sh` at commit `7444635` accepted the forged 
 It requires each constant that the module stores, under its own name, to equal the constant in that environment in every field.
 For an inductive type the fields are `levelParams`, `type`, `numParams`, `numIndices`, `all`, `ctors`, `numNested`, `isRec`, `isUnsafe` and `isReflexive`.
 The comparison also covers constructors, recursors and every other kind of constant.
-It follows Lean pull request 16717, which is not part of Lean `v4.35.0`.
+It follows Lean pull request 16717, which is not part of Lean `v4.36.0`.
 There are two exceptions, both from the replay itself.
 The replay skips `unsafe` and `partial` constants, and so does the comparison.
 The replay skips a theorem that the imports hold with the same name, type, universe parameters and `all` field, and the comparison accepts it with those fields equal.

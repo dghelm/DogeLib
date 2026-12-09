@@ -591,6 +591,9 @@ theorem execOpcode_return {flags : UInt32} {fExec : Bool} {s : ExecState} {pushe
     execOpcode checker script flags fExec s 0x6a pushed next = .rejected .opReturn := by
   simp [execOpcode]
 
+-- Lean v4.36.0 builds a larger `Decidable` instance for the bounded quantifier over the 256 byte values,
+-- above the default `synthInstance.maxSize` of 128. The kernel still checks the result of `decide +kernel`.
+set_option synthInstance.maxSize 256 in
 /-- The NOPs: `OP_NOP` (`0x61`), `OP_NOP1` (`0xb0`) and `OP_NOP4` to `OP_NOP10` (`0xb3` to `0xb9`) leave the state unchanged. -/
 theorem execOpcode_nop {flags : UInt32} {fExec : Bool} {s : ExecState} {op : UInt8} {pushed : List UInt8}
     {next : Nat} (hop : op = 0x61 ∨ op = 0xb0 ∨ (0xb3 ≤ op ∧ op ≤ 0xb9)) :
@@ -951,7 +954,6 @@ theorem encode_ofBool (b : Bool) : ScriptNum.encode (ofBool b) = boolBytes b := 
   cases b
   · simp [ofBool, boolBytes, ScriptNum.encode_zero]
   · simp [ofBool, boolBytes, ScriptNum.encode, ScriptNum.leBytes_of_lt (c := 1) (by decide) (by decide)]
-    decide
 
 /-- `OP_1ADD` (`0x8b`): `x → encode (a + 1)`, where `x` decodes as the four-byte script number `a`. -/
 theorem execOpcode_1add {flags : UInt32} {fExec : Bool} {s : ExecState} {pushed : List UInt8} {next : Nat}

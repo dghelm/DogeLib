@@ -96,7 +96,7 @@ Keep expected values and their provenance with the test functions.
 ## Shared machines
 
 On a machine that other builds share, limit the CPUs of each heavy process.
-Lake v4.35.0 has no option to limit its parallel jobs, so use `taskset` ([BUILDING.md](../BUILDING.md#shared-machines)):
+Lake v4.36.0 has no option to limit its parallel jobs, so use `taskset` ([BUILDING.md](../BUILDING.md#shared-machines)):
 
 ```bash
 taskset -c 0-7 nice -n 19 lake build --wfail

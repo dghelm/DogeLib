@@ -5,10 +5,11 @@ Replay the declarations of one module into Lean's kernel, for `scripts/replay.sh
 
 The module is the value of the environment variable `REPLAY_MODULE`.
 leanchecker replays every module whose name starts with its argument, in one process.
+With more than one such module, leanchecker from Lean v4.36.0 can crash with a segmentation fault.
 This script replays the named module alone.
 It fails with the error of the kernel when a declaration does not replay.
 
-The replay itself is `Kernel.Environment.replay` of Lean v4.35.0, called as `replayFromImports` of leanchecker calls it.
+The replay itself is `Kernel.Environment.replay` of Lean v4.36.0, called as `replayFromImports` of leanchecker calls it.
 That replay does not compare a stored inductive type with the one that the kernel generates (Lean issue 16730).
 In a mutual declaration, it sends the kernel the `numParams` of one member only.
 So a metaprogram can store a different `numParams` for another member.
@@ -29,12 +30,12 @@ This check accepts such a theorem with those four fields equal, as the replay do
 The replay skips `unsafe` and `partial` constants, and so does this check.
 
 Adapted from EthLib, `scripts/ReplayModule.lean` at commit `b4070a856`, dedicated to the public domain under CC0 1.0.
-The changes are the toolchain version in this comment, the attribution, and the comparison with the replayed environment, which follows `replayFromImports` of Lean v4.35.0 (`src/lean/LeanChecker.lean`, Apache 2.0).
+The changes are the attribution, and the comparison with the replayed environment, which follows `replayFromImports` of Lean v4.36.0 (`src/lean/LeanChecker.lean`, Apache 2.0).
 -/
 
 open Lean
 
-/-- Whether the replay sends `ci` to the kernel. `Kernel.Environment.replay` of Lean v4.35.0 skips the rest. -/
+/-- Whether the replay sends `ci` to the kernel. `Kernel.Environment.replay` of Lean v4.36.0 skips the rest. -/
 def replayed (ci : ConstantInfo) : Bool := !ci.isUnsafe && !ci.isPartial
 
 /-- Why the stored constant `stored`, under the key `name`, differs from the constant of the replayed environment, if it does. -/
@@ -47,7 +48,7 @@ def mismatch? (imports : Kernel.Environment) (name : Name) (stored : ConstantInf
     | some k, s =>
       if k == s then none
       else match k, s with
-        -- The replay skips a theorem that the imports hold with the same statement (Lean v4.35.0, `replayConstant`).
+        -- The replay skips a theorem that the imports hold with the same statement (Lean v4.36.0, `replayConstant`).
         | .thmInfo k, .thmInfo s =>
           if (imports.find? name).isSome && k.name == s.name && k.type == s.type &&
               k.levelParams == s.levelParams && k.all == s.all then none
@@ -74,7 +75,7 @@ where
     | .recInfo _ => "recursor"
 
 /-- Whether `ci`, stored in the exported or the server part, is the exported form of `full`, stored in the private part.
-Lean v4.35.0 exports a theorem, and a definition that is not exposed, as an axiom with its name, universe parameters and type.
+Lean v4.36.0 exports a theorem, and a definition that is not exposed, as an axiom with its name, universe parameters and type.
 The replay checks `full`, and an importer of the axiom gets only that type. -/
 def exportedForm (ci : ConstantInfo) (full : Option ConstantInfo) : Bool :=
   match ci, full with
@@ -85,7 +86,7 @@ def exportedForm (ci : ConstantInfo) (full : Option ConstantInfo) : Bool :=
   | _, _ => false
 
 /-- Replay `module` against its imports, then compare its stored constants with the replayed environment.
-The loading follows `replayFromImports` of Lean v4.35.0. -/
+The loading follows `replayFromImports` of Lean v4.36.0. -/
 unsafe def replayAndCompare (module : Name) : IO Unit := do
   let mFile ← findOLean module
   unless (← mFile.pathExists) do

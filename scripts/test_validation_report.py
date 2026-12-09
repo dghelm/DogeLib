@@ -283,7 +283,7 @@ class Reports(unittest.TestCase):
             'import-boundaries': 'lake env lean --run scripts/CheckRefinementImports.lean',
             'import-boundary-self-test': 'bash scripts/test_import_boundaries.sh',
             'downstream-consumer': '(cd tests/downstream && lake build --wfail && lake exe consumer-known-answers)',
-            'rust-known-answers': 'cargo +nightly-2026-09-17 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4',
+            'rust-known-answers': 'cargo +nightly-2026-11-25 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4',
             'rust-extraction-freshness': 'Refinement/Rust/regenerate.sh --check',
             'declaration-check-self-test': 'bash scripts/test_check_decls.sh',
             'kernel-replay': 'REPLAY_JOBS=2 bash scripts/replay.sh && REPLAY_JOBS=2 bash scripts/replay.sh tests/ProposalExamples',
@@ -336,7 +336,7 @@ class Reports(unittest.TestCase):
                                '.lake/build/bin/proposal-test-oracle',
             'core-comparison': 'scripts/build_core_harness.sh --trap-overflow <dogecoin-git-clone> build/core-harness && '
                                'python3 -I scripts/compare_core.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
-            'rust-compactsize-comparison': 'cargo +nightly-2026-09-17 build --locked --manifest-path Refinement/Rust/Cargo.toml --example compactsize_oracle --jobs 4 && '
+            'rust-compactsize-comparison': 'cargo +nightly-2026-11-25 build --locked --manifest-path Refinement/Rust/Cargo.toml --example compactsize_oracle --jobs 4 && '
                                            'scripts/build_core_harness.sh <dogecoin-git-clone> build/core-harness && '
                                            'python3 -I scripts/compare_core.py --rust-compactsize Refinement/Rust/target/debug/examples/compactsize_oracle .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'signed-spend-regeneration': 'python3 -I scripts/check_signed_spends.py build/core-harness/core-signer',

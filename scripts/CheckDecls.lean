@@ -29,6 +29,12 @@ The `Exports` modules are exempt, because IO belongs there.
 Only `Refinement` modules may reach `System.Platform.getNumBits`, the opaque platform word size used to model Rust `usize`.
 Every other reachable opaque remains a finding.
 
+Lean v4.36.0 compiles the constructor index `T.ctorIdx` of an inductive type `T` through an unsafe constant `T.ctorIdx._impl`, which reads the runtime tag.
+The kernel still checks `T.ctorIdx` itself, and only compiled code runs `T.ctorIdx._impl`.
+This pair is exempt from the `unsafe` and `implemented_by` findings, and only when both constants equal the pair that Lean generates (`isGeneratedCtorIdxM`).
+The check rebuilds that pair from the inductive type with the steps of Lean's own generator.
+The exemption is adapted from EthLib commit `6d767e7a`, under CC0 1.0, with this stricter condition.
+
 A finding is reported once, at the declaration in scope that first brings it in.
 A theorem proved by `native_decide` is reported, and the theorems that use it are not.
 
@@ -37,7 +43,7 @@ Every other finding fails the check.
 A baseline entry that is no longer found also fails the check, so the baseline stays an exact list of the findings that exist.
 -/
 
-open Lean
+open Lean Meta
 
 namespace CheckDecls
 
@@ -58,7 +64,7 @@ def nativeOwner? (env : Environment) (a : Name) : Option Name := do
   let owner := (cs.takeWhile (· != `_native)).foldl (· ++ ·) .anonymous
   guard (cs.length > owner.components.length + 1 && owner != a)
   -- Module proof bodies give generated axioms a private prefix even for public theorems.
-  -- Lean v4.35.0, `Lean.Meta.nativeEqTrue` in Lean/Meta/Native.lean.
+  -- Lean v4.36.0, `Lean.Meta.nativeEqTrue` in Lean/Meta/Native.lean.
   -- Prefer an existing private owner before resolving the corresponding public name.
   let owner := if env.contains owner then owner else privateToUserName owner
   guard (env.contains owner)
@@ -73,7 +79,7 @@ def isNativeAxiom (env : Environment) (n : Name) : Bool :=
 /-- The module that defines `n`. -/
 def moduleOf? (env : Environment) (n : Name) : Option Name := do
   let idx ← env.getModuleIdxFor? n
-  -- Lean v4.35.0 `EnvironmentHeader.moduleNames` maps this array on every call.
+  -- In Lean v4.35.0, `EnvironmentHeader.moduleNames` mapped this array on every call. Lean v4.36.0 stores it.
   return (← env.header.modules[idx.toNat]?).module
 
 /-- Whether `n` is defined in a module under `scope`. -/
@@ -93,6 +99,85 @@ The name is only a claim, so the parent must exist and be the opaque constant a 
 def isUnsafeRec (env : Environment) (n : Name) : Bool :=
   match n with
   | .str p "_unsafe_rec" => env.find? p |>.any (· matches .opaqueInfo _)
+  | _ => false
+
+/-- The type of `T.ctorIdx` and the values of `T.ctorIdx` and `T.ctorIdx._impl` that Lean v4.36.0 generates for `T`.
+They are rebuilt from the inductive type with the steps of `mkCtorIdx` and `mkCtorIdxImpl` (Lean/Meta/Constructions/CtorIdx.lean).
+
+The result is `none` when Lean generates no `_impl` for `T`.
+That is a type that is unsafe, is a proposition, has no large elimination, has one constructor or is built into the runtime.
+For the last two, the runtime tag is not the index.
+The result is also `none` for a type with no constructor. Lean generates an `_impl` for it, but this check is narrower and exempts none. -/
+def expectedCtorIdx (t : Name) : MetaM (Option (Expr × Expr × Expr)) := do
+  let some (.inductInfo info) := (← getEnv).find? t | return none
+  if info.isUnsafe || info.numCtors < 2 || Compiler.LCNF.isRuntimeBuiltinType t then return none
+  if (← isPropFormerType info.type) then return none
+  let casesOnName := mkCasesOnName t
+  let some casesOnInfo := (← getEnv).find? casesOnName | return none
+  unless casesOnInfo.levelParams.length > info.levelParams.length do return none
+  let us := info.levelParams.map mkLevelParam
+  forallBoundedTelescope info.type (info.numParams + info.numIndices) fun xs _ => do
+  withImplicitBinderInfos xs do
+    let params := xs.extract 0 info.numParams
+    let indices := xs.extract info.numParams xs.size
+    let indType := mkAppN (mkConst t us) xs
+    let natType := mkConst ``Nat
+    let declType ← mkForallFVars xs (← mkArrow indType natType)
+    let declValue ← withLocalDeclD `x indType fun x => do
+      let motive ← mkLambdaFVars (indices.push x) natType
+      let mut value := mkConst casesOnName (Level.one :: us)
+      value := mkAppN value params
+      value := mkApp value motive
+      value := mkAppN value indices
+      value := mkApp value x
+      for c in info.ctors do
+        let cInfo ← getConstInfoCtor c
+        let cType ← instantiateForall cInfo.type params
+        let alt ← forallBoundedTelescope cType cInfo.numFields fun ys _ =>
+          mkLambdaFVars ys <| mkRawNatLit cInfo.cidx
+        value := mkApp value alt
+      mkLambdaFVars (xs.push x) value
+    let implValue ← forallTelescope declType fun args _ => do
+      let discr := args[args.size - 1]!
+      let discrType ← inferType discr
+      mkLambdaFVars args (mkApp2 (mkConst ``getObjTagNat [← getLevel discrType]) discrType discr)
+    return some (declType, declValue, implValue)
+
+/-- Whether `T.ctorIdx` and `T.ctorIdx._impl` are exactly the pair that Lean v4.36.0 generates for `T`.
+
+The kernel checks `T.ctorIdx`, and proofs unfold it. The unsafe `T.ctorIdx._impl` reads the runtime tag of the value,
+and only compiled code runs it. The names are only a claim, so the pair must equal the rebuilt one of `expectedCtorIdx`:
+
+* `T.ctorIdx` is a safe definition, and `T.ctorIdx._impl` an unsafe one.
+* Both have the universe parameters of `T` and the rebuilt type.
+* Each value equals its rebuilt value, up to the names and annotations of the binders.
+* The attribute `implemented_by` of `T.ctorIdx` names exactly `T.ctorIdx._impl`. -/
+def isGeneratedCtorIdxM (n : Name) : MetaM Bool := do
+  let .str t "ctorIdx" := n | return false
+  let env ← getEnv
+  let impl := n.str "_impl"
+  let (some (.inductInfo v), some (.defnInfo d), some (.defnInfo i)) := (env.find? t, env.find? n, env.find? impl)
+    | return false
+  unless d.safety == .safe && i.safety == .unsafe do return false
+  unless Compiler.getImplementedBy? env n == some impl do return false
+  unless d.levelParams == v.levelParams && i.levelParams == v.levelParams do return false
+  let some (type, value, implValue) ← expectedCtorIdx t | return false
+  return d.type == type && i.type == type && d.value == value && i.value == implValue
+
+/-- The constructor indices under `scopes` that are exempt, by `isGeneratedCtorIdxM`. -/
+def generatedCtorIdxs (env : Environment) (inScope : Name → Bool) : IO NameSet := do
+  let mut out : NameSet := {}
+  for (n, _) in env.constants.toList do
+    let .str _ "ctorIdx" := n | continue
+    unless inScope n do continue
+    let ok ← (isGeneratedCtorIdxM n).toIO { fileName := "", fileMap := default, maxHeartbeats := 0 } { env }
+    if ok.1 then out := out.insert n
+  return out
+
+/-- The unsafe constant that an exempt constructor index is compiled through. -/
+def isCtorIdxImpl (exempt : NameSet) (n : Name) : Bool :=
+  match n with
+  | .str p "_impl" => exempt.contains p
   | _ => false
 
 /-! ## Axioms, followed through every dependency -/
@@ -127,7 +212,7 @@ def inductiveGroup (env : Environment) (c : ConstantInfo) : Array Name :=
 
 /-- Every axiom that `n` depends on, memoized.
 
-`Lean.collectAxioms` of Lean v4.35.0 is not used.
+`Lean.collectAxioms` of Lean v4.36.0 is not used.
 It can reach an inductive type from a constructor.
 It then caches the type without the axioms that only its constructors carry.
 The same happens to a type of a mutual declaration reached from another type of it.
@@ -240,7 +325,7 @@ def inductiveOwner? (env : Environment) (scope : Name) : Name → Option Name
 
 /-- Why the stored inductive type `v` disagrees with the constants of its declaration, if it does.
 
-A metaprogram can store an `InductiveVal` with other values than the kernel generated, and the kernel replay of Lean v4.35.0 does not compare them (Lean issue 16730).
+A metaprogram can store an `InductiveVal` with other values than the kernel generated, and the kernel replay of Lean v4.36.0 does not compare them (Lean issue 16730).
 The kernel trusts the stored `numParams` when it types a projection, so a wrong value can prove `False`.
 The kernel replay of `scripts/replay.sh` compares every field.
 This check is weaker and needs no replay.
@@ -272,7 +357,7 @@ def inductiveMismatch? (env : Environment) (v : InductiveVal) : Option String :=
   if why.isEmpty then none else some (", ".intercalate why.toList)
 
 /-- Check every declaration in a module under `scope`. -/
-def check (env : Environment) (scope : Name) : Array Finding := Id.run do
+def check (env : Environment) (exempt : NameSet) (scope : Name) : Array Finding := Id.run do
   let decls := env.constants.toList.filter fun (n, _) => inScope env scope n
   let mut out : Array Finding := #[]
   for (n, c) in decls do
@@ -282,7 +367,7 @@ def check (env : Environment) (scope : Name) : Array Finding := Id.run do
     if let .axiomInfo _ := c then
       unless isNativeAxiom env n do
         out := out.push ⟨"axiom", n, "an axiom declaration"⟩
-    if c.isUnsafe && !isUnsafeRec env n then
+    if c.isUnsafe && !isUnsafeRec env n && !isCtorIdxImpl exempt n then
       out := out.push ⟨"unsafe", n, "an unsafe declaration"⟩
     if let .opaqueInfo _ := c then
       unless isExtern env n do
@@ -291,7 +376,8 @@ def check (env : Environment) (scope : Name) : Array Finding := Id.run do
     if isExtern env n then
       out := out.push ⟨"extern", n, "an @[extern] declaration"⟩
     if let some impl := Compiler.getImplementedBy? env n then
-      out := out.push ⟨"implemented_by", n, s!"compiled as {impl}"⟩
+      unless exempt.contains n do
+        out := out.push ⟨"implemented_by", n, s!"compiled as {impl}"⟩
   -- Axioms are reported where they enter the scope, not at every declaration that inherits them.
   -- An unsafe declaration is a finding already, and the kernel never relies on what it depends on.
   let decls := decls.filter fun (_, c) => !c.isUnsafe
@@ -453,7 +539,7 @@ unsafe def run (args : List String) : IO UInt32 := do
     else pure []
   initSearchPath (← findSysroot) refinementPaths
   -- `loadExts := true` is essential: without it the `@[csimp]` table, among others, stays empty.
-  -- Lean v4.35.0 `Lean.importModules`: `.private` loads every private proof body.
+  -- Lean v4.36.0 `Lean.importModules`: `.private` loads every private proof body.
   -- Exported artifacts alone cannot reveal a theorem's full dependencies.
   enableInitializersExecution
   let env ← try
@@ -471,7 +557,8 @@ unsafe def run (args : List String) : IO UInt32 := do
   let baseline ← readBaseline baselinePath
   let scopes := if checkProduction then
     (if skipRefinement then [`DogeLib] else defaultScopes) else [scope]
-  let findings := scopes.foldl (fun acc s => acc ++ check env s) #[]
+  let exempt ← generatedCtorIdxs env fun n => scopes.any (inScope env · n)
+  let findings := scopes.foldl (fun acc s => acc ++ check env exempt s) #[]
   let isListed (f : Finding) := baseline.contains (f.kind, f.decl)
   let fresh := findings.filter (!isListed ·)
   for f in fresh do

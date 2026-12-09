@@ -15,7 +15,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 `Sha1.hash_size` gives twenty output bytes for every message.
 The definition is total beyond that bound, where its encoded bit length wraps modulo 2^64.
 The theorem makes no FIPS compatibility claim on those longer messages.
-`hash_eq_spec` depends on `propext`, `Classical.choice` and `Quot.sound`, by `#print axioms` with Lean `v4.35.0`.
+`hash_eq_spec` depends on `propext`, `Classical.choice` and `Quot.sound`, by `#print axioms` with Lean `v4.36.0`.
 `hash_size` depends on `propext` and `Quot.sound`.
 
 The model uses 32-bit bit vectors and five named working variables.
@@ -44,7 +44,7 @@ No cryptographic assumption enters the theorem.
 `hash_eq_spec` says that `hash` equals `Spec.hash` on every message shorter than 2^61 bytes.
 `Spec.hash` restates FIPS 180-4 over 32-bit bit vectors, with separate padding, schedule, round and block definitions.
 The model shares the round constants `K` with the executable code.
-The theorem depends on `propext`, `Classical.choice` and `Quot.sound`, by `#print axioms` with Lean `v4.35.0`.
+The theorem depends on `propext`, `Classical.choice` and `Quot.sound`, by `#print axioms` with Lean `v4.36.0`.
 
 The theorem does not show that `Spec.hash` matches FIPS 180-4.
 A reader checks that by comparing the model with the standard (A1).
@@ -72,7 +72,7 @@ The bound on the key admits that hash input.
 Both theorems state algorithm equalities, with no cryptographic assumption or security conclusion.
 
 `hmac_eq_spec` and the conversion round trips depend on `propext` and `Quot.sound`.
-`hmac_eq_fips` also depends on `Classical.choice`, by `#print axioms` on Lean `v4.35.0`.
+`hmac_eq_fips` also depends on `Classical.choice`, by `#print axioms` on Lean `v4.36.0`.
 
 A reader must compare the list model with RFC 2104 §2 and FIPS 198-1 §4 (A1).
 The Lean compiler, C compiler and runtime remain trusted (B1), including Lean core's byte-array operations (B2).
@@ -101,7 +101,7 @@ The corollary covers all natural counts and lengths, including rejection and bot
 It assumes no cryptographic property and proves no security claim.
 
 `pbkdf2_eq_spec`, `pbkdf2_eq_fips` and `block_eq_fips` depend on `propext`, `Classical.choice` and `Quot.sound`.
-`iterate_eq_spec`, `blocks_eq_spec`, `Spec.iterate_congr` and `nb_lt` depend on `propext` and `Quot.sound`, by `#print axioms` on Lean `v4.35.0`.
+`iterate_eq_spec`, `blocks_eq_spec`, `Spec.iterate_congr` and `nb_lt` depend on `propext` and `Quot.sound`, by `#print axioms` on Lean `v4.36.0`.
 A reader must compare the list model with RFC 8018 §5.2 (A1).
 The Lean compiler, C compiler, runtime and Lean core byte-array operations remain trusted (B1, B2).
 The executable uses whole-message HMAC and makes no constant-time or resource-bound claim (A3).
@@ -178,7 +178,7 @@ The proof crosses the representation in these lemmas:
 - `decode_toModel` and `encode_toBytes`: `le32dec` and `le32enc` convert between the 128 PBKDF2 bytes and the word state.
 - `pbkdf2_some`: PBKDF2 with one iteration returns `some` for 128 and 32 output bytes, so the executable's `getD` defaults are never used.
 
-`powHash_eq_spec` and `powHash_eq_fips` depend on `propext`, `Classical.choice` and `Quot.sound`, by `#print axioms` on Lean `v4.35.0`.
+`powHash_eq_spec` and `powHash_eq_fips` depend on `propext`, `Classical.choice` and `Quot.sound`, by `#print axioms` on Lean `v4.36.0`.
 No theorem evaluates a scrypt digest in the kernel (C2).
 The theorems relate two DogeLib definitions.
 A reader must still compare the executable with D61 and the model with RFC 7914 (A1).
@@ -231,7 +231,7 @@ It holds for every message and does not establish independent functional correct
 `Hash160.size_hash` proves a twenty-byte digest for every message.
 Neither operation has a theorem about collision resistance, preimage resistance or constant-time execution.
 
-With Lean `v4.35.0`, `#print axioms` reports `propext` and `Quot.sound` for both digest-size theorems and `hash_eq_composition`.
+With Lean `v4.36.0`, `#print axioms` reports `propext` and `Quot.sound` for both digest-size theorems and `hash_eq_composition`.
 The RIPEMD-160 padding theorems use the same axioms, with `Classical.choice` also used by `pad_length_suffix`.
 Both constant theorems use `propext` and `Quot.sound`, and the table theorems use only `propext`.
 The fourteen fixed-vector theorems use all three standard axioms.
@@ -349,11 +349,11 @@ These finite checks establish no all-input correctness claim.
 The oracle's `transaction` checker uses `coreVerifier`, and `pubkey.verify` calls `Script.coreVerify` for one signature ([docs/oracle.md](../oracle.md#public-key-verification)).
 The Core harness answers the same requests with Core's `CPubKey::Verify`.
 
-By `#print axioms` with Lean `v4.35.0`:
+By `#print axioms` with Lean `v4.36.0`:
 
 | Theorem | Axioms |
 | --- | --- |
 | `modulus_lt_two_mul`, `secp256k1Order_eq`, `secp256k1Order_eq_half` | None |
 | `hashToInt_legacyOne` | `propext` |
-| `parseDerLax_nil`, `normalizeS_le_half`, `normalizeS_sub` | `propext`, `Quot.sound` |
-| `Fp.neg_mul_neg`, `decompress_valid`, `parsePubKey_valid`, `parsePubKey_hybrid_even`, `parsePubKey_hybrid_odd`, `isValidPubKey_of_parsePubKey`, `verify_r_zero`, `verify_s_zero`, `xmod_eq_iff`, `verify_of_valid`, the `coreVerifier_*` theorems, `coreVerify_valid`, `laxStore_lt`, `parseDerLaxWith_lt`, `parseDerLax_lt`, `normalizeS_lt`, `transactionChecker_coreVerifier_some`, `multisigRecovery_sound_coreVerifier` | `propext`, `Classical.choice`, `Quot.sound` |
+| `normalizeS_le_half`, `normalizeS_sub` | `propext`, `Quot.sound` |
+| `parseDerLax_nil`, `Fp.neg_mul_neg`, `decompress_valid`, `parsePubKey_valid`, `parsePubKey_hybrid_even`, `parsePubKey_hybrid_odd`, `isValidPubKey_of_parsePubKey`, `verify_r_zero`, `verify_s_zero`, `xmod_eq_iff`, `verify_of_valid`, the `coreVerifier_*` theorems, `coreVerify_valid`, `laxStore_lt`, `parseDerLaxWith_lt`, `parseDerLax_lt`, `normalizeS_lt`, `transactionChecker_coreVerifier_some`, `multisigRecovery_sound_coreVerifier` | `propext`, `Classical.choice`, `Quot.sound` |

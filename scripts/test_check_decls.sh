@@ -31,6 +31,18 @@ axioms CheckDeclsTest.Bad.usesLeft
 axioms CheckDeclsTest.ImportedSorry.inherited
 csimp CheckDeclsTest.Bad.double_eq_doubleFast
 extern CheckDeclsTest.Bad.external
+implemented_by CheckDeclsTest.Bad.Constant.ctorIdx
+implemented_by CheckDeclsTest.Bad.Domain.ctorIdx
+implemented_by CheckDeclsTest.Bad.Index.ctorIdx
+implemented_by CheckDeclsTest.Bad.Motive.ctorIdx
+implemented_by CheckDeclsTest.Bad.NotInductive.ctorIdx
+implemented_by CheckDeclsTest.Bad.Param.ctorIdx
+implemented_by CheckDeclsTest.Bad.Retarget.ctorIdx
+implemented_by CheckDeclsTest.Bad.Single.ctorIdx
+implemented_by CheckDeclsTest.Bad.Spec.ctorIdx
+implemented_by CheckDeclsTest.Bad.Swapped.ctorIdx
+implemented_by CheckDeclsTest.Bad.TagType.ctorIdx
+implemented_by CheckDeclsTest.Bad.Univ.ctorIdx
 implemented_by CheckDeclsTest.Bad.slow
 native CheckDeclsTest.Bad.native
 native _private.CheckDeclsTest.Proofs.Native.0.CheckDeclsTest.Proofs.Native.big
@@ -40,7 +52,20 @@ reaches-opaque CheckDeclsTest.Bad.countdown
 reaches-opaque CheckDeclsTest.Bad.fallback
 reaches-opaque CheckDeclsTest.Bad.fallbackMessage
 sorry CheckDeclsTest.Bad.unfinished
+unsafe CheckDeclsTest.Bad.Constant.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Domain.ctorIdx._impl
 unsafe CheckDeclsTest.Bad.Ghost._unsafe_rec
+unsafe CheckDeclsTest.Bad.Index.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Motive.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.NotInductive.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Param.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Retarget.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Retarget.fast
+unsafe CheckDeclsTest.Bad.Single.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Spec.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Swapped.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.TagType.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Univ.ctorIdx._impl
 unsafe CheckDeclsTest.Bad.reinterpret
 EOF
 

@@ -8,7 +8,7 @@ In the mutual declaration of `PA2` and `PB2`, the kernel generates `PB2` with no
 The `run_cmd` below then stores `PB2` again with one parameter and no index, through the private `Lean.Kernel.Environment.add`, which adds a constant without the kernel check.
 `ForgedInductive.Use` proves `False` from it with no axiom.
 
-The kernel replay of Lean v4.35.0 accepts this module: it sends the kernel the declaration with the `numParams` of `PA2`, and never compares the stored `PB2` with the one that the kernel generates.
+The kernel replay of Lean v4.36.0 accepts this module: it sends the kernel the declaration with the `numParams` of `PA2`, and never compares the stored `PB2` with the one that the kernel generates.
 `scripts/ReplayModule.lean` compares them, and must reject this module.
 No library imports this file, and no build covers it.
 -/

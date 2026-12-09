@@ -24,7 +24,7 @@ No expected value comes from the oracle. The sources, by the `id` of the request
 | `work-null-*` | D17, null-tip return, and D14, network `powLimit`. Mainnet and testnet encode as `0x1e0fffff`. Regtest encodes as `0x207fffff`. |
 | `work-view-*` | `Work.validateWorkView` and `Work.getNextWorkRequiredFromView`: height bounds, adjacency checks and missing history. These typed adapter errors have no Core consensus counterpart. |
 | `work-request-*` | Argument rules of `docs/oracle.md`, with unknown fields, missing fields, wrong types, fractional numbers and range endpoints. |
-| The other ids, and requests with no `id` | Request errors and the `id` rules of `docs/oracle.md`. `dup-a` repeats a key: Lean core's parser keeps the last value. |
+| The other ids, and requests with no `id` | Request errors and the `id` rules of `docs/oracle.md`. The request with the id `dup-a` repeats a key, so Lean core's parser rejects it as invalid JSON, and the response has the id `null`. |
 
 `scripts/test_oracle.py` also sends two of Core's corpora to the oracle.
 Each record of `sighash.json` must give Core's digest.

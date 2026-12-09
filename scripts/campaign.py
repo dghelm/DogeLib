@@ -159,7 +159,8 @@ def assess(requests, runs):
 
 
 def metadata(oracle, harness, timeout, deadline=None):
-    """Record the tree, declared program versions and the adjacent harness build stamp. With `deadline`,
+    """Record the tree, declared program versions, the adjacent harness build stamp and the SHA-256 of the
+    harness file when the run starts, or None without a file. With `deadline`,
     a time of `time.monotonic`, each child gets at most the time left, and none starts after it: the
     call raises TimeoutError."""
     def limit(most=None):
@@ -184,9 +185,11 @@ def metadata(oracle, harness, timeout, deadline=None):
         except RunError as error:
             capture = dict(error=error.code, **error.capture)
         versions[side] = capture
-    stamp = pathlib.Path(harness).resolve().parent / 'core.stamp'
+    program = pathlib.Path(harness).resolve()
+    stamp = program.parent / 'core.stamp'
     return dict(dogelib=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain')),
                 core_pin=PIN, core_stamp=stamp.read_text() if stamp.exists() else None,
+                core_sha256=hashlib.sha256(program.read_bytes()).hexdigest() if program.is_file() else None,
                 versions=versions, CORE_SIGNER_BLOB=None)
 
 

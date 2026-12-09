@@ -164,17 +164,35 @@ def saved_case(record):
     return plan, record['plan']['inputs'][0]['expected']
 
 
+def candidate_digest(record, args):
+    """The SHA-256 of the harness that found the candidate, or None when it is unknown.
+
+    The run records the SHA-256 of its harness file when it starts, in `revisions.core_sha256`, and that
+    value wins. The file at the record's harness path can have been rebuilt since the run. A record
+    without the value gives the hash of the file of `--candidate-harness`, which the caller names, and
+    otherwise None.
+    """
+    recorded = (record.get('revisions') or {}).get('core_sha256')
+    if recorded is not None:
+        try:
+            program = candidate_harness(record, args)
+        except ValueError:
+            program = None
+        return dict(program=program, sha256=recorded, source='record')
+    if getattr(args, 'candidate_harness', None):
+        program = candidate_harness(record, args)
+        return dict(program=program, sha256=hashlib.sha256(pathlib.Path(program).read_bytes()).hexdigest(),
+                    source='--candidate-harness')
+    return None
+
+
 def replay_l1(record, args):
     """L1: the stored requests, unchanged, through a labelled harness build."""
     identity = harness_identity(args.harness, args.revision)
     revision = target_revision(args, identity)
     runs, results = campaign.resend(record, args.oracle, args.harness)
     # An L1 non-reproduction says something about the harness only if L1 ran a different program.
-    try:
-        candidate = candidate_harness(record, args)
-        candidate = dict(program=candidate, sha256=hashlib.sha256(pathlib.Path(candidate).read_bytes()).hexdigest())
-    except ValueError:
-        candidate = None
+    candidate = candidate_digest(record, args)
     return dict(level='L1', target=args.target, revision=revision, harness=identity,
                 candidate_harness=candidate,
                 distinct_from_candidate=candidate is not None and candidate['sha256'] != identity['sha256'],

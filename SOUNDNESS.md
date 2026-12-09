@@ -364,17 +364,36 @@ For an inductive type `T` with more than one constructor, Lean generates the con
 Its body is a `casesOn` that gives the `i`-th constructor the number `i`, and the kernel checks it.
 Through `@[implemented_by]`, the compiled code runs the unsafe definition `T.ctorIdx._impl` in its place, which reads the tag of the runtime object with `getObjTagNat`.
 So the compiled code trusts that the runtime tag of each constructor is its index, as the Lean compiler lays out the object.
-`lake exe check-decls` reports neither constant only when both are exactly as Lean generates them.
-`T` must be a safe inductive type with at least two constructors, and not a type that the runtime builds in, such as `Nat`.
-Lean makes no `_impl` for the other types, because their runtime tag is not the index.
-`T.ctorIdx` must be a safe definition with that `casesOn` body, and `T.ctorIdx._impl` an unsafe definition whose body applies `getObjTagNat` to the value.
-The two must have the same type and universe parameters, and the attribute of `T.ctorIdx` must name `T.ctorIdx._impl`.
+
+`lake exe check-decls` reports neither constant only when the pair equals the pair that Lean generates for `T`.
+The check rebuilds that pair from the stored inductive type with the steps of Lean's `mkCtorIdx` and `mkCtorIdxImpl` (`Lean/Meta/Constructions/CtorIdx.lean`).
+It compares the whole rebuilt type and both bodies: the binder domains, the parameters, the indices, the motive, the universe levels and the type argument of `getObjTagNat`.
+The comparison is Lean's `==` on expressions, which ignores the names and annotations of the binders.
+`T.ctorIdx` must also be a safe definition and `T.ctorIdx._impl` an unsafe one, both with the universe parameters of `T`.
+The attribute of `T.ctorIdx` must name `T.ctorIdx._impl`.
+
+Lean generates `_impl` only for a safe type with at least two constructors and a large elimination.
+The type must not be a proposition or a type that the runtime builds in, such as `Nat`.
+The check rebuilds no pair for the other types, because their runtime tag is not the index.
 Every other `@[implemented_by]` and every other unsafe declaration is still reported.
-The fixtures plant five cases that the check reports.
-They are a `ctorIdx` of a definition that is not an inductive type, a body that swaps two numbers, an unsafe body that returns 0, and an attribute that names another unsafe function with the same body.
-The fifth is a structure with one field, whose runtime tag is the tag of its field.
+
+`scripts/CheckDeclsTest/Good.lean` holds a hand-written copy of the generated pair for an indexed type with a parameter, and the check exempts it.
+`scripts/CheckDeclsTest/Bad.lean` plants twelve pairs that the check reports.
+Each differs in one part from what Lean generates:
+
+- The type, specialized to `Nat → Spec Nat → Nat` for the parameterized type `Spec`.
+- The binder domain of the value of `ctorIdx`.
+- The parameter, the index or the motive that `ctorIdx` passes to `casesOn`, in three pairs.
+- The type argument of `getObjTagNat`.
+- The name of the universe parameter.
+- The named type `T`, which is a definition and not an inductive type.
+- The constructor numbers, swapped.
+- The body of `_impl`, which returns 0.
+- The target of the attribute, another unsafe function with the same body.
+- The number of constructors: a structure with one field, whose runtime tag is the tag of its field.
+
 No fixture plants a type that the runtime builds in, because a library cannot add the attribute to `Nat.ctorIdx`.
-The exemption is adapted from EthLib commit `6d767e7a8`, with these stricter conditions.
+The exemption is adapted from EthLib commit `6d767e7a8`, with this stricter condition.
 
 In DogeLib, `ScriptError.code` uses `ScriptError.ctorIdx` to give Core's enumerator value, and the oracle reports that value.
 

@@ -31,8 +31,9 @@ Every other reachable opaque remains a finding.
 
 Lean v4.36.0 compiles the constructor index `T.ctorIdx` of an inductive type `T` through an unsafe constant `T.ctorIdx._impl`, which reads the runtime tag.
 The kernel still checks `T.ctorIdx` itself, and only compiled code runs `T.ctorIdx._impl`.
-This pair is exempt from the `unsafe` and `implemented_by` findings, and only when both constants are exactly as Lean generates them (`isGeneratedCtorIdx`).
-The exemption is adapted from EthLib commit `6d767e7a`, under CC0 1.0, with the stricter conditions of `isGeneratedCtorIdx`.
+This pair is exempt from the `unsafe` and `implemented_by` findings, and only when both constants equal the pair that Lean generates (`isGeneratedCtorIdxM`).
+The check rebuilds that pair from the inductive type with the steps of Lean's own generator.
+The exemption is adapted from EthLib commit `6d767e7a`, under CC0 1.0, with this stricter condition.
 
 A finding is reported once, at the declaration in scope that first brings it in.
 A theorem proved by `native_decide` is reported, and the theorems that use it are not.
@@ -42,7 +43,7 @@ Every other finding fails the check.
 A baseline entry that is no longer found also fails the check, so the baseline stays an exact list of the findings that exist.
 -/
 
-open Lean
+open Lean Meta
 
 namespace CheckDecls
 
@@ -100,70 +101,80 @@ def isUnsafeRec (env : Environment) (n : Name) : Bool :=
   | .str p "_unsafe_rec" => env.find? p |>.any (· matches .opaqueInfo _)
   | _ => false
 
-/-- Remove `n` leading lambdas, or fail if `e` has fewer. -/
-def stripLambdas : Nat → Expr → Option Expr
-  | 0, e => some e
-  | n + 1, .lam _ _ b _ => stripLambdas n b
-  | _, _ => none
+/-- The type of `T.ctorIdx` and the values of `T.ctorIdx` and `T.ctorIdx._impl` that Lean v4.36.0 generates for `T`.
+They are rebuilt from the inductive type with the steps of `mkCtorIdx` and `mkCtorIdxImpl` (Lean/Meta/Constructions/CtorIdx.lean).
+The result is `none` when Lean generates no `_impl` for `T`: a type that is unsafe, has fewer than two constructors,
+is built into the runtime, is a proposition or has no large elimination. The runtime tag of such a type is not its index. -/
+def expectedCtorIdx (t : Name) : MetaM (Option (Expr × Expr × Expr)) := do
+  let some (.inductInfo info) := (← getEnv).find? t | return none
+  if info.isUnsafe || info.numCtors < 2 || Compiler.LCNF.isRuntimeBuiltinType t then return none
+  if (← isPropFormerType info.type) then return none
+  let casesOnName := mkCasesOnName t
+  let some casesOnInfo := (← getEnv).find? casesOnName | return none
+  unless casesOnInfo.levelParams.length > info.levelParams.length do return none
+  let us := info.levelParams.map mkLevelParam
+  forallBoundedTelescope info.type (info.numParams + info.numIndices) fun xs _ => do
+  withImplicitBinderInfos xs do
+    let params := xs.extract 0 info.numParams
+    let indices := xs.extract info.numParams xs.size
+    let indType := mkAppN (mkConst t us) xs
+    let natType := mkConst ``Nat
+    let declType ← mkForallFVars xs (← mkArrow indType natType)
+    let declValue ← withLocalDeclD `x indType fun x => do
+      let motive ← mkLambdaFVars (indices.push x) natType
+      let mut value := mkConst casesOnName (Level.one :: us)
+      value := mkAppN value params
+      value := mkApp value motive
+      value := mkAppN value indices
+      value := mkApp value x
+      for c in info.ctors do
+        let cInfo ← getConstInfoCtor c
+        let cType ← instantiateForall cInfo.type params
+        let alt ← forallBoundedTelescope cType cInfo.numFields fun ys _ =>
+          mkLambdaFVars ys <| mkRawNatLit cInfo.cidx
+        value := mkApp value alt
+      mkLambdaFVars (xs.push x) value
+    let implValue ← forallTelescope declType fun args _ => do
+      let discr := args[args.size - 1]!
+      let discrType ← inferType discr
+      mkLambdaFVars args (mkApp2 (mkConst ``getObjTagNat [← getLevel discrType]) discrType discr)
+    return some (declType, declValue, implValue)
 
-/-- Remove every leading lambda. -/
-def stripAllLambdas : Expr → Expr
-  | .lam _ _ b _ => stripAllLambdas b
-  | e => e
-
-/-- Whether `value` is the body that `mkCtorIdx` of Lean v4.36.0 gives `T.ctorIdx` (Lean/Meta/Constructions/CtorIdx.lean).
-That body binds the parameters, the indices and the value `x`. It applies `T.casesOn` to `x`, and its `i`-th alternative is the literal `i`. -/
-def isCtorIdxValue (t : Name) (v : InductiveVal) (value : Expr) : Bool := Id.run do
-  let some body := stripLambdas (v.numParams + v.numIndices + 1) value | return false
-  let .const head _ := body.getAppFn | return false
-  unless head == mkCasesOnName t do return false
-  let args := body.getAppArgs
-  unless args.size == v.numParams + 1 + v.numIndices + 1 + v.ctors.length do return false
-  unless args[v.numParams + 1 + v.numIndices]! == .bvar 0 do return false
-  let alts := args.extract (v.numParams + 1 + v.numIndices + 1) args.size
-  let mut i := 0
-  for alt in alts do
-    -- Each alternative binds the constructor's fields, then returns its index.
-    unless stripAllLambdas alt == .lit (.natVal i) do return false
-    i := i + 1
-  return true
-
-/-- Whether `value` is the body that `mkCtorIdxImpl` of Lean v4.36.0 gives `T.ctorIdx._impl`.
-That body binds the parameters, the indices and the value `x`. It applies `getObjTagNat` to the type of `x` and to `x`. -/
-def isCtorIdxImplValue (v : InductiveVal) (value : Expr) : Bool := Id.run do
-  let some body := stripLambdas (v.numParams + v.numIndices + 1) value | return false
-  let .const head _ := body.getAppFn | return false
-  return head == ``getObjTagNat && body.getAppNumArgs == 2 && body.appArg! == .bvar 0
-
-/-- The constructor index `T.ctorIdx` that Lean v4.36.0 generates for an inductive type `T`, and compiles through `T.ctorIdx._impl`.
+/-- Whether `T.ctorIdx` and `T.ctorIdx._impl` are exactly the pair that Lean v4.36.0 generates for `T`.
 
 The kernel checks `T.ctorIdx`, and proofs unfold it. The unsafe `T.ctorIdx._impl` reads the runtime tag of the value,
-and only compiled code runs it. The name is only a claim, so every part of the generated pair must be as Lean generates it:
+and only compiled code runs it. The names are only a claim, so the pair must equal the rebuilt one of `expectedCtorIdx`:
 
-* `T` is an inductive type that is not unsafe, with at least two constructors, and not a type that the runtime builds in.
-* `T.ctorIdx` is a safe definition whose value is the `casesOn` form above, with the literal `i` for the `i`-th constructor.
-* Its attribute `implemented_by` names exactly `T.ctorIdx._impl`.
-* `T.ctorIdx._impl` is an unsafe definition with the same type and universe parameters, whose value reads the runtime tag. -/
-def isGeneratedCtorIdx (env : Environment) (n : Name) : Bool :=
-  match n with
-  | .str t "ctorIdx" =>
-    let impl := n.str "_impl"
-    match env.find? t, env.find? n, env.find? impl with
-    | some (.inductInfo v), some (.defnInfo d), some (.defnInfo i) =>
-      -- Lean substitutes `_impl` only for a type with more than one constructor that the runtime does not build in
-      -- (`mkCtorIdx` of Lean v4.36.0): the tag of any other type is not its index.
-      v.ctors.length ≥ 2 && !Compiler.LCNF.isRuntimeBuiltinType t &&
-      !v.isUnsafe && d.safety == .safe && i.safety == .unsafe &&
-        Compiler.getImplementedBy? env n == some impl &&
-        d.levelParams == v.levelParams && i.levelParams == d.levelParams && i.type == d.type &&
-        isCtorIdxValue t v d.value && isCtorIdxImplValue v i.value
-    | _, _, _ => false
-  | _ => false
+* `T.ctorIdx` is a safe definition, and `T.ctorIdx._impl` an unsafe one.
+* Both have the universe parameters of `T` and the rebuilt type.
+* Each value equals its rebuilt value, up to the names and annotations of the binders.
+* The attribute `implemented_by` of `T.ctorIdx` names exactly `T.ctorIdx._impl`. -/
+def isGeneratedCtorIdxM (n : Name) : MetaM Bool := do
+  let .str t "ctorIdx" := n | return false
+  let env ← getEnv
+  let impl := n.str "_impl"
+  let (some (.inductInfo v), some (.defnInfo d), some (.defnInfo i)) := (env.find? t, env.find? n, env.find? impl)
+    | return false
+  unless d.safety == .safe && i.safety == .unsafe do return false
+  unless Compiler.getImplementedBy? env n == some impl do return false
+  unless d.levelParams == v.levelParams && i.levelParams == v.levelParams do return false
+  let some (type, value, implValue) ← expectedCtorIdx t | return false
+  return d.type == type && i.type == type && d.value == value && i.value == implValue
 
-/-- The unsafe constant that a generated constructor index is compiled through. -/
-def isCtorIdxImpl (env : Environment) (n : Name) : Bool :=
+/-- The constructor indices under `scopes` that are exempt, by `isGeneratedCtorIdxM`. -/
+def generatedCtorIdxs (env : Environment) (inScope : Name → Bool) : IO NameSet := do
+  let mut out : NameSet := {}
+  for (n, _) in env.constants.toList do
+    let .str _ "ctorIdx" := n | continue
+    unless inScope n do continue
+    let ok ← (isGeneratedCtorIdxM n).toIO { fileName := "", fileMap := default, maxHeartbeats := 0 } { env }
+    if ok.1 then out := out.insert n
+  return out
+
+/-- The unsafe constant that an exempt constructor index is compiled through. -/
+def isCtorIdxImpl (exempt : NameSet) (n : Name) : Bool :=
   match n with
-  | .str p "_impl" => isGeneratedCtorIdx env p
+  | .str p "_impl" => exempt.contains p
   | _ => false
 
 /-! ## Axioms, followed through every dependency -/
@@ -343,7 +354,7 @@ def inductiveMismatch? (env : Environment) (v : InductiveVal) : Option String :=
   if why.isEmpty then none else some (", ".intercalate why.toList)
 
 /-- Check every declaration in a module under `scope`. -/
-def check (env : Environment) (scope : Name) : Array Finding := Id.run do
+def check (env : Environment) (exempt : NameSet) (scope : Name) : Array Finding := Id.run do
   let decls := env.constants.toList.filter fun (n, _) => inScope env scope n
   let mut out : Array Finding := #[]
   for (n, c) in decls do
@@ -353,7 +364,7 @@ def check (env : Environment) (scope : Name) : Array Finding := Id.run do
     if let .axiomInfo _ := c then
       unless isNativeAxiom env n do
         out := out.push ⟨"axiom", n, "an axiom declaration"⟩
-    if c.isUnsafe && !isUnsafeRec env n && !isCtorIdxImpl env n then
+    if c.isUnsafe && !isUnsafeRec env n && !isCtorIdxImpl exempt n then
       out := out.push ⟨"unsafe", n, "an unsafe declaration"⟩
     if let .opaqueInfo _ := c then
       unless isExtern env n do
@@ -362,7 +373,7 @@ def check (env : Environment) (scope : Name) : Array Finding := Id.run do
     if isExtern env n then
       out := out.push ⟨"extern", n, "an @[extern] declaration"⟩
     if let some impl := Compiler.getImplementedBy? env n then
-      unless isGeneratedCtorIdx env n do
+      unless exempt.contains n do
         out := out.push ⟨"implemented_by", n, s!"compiled as {impl}"⟩
   -- Axioms are reported where they enter the scope, not at every declaration that inherits them.
   -- An unsafe declaration is a finding already, and the kernel never relies on what it depends on.
@@ -543,7 +554,8 @@ unsafe def run (args : List String) : IO UInt32 := do
   let baseline ← readBaseline baselinePath
   let scopes := if checkProduction then
     (if skipRefinement then [`DogeLib] else defaultScopes) else [scope]
-  let findings := scopes.foldl (fun acc s => acc ++ check env s) #[]
+  let exempt ← generatedCtorIdxs env fun n => scopes.any (inScope env · n)
+  let findings := scopes.foldl (fun acc s => acc ++ check env exempt s) #[]
   let isListed (f : Finding) := baseline.contains (f.kind, f.decl)
   let fresh := findings.filter (!isListed ·)
   for f in fresh do

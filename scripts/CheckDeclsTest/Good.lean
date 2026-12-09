@@ -54,4 +54,19 @@ inductive Tagged (α : Type) : Nat → Type where
 /-- Uses the generated constructor index of `Tagged`. -/
 def Tagged.isZero {α : Type} {n : Nat} (t : Tagged α n) : Bool := t.ctorIdx == 0
 
+set_option genCtorIdx false in
+/-- An indexed type without a generated constructor index, for a hand-written copy of the generated pair. -/
+inductive Copy (α : Type) : Nat → Type where
+  | zero : Copy α 0
+  | succ (n : Nat) (a : α) (rest : Copy α n) : Copy α (n + 1)
+
+/-- The `_impl` that Lean v4.36.0 would generate for `Copy`, written by hand. -/
+unsafe def Copy.ctorIdx._impl : {α : Type} → {n : Nat} → Copy α n → Nat :=
+  fun {α} {n} x => @getObjTagNat (Copy α n) x
+
+/-- The `ctorIdx` that Lean v4.36.0 would generate for `Copy`, written by hand.
+It equals the generated pair, so it is exempt. Each pair of `Bad.lean` from `Spec` on changes one part of it. -/
+@[implemented_by Copy.ctorIdx._impl] def Copy.ctorIdx : {α : Type} → {n : Nat} → Copy α n → Nat :=
+  fun {α} {n} x => @Copy.casesOn α (fun _ _ => Nat) n x (nat_lit 0) (fun _ _ _ => nat_lit 1)
+
 end CheckDeclsTest.Good

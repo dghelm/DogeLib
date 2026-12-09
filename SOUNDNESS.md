@@ -354,9 +354,29 @@ Any later foreign boundary, such as a C or Rust binding, is listed here with its
 `@[implemented_by]` and `@[extern]` make the compiled code run something other than the definition, with no proof that the two agree.
 `@[csimp]` replaces a function with one proved equal to it, so it adds no logical trust. The code that runs is still not the definition a reader reads.
 
-The seven default roots under `DogeLib` and `Refinement` (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports` and `Refinement`) have no `@[extern]`, `@[implemented_by]` or `@[csimp]` declarations, by `lake exe check-decls`.
+The seven default roots under `DogeLib` and `Refinement` (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports` and `Refinement`) have no `@[extern]` or `@[csimp]` declarations, by `lake exe check-decls`.
+Their only `@[implemented_by]` declarations are the constructor indices that Lean generates, which the next paragraphs describe.
 Their safe declarations depend on at most `propext`, `Classical.choice` and `Quot.sound`.
 The fixtures in `scripts/CheckDeclsTest` contain them on purpose, to test the check, and no library imports them.
+
+Lean `v4.36.0` adds one generated substitution, which the check exempts.
+For an inductive type `T` with more than one constructor, Lean generates the constructor index `T.ctorIdx`.
+Its body is a `casesOn` that gives the `i`-th constructor the number `i`, and the kernel checks it.
+Through `@[implemented_by]`, the compiled code runs the unsafe definition `T.ctorIdx._impl` in its place, which reads the tag of the runtime object with `getObjTagNat`.
+So the compiled code trusts that the runtime tag of each constructor is its index, as the Lean compiler lays out the object.
+`lake exe check-decls` reports neither constant only when both are exactly as Lean generates them.
+`T` must be a safe inductive type with at least two constructors, and not a type that the runtime builds in, such as `Nat`.
+Lean makes no `_impl` for the other types, because their runtime tag is not the index.
+`T.ctorIdx` must be a safe definition with that `casesOn` body, and `T.ctorIdx._impl` an unsafe definition whose body applies `getObjTagNat` to the value.
+The two must have the same type and universe parameters, and the attribute of `T.ctorIdx` must name `T.ctorIdx._impl`.
+Every other `@[implemented_by]` and every other unsafe declaration is still reported.
+The fixtures plant five cases that the check reports.
+They are a `ctorIdx` of a definition that is not an inductive type, a body that swaps two numbers, an unsafe body that returns 0, and an attribute that names another unsafe function with the same body.
+The fifth is a structure with one field, whose runtime tag is the tag of its field.
+No fixture plants a type that the runtime builds in, because a library cannot add the attribute to `Nat.ctorIdx`.
+The exemption is adapted from EthLib commit `6d767e7a8`, with these stricter conditions.
+
+In DogeLib, `ScriptError.code` uses `ScriptError.ctorIdx` to give Core's enumerator value, and the oracle reports that value.
 
 | Declaration | Kind | Proof-backed | Justification |
 | --- | --- | --- | --- |

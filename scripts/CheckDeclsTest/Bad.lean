@@ -95,4 +95,71 @@ axiom Phantom._native : False
 /-- An unsafe definition named like a compiler auxiliary, with no `partial` parent. -/
 unsafe def Ghost._unsafe_rec (n : Nat) : Nat := unsafeCast n
 
+/-! Pairs named like the constructor index that Lean v4.36.0 generates, which are not that pair.
+Each one must give both findings, or the `implemented_by` finding. -/
+
+/-- A type that is not inductive. -/
+def NotInductive : Type := Nat
+
+/-- Reads the runtime tag of a value of a type that is not inductive. -/
+unsafe def NotInductive.ctorIdx._impl (x : NotInductive) : Nat := getObjTagNat x
+
+/-- Named like a generated constructor index, for a type that is not inductive. -/
+@[implemented_by NotInductive.ctorIdx._impl] def NotInductive.ctorIdx (_ : NotInductive) : Nat := 0
+
+set_option genCtorIdx false in
+/-- An inductive type without a generated constructor index. -/
+inductive Swapped where
+  | a
+  | b
+
+/-- Reads the runtime tag, as the generated constant does. -/
+unsafe def Swapped.ctorIdx._impl (x : Swapped) : Nat := getObjTagNat x
+
+/-- A hand-written index that gives each constructor the index of the other. -/
+@[implemented_by Swapped.ctorIdx._impl] def Swapped.ctorIdx (x : Swapped) : Nat :=
+  Swapped.casesOn (motive := fun _ => Nat) x (nat_lit 1) (nat_lit 0)
+
+set_option genCtorIdx false in
+/-- An inductive type without a generated constructor index. -/
+inductive Constant where
+  | a
+  | b
+
+/-- Returns 0 for every value, where the generated constant reads the runtime tag. -/
+unsafe def Constant.ctorIdx._impl (_ : Constant) : Nat := 0
+
+/-- The index in the generated form, compiled as a constant that does not read the tag. -/
+@[implemented_by Constant.ctorIdx._impl] def Constant.ctorIdx (x : Constant) : Nat :=
+  Constant.casesOn (motive := fun _ => Nat) x (nat_lit 0) (nat_lit 1)
+
+set_option genCtorIdx false in
+/-- An inductive type without a generated constructor index. -/
+inductive Retarget where
+  | a
+  | b
+
+/-- The generated form of `_impl`, which the attribute below does not name. -/
+unsafe def Retarget.ctorIdx._impl (x : Retarget) : Nat := getObjTagNat x
+
+/-- Another unsafe function with the same body, in the place of `_impl`. -/
+unsafe def Retarget.fast (x : Retarget) : Nat := getObjTagNat x
+
+/-- The index in the generated form, compiled as another constant than `Retarget.ctorIdx._impl`. -/
+@[implemented_by Retarget.fast] def Retarget.ctorIdx (x : Retarget) : Nat :=
+  Retarget.casesOn (motive := fun _ => Nat) x (nat_lit 0) (nat_lit 1)
+
+set_option genCtorIdx false in
+/-- A structure with one field, which the compiler represents as that field. -/
+structure Single where
+  n : Nat
+
+/-- The generated form of `_impl`, which Lean never generates for a type with one constructor.
+It reads the tag of the field, not the index 0. -/
+unsafe def Single.ctorIdx._impl (x : Single) : Nat := getObjTagNat x
+
+/-- The index in the generated form, compiled through `_impl`. -/
+@[implemented_by Single.ctorIdx._impl] def Single.ctorIdx (x : Single) : Nat :=
+  Single.casesOn (motive := fun _ => Nat) x (fun _ => nat_lit 0)
+
 end CheckDeclsTest.Bad

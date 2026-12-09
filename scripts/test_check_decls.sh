@@ -31,6 +31,11 @@ axioms CheckDeclsTest.Bad.usesLeft
 axioms CheckDeclsTest.ImportedSorry.inherited
 csimp CheckDeclsTest.Bad.double_eq_doubleFast
 extern CheckDeclsTest.Bad.external
+implemented_by CheckDeclsTest.Bad.Constant.ctorIdx
+implemented_by CheckDeclsTest.Bad.NotInductive.ctorIdx
+implemented_by CheckDeclsTest.Bad.Retarget.ctorIdx
+implemented_by CheckDeclsTest.Bad.Single.ctorIdx
+implemented_by CheckDeclsTest.Bad.Swapped.ctorIdx
 implemented_by CheckDeclsTest.Bad.slow
 native CheckDeclsTest.Bad.native
 native _private.CheckDeclsTest.Proofs.Native.0.CheckDeclsTest.Proofs.Native.big
@@ -40,7 +45,13 @@ reaches-opaque CheckDeclsTest.Bad.countdown
 reaches-opaque CheckDeclsTest.Bad.fallback
 reaches-opaque CheckDeclsTest.Bad.fallbackMessage
 sorry CheckDeclsTest.Bad.unfinished
+unsafe CheckDeclsTest.Bad.Constant.ctorIdx._impl
 unsafe CheckDeclsTest.Bad.Ghost._unsafe_rec
+unsafe CheckDeclsTest.Bad.NotInductive.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Retarget.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Retarget.fast
+unsafe CheckDeclsTest.Bad.Single.ctorIdx._impl
+unsafe CheckDeclsTest.Bad.Swapped.ctorIdx._impl
 unsafe CheckDeclsTest.Bad.reinterpret
 EOF
 

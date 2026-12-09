@@ -29,6 +29,11 @@ The `Exports` modules are exempt, because IO belongs there.
 Only `Refinement` modules may reach `System.Platform.getNumBits`, the opaque platform word size used to model Rust `usize`.
 Every other reachable opaque remains a finding.
 
+Lean v4.36.0 compiles the constructor index `T.ctorIdx` of an inductive type `T` through an unsafe constant `T.ctorIdx._impl`, which reads the runtime tag.
+The kernel still checks `T.ctorIdx` itself, and only compiled code runs `T.ctorIdx._impl`.
+This pair is exempt from the `unsafe` and `implemented_by` findings, and only when both constants are exactly as Lean generates them (`isGeneratedCtorIdx`).
+The exemption is adapted from EthLib commit `6d767e7a`, under CC0 1.0, with the stricter conditions of `isGeneratedCtorIdx`.
+
 A finding is reported once, at the declaration in scope that first brings it in.
 A theorem proved by `native_decide` is reported, and the theorems that use it are not.
 
@@ -93,6 +98,72 @@ The name is only a claim, so the parent must exist and be the opaque constant a 
 def isUnsafeRec (env : Environment) (n : Name) : Bool :=
   match n with
   | .str p "_unsafe_rec" => env.find? p |>.any (· matches .opaqueInfo _)
+  | _ => false
+
+/-- Remove `n` leading lambdas, or fail if `e` has fewer. -/
+def stripLambdas : Nat → Expr → Option Expr
+  | 0, e => some e
+  | n + 1, .lam _ _ b _ => stripLambdas n b
+  | _, _ => none
+
+/-- Remove every leading lambda. -/
+def stripAllLambdas : Expr → Expr
+  | .lam _ _ b _ => stripAllLambdas b
+  | e => e
+
+/-- Whether `value` is the body that `mkCtorIdx` of Lean v4.36.0 gives `T.ctorIdx` (Lean/Meta/Constructions/CtorIdx.lean).
+That body binds the parameters, the indices and the value `x`. It applies `T.casesOn` to `x`, and its `i`-th alternative is the literal `i`. -/
+def isCtorIdxValue (t : Name) (v : InductiveVal) (value : Expr) : Bool := Id.run do
+  let some body := stripLambdas (v.numParams + v.numIndices + 1) value | return false
+  let .const head _ := body.getAppFn | return false
+  unless head == mkCasesOnName t do return false
+  let args := body.getAppArgs
+  unless args.size == v.numParams + 1 + v.numIndices + 1 + v.ctors.length do return false
+  unless args[v.numParams + 1 + v.numIndices]! == .bvar 0 do return false
+  let alts := args.extract (v.numParams + 1 + v.numIndices + 1) args.size
+  let mut i := 0
+  for alt in alts do
+    -- Each alternative binds the constructor's fields, then returns its index.
+    unless stripAllLambdas alt == .lit (.natVal i) do return false
+    i := i + 1
+  return true
+
+/-- Whether `value` is the body that `mkCtorIdxImpl` of Lean v4.36.0 gives `T.ctorIdx._impl`.
+That body binds the parameters, the indices and the value `x`. It applies `getObjTagNat` to the type of `x` and to `x`. -/
+def isCtorIdxImplValue (v : InductiveVal) (value : Expr) : Bool := Id.run do
+  let some body := stripLambdas (v.numParams + v.numIndices + 1) value | return false
+  let .const head _ := body.getAppFn | return false
+  return head == ``getObjTagNat && body.getAppNumArgs == 2 && body.appArg! == .bvar 0
+
+/-- The constructor index `T.ctorIdx` that Lean v4.36.0 generates for an inductive type `T`, and compiles through `T.ctorIdx._impl`.
+
+The kernel checks `T.ctorIdx`, and proofs unfold it. The unsafe `T.ctorIdx._impl` reads the runtime tag of the value,
+and only compiled code runs it. The name is only a claim, so every part of the generated pair must be as Lean generates it:
+
+* `T` is an inductive type that is not unsafe, with at least two constructors, and not a type that the runtime builds in.
+* `T.ctorIdx` is a safe definition whose value is the `casesOn` form above, with the literal `i` for the `i`-th constructor.
+* Its attribute `implemented_by` names exactly `T.ctorIdx._impl`.
+* `T.ctorIdx._impl` is an unsafe definition with the same type and universe parameters, whose value reads the runtime tag. -/
+def isGeneratedCtorIdx (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str t "ctorIdx" =>
+    let impl := n.str "_impl"
+    match env.find? t, env.find? n, env.find? impl with
+    | some (.inductInfo v), some (.defnInfo d), some (.defnInfo i) =>
+      -- Lean substitutes `_impl` only for a type with more than one constructor that the runtime does not build in
+      -- (`mkCtorIdx` of Lean v4.36.0): the tag of any other type is not its index.
+      v.ctors.length ≥ 2 && !Compiler.LCNF.isRuntimeBuiltinType t &&
+      !v.isUnsafe && d.safety == .safe && i.safety == .unsafe &&
+        Compiler.getImplementedBy? env n == some impl &&
+        d.levelParams == v.levelParams && i.levelParams == d.levelParams && i.type == d.type &&
+        isCtorIdxValue t v d.value && isCtorIdxImplValue v i.value
+    | _, _, _ => false
+  | _ => false
+
+/-- The unsafe constant that a generated constructor index is compiled through. -/
+def isCtorIdxImpl (env : Environment) (n : Name) : Bool :=
+  match n with
+  | .str p "_impl" => isGeneratedCtorIdx env p
   | _ => false
 
 /-! ## Axioms, followed through every dependency -/
@@ -282,7 +353,7 @@ def check (env : Environment) (scope : Name) : Array Finding := Id.run do
     if let .axiomInfo _ := c then
       unless isNativeAxiom env n do
         out := out.push ⟨"axiom", n, "an axiom declaration"⟩
-    if c.isUnsafe && !isUnsafeRec env n then
+    if c.isUnsafe && !isUnsafeRec env n && !isCtorIdxImpl env n then
       out := out.push ⟨"unsafe", n, "an unsafe declaration"⟩
     if let .opaqueInfo _ := c then
       unless isExtern env n do
@@ -291,7 +362,8 @@ def check (env : Environment) (scope : Name) : Array Finding := Id.run do
     if isExtern env n then
       out := out.push ⟨"extern", n, "an @[extern] declaration"⟩
     if let some impl := Compiler.getImplementedBy? env n then
-      out := out.push ⟨"implemented_by", n, s!"compiled as {impl}"⟩
+      unless isGeneratedCtorIdx env n do
+        out := out.push ⟨"implemented_by", n, s!"compiled as {impl}"⟩
   -- Axioms are reported where they enter the scope, not at every declaration that inherits them.
   -- An unsafe declaration is a finding already, and the kernel never relies on what it depends on.
   let decls := decls.filter fun (_, c) => !c.isUnsafe

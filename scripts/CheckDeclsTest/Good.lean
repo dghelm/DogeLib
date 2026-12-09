@@ -45,4 +45,13 @@ inductive Nested where
   | inside (index : Nat) (inner : Nested)
   deriving Repr
 
+/-- A type with a parameter, an index and two constructors.
+Lean v4.36.0 generates `Tagged.ctorIdx` and compiles it through the unsafe `Tagged.ctorIdx._impl`, which is not a finding. -/
+inductive Tagged (α : Type) : Nat → Type where
+  | zero : Tagged α 0
+  | succ (n : Nat) (a : α) (rest : Tagged α n) : Tagged α (n + 1)
+
+/-- Uses the generated constructor index of `Tagged`. -/
+def Tagged.isZero {α : Type} {n : Nat} (t : Tagged α n) : Bool := t.ctorIdx == 0
+
 end CheckDeclsTest.Good

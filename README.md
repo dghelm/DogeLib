@@ -11,8 +11,9 @@ Researchers can state and prove properties of the rules.
 
 ## What DogeLib does not do
 
-DogeLib defines no chain validity and decides the validity of a block only against a supplied predecessor and coin set.
+DogeLib chooses no chain. It decides the validity of a block only against a supplied predecessor and coin set.
 `Block.validateBlock` runs Core's five checks of a mainnet block on that supplied chain view and coin set ([docs/soundness/blocks.md](docs/soundness/blocks.md#the-coin-set-checktxinputs-and-connectblock)).
+`Block.validateChain` runs those checks on a supplied list of blocks from a supplied state, with no fork choice and no reorganization.
 DogeLib does not specify these parts of Dogecoin:
 
 - `ConnectBlock` and `ContextualCheckBlock` on testnet and regtest, and testnet or regtest subsidy and coinbase maturity.
@@ -46,8 +47,22 @@ Some headline results, each with its main hypothesis:
   Suppose that `connectChain` accepts a linked chain from the mainnet genesis block and the empty set. Then `chain_issuance_bound` bounds the value of the final coin set by the sum of the subsidies ([blocks](docs/soundness/blocks.md#connect_spends_available-each-input-spends-a-present-coin)).
 - **A block on the coins that it names**: take a restriction of a coin set that keeps every ID that the block names. `validateBlock_restrict` gives the same error, or the same coin changes, on the set and on the restriction ([blocks](docs/soundness/blocks.md#validateblock_restrict-a-block-on-the-coins-that-it-names)).
 - **One Merkle root**: `transactions_eq_of_merkleRoot_eq` takes two lists that start with a coinbase and have one root and no mutation flag. They are equal, or the theorem names a collision or a coinbase at an inner node ([headers](docs/soundness/headers.md#transaction-lists-with-one-merkle-root)).
+- **Light clients**: the theorems of design record 0015 keep three conclusions apart. After a successful call of `processNewBlockHeaders`, `process_path_checked` states the checks of each header of a path above an entry of a block index.
+  `branch_sound` states that a transaction whose Merkle branch folds to the root of a list is in the list, or names one of three alternatives.
+  `extractMatches_branch` reduces each match of a partial Merkle tree to such a branch. No theorem states that a path is the chain that a client trusts ([docs/consuming.md](docs/consuming.md#a-light-client)).
 - **Script**: `multisigRecovery_sound_coreVerifier` proves that an accepted spend of the multisig-with-recovery template meets one of its two branches, under the hypotheses of `MultisigRecoverySpend`. The malleability theorems state three changes to a `scriptSig` that keep a spend accepted ([script](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig)).
 - **Rust refinement**: `decode_refines` relates the Aeneas model of a Rust CompactSize reader to `decodeBounded` ([B6](SOUNDNESS.md#b6-extraction-and-the-rust-toolchain)).
+
+### The optional package `CurveProofs`
+
+`CurveProofs/` is a separate Lake package with Mathlib, for the arithmetic of the signature verifier ([design record 0016](docs/design/0016-verifier-arithmetic-proofs.md)).
+It proves that `Point.mulAdd`, `Fn.inv` and the Jacobian formulas compute the group law of secp256k1, in Mathlib's group of the curve.
+`Ecdsa.verify_iff` then states that `Ecdsa.verify` accepts exactly when the equation of SEC 1 holds in that group.
+The package is not a proof of libsecp256k1's C code. That Core's `secp256k1_ecmult` computes the same group element stays a source-review claim ([the verifier](docs/soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier)).
+
+The root package does not require it, so a build of DogeLib does not check these theorems.
+To check them, run `lake -d CurveProofs exe cache get` and `lake -d CurveProofs build --wfail` after `lake build --wfail` ([BUILDING.md](BUILDING.md#build-and-check)).
+The Mathlib cache needs about 7 GB of disk.
 
 ## What is compared with Core
 
@@ -106,14 +121,15 @@ The public proposal `RelativeLockTime` states BIP 68, BIP 112 and BIP 113, and D
 ## Status
 
 DogeLib follows Dogecoin Core `v1.14.9` at commit `e0a1c15` with Lean `v4.36.0` ([SOURCES.md](SOURCES.md)).
-The root Lake package uses Lean core with no external dependencies, and `Refinement/` owns Aeneas and Mathlib ([BUILDING.md](BUILDING.md)).
+The root Lake package uses Lean core with no external dependencies.
+The optional package `Refinement/` owns Aeneas and Mathlib, and the optional package `CurveProofs/` requires Mathlib at the same revision ([BUILDING.md](BUILDING.md)).
 
 | Area | Implemented scope | Detail |
 | --- | --- | --- |
 | Serialization and transactions | Codecs, bounded readers, wire formats, txid and wtxid, `CheckTransaction`, legacy sigops and legacy sighash | [coverage](docs/coverage/serialization-and-transactions.md) |
-| Cryptography and signatures | SHA-1, SHA-256, RIPEMD-160, HMAC, PBKDF2, scrypt, secp256k1 ECDSA, the key parser and `coreVerifier`. Point arithmetic agreement with `secp256k1_ecmult` rests on finite comparison only | [coverage](docs/coverage/cryptography.md) |
-| Work, headers and AuxPoW | Targets, DigiShield retarget, median time past, headers, Merkle roots, AuxPoW and header sequences | [work](docs/coverage/work.md), [blocks](docs/coverage/blocks.md) |
-| Mainnet block validation | Subsidy, version bits, `CheckBlock`, `ContextualCheckBlock`, coin sets, `CheckTxInputs`, `ConnectBlock` and `validateBlock` on supplied state | [coverage](docs/coverage/blocks.md) |
+| Cryptography and signatures | SHA-1, SHA-256, RIPEMD-160, HMAC, PBKDF2, scrypt, secp256k1 ECDSA, the key parser and `coreVerifier`. `CurveProofs` proves the group law of the Lean arithmetic. Agreement with `secp256k1_ecmult` rests on source review and finite comparison | [coverage](docs/coverage/cryptography.md) |
+| Work, headers and AuxPoW | Targets, DigiShield retarget, median time past, headers, Merkle roots, Merkle branches, partial Merkle trees, AuxPoW, header sequences and header paths | [work](docs/coverage/work.md), [blocks](docs/coverage/blocks.md) |
+| Mainnet block validation | Subsidy, version bits, `CheckBlock`, `ContextualCheckBlock`, coin sets, `CheckTxInputs`, `ConnectBlock`, `validateBlock` on supplied state and `validateChain` on a supplied list of blocks | [coverage](docs/coverage/blocks.md) |
 | Legacy Script | `EvalScript`, `VerifyScript` with P2SH, `verifyLegacySpend` and worked properties | [coverage](docs/coverage/script.md) |
 | Proposed revisions | The framework and `RelativeLockTime` | [coverage](docs/coverage/proposals.md) |
 | Refinement and oracles | Packed codecs, the Rust CompactSize reader, `dogelib-oracle` and `dogelib-proposal-oracle` | [docs/oracle.md](docs/oracle.md) |

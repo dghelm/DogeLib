@@ -1,7 +1,7 @@
 # Coverage: Blocks, Headers, and Coin Sets
 
-This file holds the per-operation coverage detail for `Block` headers, AuxPoW, Merkle roots, header sequences, and chain work.
-It also covers block subsidy, version bits, block checks, coin sets, `ConnectBlock`, and `validateBlock`.
+This file holds the per-operation coverage detail for `Block` headers, AuxPoW, Merkle roots, Merkle branches, partial Merkle trees, header sequences, header paths, and chain work.
+It also covers block subsidy, version bits, block checks, coin sets, `ConnectBlock`, `validateBlock`, and `validateChain`.
 See [COVERAGE.md](../../COVERAGE.md#operations) for the compact matrix and [COVERAGE.md](../../COVERAGE.md#legend) for field meanings and theorem tags.
 See [docs/soundness/headers.md](../soundness/headers.md), [docs/soundness/blocks.md](../soundness/blocks.md), and [docs/soundness/work.md](../soundness/work.md#chain-work) for theorem hypotheses and boundaries.
 See [docs/comparison-evidence.md](../comparison-evidence.md) for finite Core comparison counts, replays, and snapshot ranges.

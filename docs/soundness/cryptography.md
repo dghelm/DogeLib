@@ -273,8 +273,28 @@ A build of the baseline does not check them, and a consumer gets them only with 
 A reader of them also trusts Mathlib's definitions of `ZMod` and `Nat.Prime` at the pinned revision.
 The kernel replay covers the modules of the package, not the modules of Mathlib.
 
-The group law, the Jacobian formulas, scalar multiplication and the square root have no theorem yet.
-They are later stages of the record, which need a further maintainer decision.
+Stage 1 of the record proves the Jacobian formulas, for every prime modulus `m` and every elliptic curve `y^2 = x^3 + A x + B` over `ZMod m` with `2 ≠ 0`.
+`Jacobian.OnCurve` holds for a form with `Z = 0`, and for a form whose affine point `(X / Z^2, Y / Z^3)` satisfies the equation.
+`Jacobian.toPoint` sends a form on the curve to its element of Mathlib's group `WeierstrassCurve.Affine.Point`, and a form with `Z = 0` to 0.
+
+- `Jacobian.double_spec`: the double of a form on the curve is on the curve, and its element is twice the element of the form.
+- `Jacobian.add_spec`: the sum of two forms on the curve is on the curve, and its element is the sum of the two elements.
+  The theorem has no hypothesis that the two points differ.
+  Its proof covers a form at infinity, two forms of one point and two forms of opposite points.
+- `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`: for `k, l < 2 ^ fuel`, double and add gives `k • P`, and the shared chain of doublings gives `k • P + l • Q`.
+
+These theorems are about the generic `Jacobian` operations.
+No theorem yet states them for the secp256k1 curve, for `Point.mulAdd` or for `Ecdsa.verify`.
+So the arithmetic agreement below keeps its text.
+
+The curve, the order of the group and the verification equation are stages 2 to 4 of the record, which the maintainer authorized on 2026-12-10.
+The square root is stage 5, which needs a further maintainer decision.
+A reader of the Jacobian theorems also trusts Mathlib's definition of the curve, of its points and of their addition.
+
+By `#print axioms` with Lean `v4.36.0` and Mathlib `fc4f59e`, each theorem of the package that this section names depends on `propext`, `Classical.choice` and `Quot.sound`.
+For stage 0 they are `Fin.inverse_val`, `Fp.modulus_prime`, `Fn.modulus_prime`, and `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn`.
+For stage 1 they are `Jacobian.double_spec`, `Jacobian.add_spec`, `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`.
+None depends on another axiom.
 No theorem states that SEC 1 signing produces a signature that this verifier accepts.
 
 There is no unforgeability or constant-time claim.

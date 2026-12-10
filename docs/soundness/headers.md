@@ -217,6 +217,8 @@ They quantify over every such list.
 They do not say that a list with that root exists, or that Core accepts a block with it.
 They say nothing about the header that holds the root, or about the chain of that header.
 
+For a block that a party validated itself, `validateBlock_branch_input` joins these statements with the facts of the inputs of the block ([a Merkle branch to a validated block](blocks.md#validateblock_branch_input-a-merkle-branch-to-a-validated-block)).
+
 ### The four statements
 
 `branch_sound` takes a nonempty list `ts` whose Merkle root is the result of the fold.

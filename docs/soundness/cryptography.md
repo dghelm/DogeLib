@@ -295,10 +295,20 @@ Stage 2 states these results for secp256k1.
 
 The point domain is `isOnCurve`, which is true for infinity, and the scalar domain is all of `Fn`.
 So `Point.mulAdd`, which `Ecdsa.verify` calls, computes `k P + l Q` in the group of the curve.
-No theorem yet states the result for `Ecdsa.verify` itself, or that the group has `n` elements.
+Stage 3 proves the order of the group.
+
+- `Point.isOnCurve_generator`: the base point `G` is on the curve.
+- `Point.addOrderOf_generator`: `G` has the order `n` in the group. The kernel evaluates `n G` by the 256 Jacobian steps of `Point.mulBits` and gets the point at infinity, and `n` is prime.
+- `card_point`: the group has exactly `n` elements, so the cofactor is 1. The curve has at most `2 p + 1` points, fewer than `3 n`, and no point of order 2, because `-7` is not a cube mod `p`.
+- `nsmul_order`: `n • X = 0` for every element `X`. So the scalars `ZMod n` act on the group, and `Point.toPoint_mul'` states `Point.mul` with that action.
+- `Point.exists_eq_mul_generator`: every point on the curve is `mul k generator` for some scalar `k` of `Fn`.
+
+So a scalar of `Fn` acts on the group as an element of the field `ZMod n`.
+Stage 4 needs that action for the quotients `e / s` and `r / s`.
+No theorem yet states the result for `Ecdsa.verify` itself.
 So the arithmetic agreement below keeps its text until stage 4.
 
-The order of the group and the verification equation are stages 3 and 4 of the record, which the maintainer authorized on 2026-12-10.
+The verification equation is stage 4 of the record, which the maintainer authorized on 2026-12-10.
 The square root is stage 5, which needs a further maintainer decision.
 A reader of the Jacobian theorems also trusts Mathlib's definition of the curve, of its points and of their addition.
 
@@ -306,7 +316,10 @@ By `#print axioms` with Lean `v4.36.0` and Mathlib `fc4f59e`, each theorem of th
 For stage 0 they are `Fin.inverse_val`, `Fp.modulus_prime`, `Fn.modulus_prime`, and `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn`.
 For stage 1 they are `Jacobian.double_spec`, `Jacobian.add_spec`, `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`.
 For stage 2 they are `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.isOnCurve_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq`.
+
+For stage 3 they are `Point.addOrderOf_generator`, `card_point`, `nsmul_order`, `Point.toPoint_mul'` and `Point.exists_eq_mul_generator`.
 None depends on another axiom.
+
 No theorem states that SEC 1 signing produces a signature that this verifier accepts.
 
 There is no unforgeability or constant-time claim.

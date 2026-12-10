@@ -92,11 +92,12 @@ jobs:
         run: bash scripts/test_replay.sh
 
       # A separate package that requires DogeLib, as a downstream project does, must still build,
-      # and its program must give Core's results on two signed spends. It reuses the build above.
+      # and its program must give Core's results on two signed spends. The second program runs the
+      # header path and the Merkle branch of the light-client example. It reuses the build above.
       - name: downstream consumer
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         working-directory: tests/downstream
-        run: lake build --wfail && lake exe consumer-known-answers
+        run: lake build --wfail && lake exe consumer-known-answers && lake exe light-client-known-answers
 
       # Known answers from independent sources, through the compiled code.
       - name: known answers
@@ -245,6 +246,7 @@ jobs:
           (cd tests/block/mainnet-auxpow-activation-full-headers && sha256sum -c SHA256SUMS)
           (cd tests/block/mainnet-bip65-full-headers && sha256sum -c SHA256SUMS)
           (cd tests/block/mainnet-bip66-full-headers && sha256sum -c SHA256SUMS)
+          (cd tests/block/mainnet-txoutproof && sha256sum -c SHA256SUMS)
           (cd tests/block/mainnet-subsidy-prev-hashes && sha256sum -c SHA256SUMS)
           (cd tests/block/mainnet-blocks/ranges/A && sha256sum -c SHA256SUMS)
           (cd tests/block/mainnet-blocks/ranges/B && sha256sum -c SHA256SUMS)
@@ -276,6 +278,14 @@ jobs:
       - name: header-sequence regeneration
         if: ${{ !cancelled() }}
         run: python3 -I scripts/generate_header_sequences.py --check
+
+      - name: light-client fixture
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/txoutproof_branch.py --check
+
+      - name: light-client fixture self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_txoutproof_branch.py
 
       - name: path work fixture
         if: ${{ !cancelled() }}

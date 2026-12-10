@@ -132,11 +132,113 @@ These limits often matter to a consumer:
 - **Protocol context**: an operation applies only in the mode, network and era that [SOURCES.md](../SOURCES.md) records for it ([A5](../SOUNDNESS.md#a5-protocol-context)).
 - **The input domain**: a client that calls an operation outside its input domain gets a result that DogeLib does not describe ([D1](../SOUNDNESS.md#d1-misuse-by-a-client)).
 
+## A light client
+
+A *light client* holds block headers and no blocks.
+For one transaction it gets a *Merkle branch*: the hashes that lead from the transaction ID to the Merkle root of a header.
+[Design record 0015](design/0015-light-client-proofs.md) states what such a client can conclude from DogeLib.
+It keeps three conclusions apart, because they rest on different hypotheses.
+DogeLib has no combined predicate and no theorem that joins the three.
+
+1. **The header checks passed.** `process_path_checked` takes a path of headers that link in order from an entry of the client's block index.
+   After a successful call of `processNewBlockHeaders`, each header passed `checkBlockHeader` and the contextual check.
+   Its entry is at the stated height.
+   `checkBlockHeader` includes the proof of work with the AuxPoW payload ([a header path above an entry](soundness/headers.md#a-header-path-above-an-entry)).
+2. **The branch commits to the transaction.** `branch_sound` takes a transaction whose fold along the branch gives the Merkle root of a transaction list.
+   The transaction is then in that list at the position `realPosition`, or one of three named alternatives holds.
+   `realPosition` takes the low bits of the index and follows each odd duplication of the tree, so it can differ from the index.
+   `branch_sound_of_length_ne_64` removes one alternative for a transaction that is not 64 bytes ([Merkle branches](soundness/headers.md#merkle-branches)).
+3. **The path is the chain that the client trusts.** No theorem gives this conclusion, because DogeLib models no chain selection.
+   It stays a set of assumptions of the client.
+   One part has an exact statement: `process_chainWork_exact` gives the chain work of a path entry, under the no-overflow condition ([chain work](soundness/work.md#chain-work)).
+   That theorem compares no two paths.
+
+### Who can establish each hypothesis
+
+A client meets a hypothesis in one of three ways.
+It runs a check, it brings authenticated information, or it makes an assumption.
+The table gives each hypothesis of the three conclusions, as section 8 of the record lists them.
+It leaves out the one row of that section for the coinbase branch of stage 6:
+
+| Hypothesis | Conclusion | Who can establish it |
+| --- | --- | --- |
+| Each header is a decoded `BlockHeader` with its payload | 1 | The client, with `BlockHeader.read`. |
+| The index is well formed | 1 | The client, with `checkWellFormed` (`checkWellFormed_iff`). |
+| The index lacks every hash of the path, and the hashes differ | 1 | The client, by a lookup of each hash. |
+| The headers link in order from `tip` | 1 | The client, by the hash of each header. |
+| No entry of the index has a failure flag | 1 | The client, when it builds the index without one. |
+| The adjusted time | 1 | The client's clock. No theorem says that it is the time of a node. |
+| The checkpoint option, and the checkpoint entries in the index | 1 | The client's choice. A checkpoint counts only when the index holds its entry. |
+| The anchor's hash is a block of the trusted chain at its height | 1, 3 | Authenticated information. For a height of Core's checkpoint table, the client can compare the hash with that table. |
+| The entries of the view below the trusted hash | 1 | The client, by their hash links, apart from a collision of two named header encodings (`ancestorView_eq_or_collision`). |
+| The anchor's chain work | 3 | Authenticated information. Nothing in a header commits to it. |
+| The no-overflow condition | 3 | The client, by the sum as a natural number. |
+| The index of the branch is below `2 ^ branch.length` | 2, for an exact position (`branch_position_exact`) | The client. |
+| No step with index bit 1 has a branch hash equal to the running hash | 2, for an exact position (`branch_position_exact`) | The client. |
+| The base serialization of the transaction is not 64 bytes | 2, against `EncodesInnerNode` | The client, on the transaction that it holds. |
+| No transaction of the block encodes a step of the fold | 2, against `LeafEncodesBranchStep` | Not the client alone. It needs the block or an authenticated depth of the transaction list. Stage 6 of the record proposes a third source, a branch for the coinbase. DogeLib does not have it. |
+| No two named inputs collide | 1, 2 | Nobody. It is an assumption about SHA-256 for those inputs, and DogeLib does not make it. |
+| A block with the root exists, and nodes accept it | 3 | An assumption about the miners of the path. |
+| The path is part of the chain that nodes follow | 3 | An assumption. DogeLib models no chain selection. |
+
+The compiled code that runs the checks is a further boundary, as for every use of DogeLib ([gap B](../SOUNDNESS.md#gap-b-does-the-code-that-runs-match-the-definitions)).
+
+Two rows are obligations of a client that uses the index as a position.
+They are hypotheses of `branch_position_exact` only.
+`branch_sound` and `branch_sound_of_length_ne_64` do not have them, and they give the position `realPosition`, not the index.
+`merkleRootFromBranch` never rejects, and it ignores the bits of the index above the length of the branch.
+So such a client tests that the index is below `2 ^ branch.length`.
+It also rejects a step with index bit 1 whose branch hash equals the running hash.
+
+A client that skips one of the two tests is outside the hypotheses of `branch_position_exact`.
+The index is then not shown to be the position of the transaction.
+
+### What the conclusions do not give
+
+The three conclusions together do not give these facts about the transaction:
+
+- **Script validity.** No check runs a script. The inputs of the transaction can fail `verifyLegacySpend`.
+- **An unspent output.** An output of the transaction can be spent in the same block or in a later block.
+- **No conflicting spend.** Another transaction that spends the same coins can be in another block of the path, or of another path.
+- **Valid amounts.** No check reads the coins that the inputs spend.
+- **A valid block.** `checkBlock`, `contextualCheckBlockBody` and `connectBlock` do not run. The other transactions of the block are unknown.
+- **The same view as a node.** A node rejects a header whose block it found invalid. The client's index has no such flag unless the client supplies it.
+
+They also give no fact about the future: a node can replace the path by a path with more work.
+So DogeLib makes no claim about confirmations, finality or membership of the best chain.
+
+### The example
+
+The library `LightClient` of [`tests/downstream`](../tests/downstream/) is a worked example on mainnet data.
+It holds one transaction of the block at height 1034383 and its Merkle branch.
+It also holds a path of 27 full headers above an anchor at height 1034352.
+The anchor is the trusted fact of the example, and the [fixture](../tests/block/mainnet-txoutproof/README.md) records its source.
+That the path is the chain that a client trusts stays an assumption, and no theorem of the example states it.
+
+The library has three theorems, and each cites one theorem of DogeLib with its hypotheses:
+
+| Theorem of the example | Cites | Conclusion |
+| --- | --- | --- |
+| `examplePath_checked` | `process_path_checked` | 1 |
+| `exampleTransaction_member` | `branch_sound_of_length_ne_64` | 2, conditional on a transaction list with the Merkle root of the header |
+| `examplePath_work` | `process_chainWork_exact` | The exact work of the path, a part of 3 |
+
+The facts that need a hash stay hypotheses of the three theorems.
+They are the setting of the path, the success of `processNewBlockHeaders`, the fold of the branch and the no-overflow condition.
+The kernel does not evaluate them, because a header check runs scrypt and the fold runs double SHA-256.
+The program `light-client-known-answers` evaluates each of them on the data through the compiled code.
+Its result is a compiled check of one input, not a Lean proof.
+
+The branch comes from the result of `gettxoutproof` of a Dogecoin Core node.
+`scripts/txoutproof_branch.py` derives it from the partial Merkle tree of that result, and compares it with the committed block, without DogeLib code.
+It also writes the data module of the library, so the package builds without a network connection.
+
 ## The worked example
 
 `tests/downstream/` is a separate Lake package that requires DogeLib from the working tree with `path = "../.."`.
 A project that depends on a release uses the `git` requirement above instead.
 The package has the library `Consumer` and the executable `consumer-known-answers`, both with `autoImplicit = false`.
+It also has the library `LightClient` and the executable `light-client-known-answers` of the [light-client example](#the-example).
 It imports only the specification and `Proofs`.
 
 Build it after the root package, and run its program:
@@ -146,9 +248,11 @@ lake build --wfail
 cd tests/downstream
 lake build --wfail
 lake exe consumer-known-answers
+lake exe light-client-known-answers
 ```
 
 The program prints `downstream known answers: 2 records, 0 failures` when both records give Core's results.
+The second program prints `light-client known answers: a path of 27 headers and one Merkle branch, 0 failures`.
 CI runs these steps in the `ci` / `lean` job.
 A failure of the package can reveal an incompatible change to the public surface that it uses.
 A changed fixture, the package's own code or the build environment can also make it fail, so find the cause first.

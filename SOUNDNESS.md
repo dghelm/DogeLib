@@ -628,6 +628,7 @@ No check tests them, and no theorem says that the anchor is a block of any chain
 A wrong height gives the header checks of another era, and the chain work of each entry above the anchor includes the supplied number.
 No theorem compares the work of two paths.
 [A header path above an entry](docs/soundness/headers.md#a-header-path-above-an-entry) and [chain work](docs/soundness/work.md#chain-work) state these limits.
+[A light client](docs/consuming.md#a-light-client) lists each hypothesis of such a client and who can establish it.
 
 ### D2. Dependency changes
 

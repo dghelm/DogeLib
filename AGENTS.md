@@ -136,6 +136,7 @@ Report only the checks you ran, with the exact command, revision, and result ([C
 | Script corpus converter tests | `python3 -I scripts/test_convert_script_tests.py` | Yes | `ci` / `tools` |
 | Full-header fixture check | `python3 -I scripts/check_full_headers.py` | Yes | `ci` / `tools` |
 | Header-sequence regeneration | `python3 -I scripts/generate_header_sequences.py --check` | Yes | `ci` / `tools` |
+| Path work fixture | `python3 -I scripts/path_chain_work.py --check`: the committed `tests/block/mainnet-bip66-full-headers/path-work.txt` is the output of the script. The script computes the hash and the summed block proofs of 100 mainnet headers above an anchor. It reads the fixture bytes and runs no DogeLib code (design record 0015, stage 3). `lake test` compares the chain work of that path with the file | Yes | `ci` / `tools` |
 | Validation report tests | `python3 -I scripts/test_validation_report.py` | Yes | `ci` / `tools` |
 | Block fetch tool tests | `python3 -I scripts/test_fetch_blocks.py`: the block checks accept synthetic blocks and the genesis block, and fail on each planted fault. The header acquisition tests require three-source agreement and preserve the output on failure | Yes | `ci` / `tools` |
 | Block count tool tests | `python3 -I scripts/test_count_blocks.py`: `scripts/count_blocks.py` gives hand-derived counts of transactions, inputs, outputs and the coin set on synthetic blocks, and a hand-derived estimate from a synthetic sample. It fails on a gap, a changed file and trailing bytes | Yes | `ci` / `tools` |

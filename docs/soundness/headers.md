@@ -3,9 +3,9 @@
 This file states what the header, Merkle-root, AuxPoW, contextual-header, and header-sequence proofs establish, under which hypotheses, and what remains unproved.
 See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and [docs/coverage/blocks.md](../coverage/blocks.md) for per-operation evidence.
 
-- **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, and `processNewBlockHeaders`.
+- **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, `processNewBlockHeaders`, and a header path above an entry.
 - **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `MerkleBranch`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
-- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList` and `MerkleBranchSound`.
+- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`, `MerkleBranchSound` and `HeaderPath`.
 - **Key boundaries**: Adjusted time, checkpoint flags, and initial block indexes are caller inputs, and no theorem establishes hash collision resistance (A4, D1).
   Source correspondence to Core's header checks and little-endian, arithmetic-shift host assumptions remain A1 claims.
 
@@ -935,3 +935,96 @@ By `#print axioms` with Lean `v4.36.0`:
 | `propext` | `composeSequence_of_error` |
 | `propext`, `Quot.sound` | `contextualViewDepth_antitone` |
 | `propext`, `Classical.choice`, `Quot.sound` | `lookup_addToBlockIndex_of_some`, `lookup_addHeaders_of_some`, `processSteps_eq_compose`, `processSteps_append`, `wellFormed_processSteps`, `processNewBlockHeaders_of_wellFormed`, `processNewBlockHeaders_of_not_wellFormed`, `process_append`, `process_error_suffix`, `process_prefix_ok`, `accept_ok_index`, `processSteps_ok_index`, `linearView_cons`, `ancestorView_congr_walk`, `ancestorWalk_insert_fresh`, `ancestorHashAt_insert_fresh`, `isAncestorInIndex_linked`, the `LinearSetting` theorems `foundPrev`, `unknownHead`, `addToBlockIndex_eq`, `next`, `accept_ok_iff`, `ancestorWalk_linked`, `steps_ok_iff`, `walk` and `lookup_addHeaders`, `process_linear`, `process_height`, `lookup_addToBlockIndex`, `accept_no_failure`, `process_no_failure`, `accept_adjustedTime_mono`, `processSteps_adjustedTime_mono`, `process_adjustedTime_mono`, `ancestorWalk_last_zero`, `accept_complete`, `processSteps_complete`, `process_complete` |
+
+## A header path above an entry
+
+`Block.Proofs.HeaderPath` restates the results of the sequence for a party that supplies a path of headers above one entry of its own index (design record 0015, stage 3).
+A light client is such a party: it holds headers and no blocks.
+The theorems add no header rule and no definition to the specification.
+They take the setting of `process_linear` as one hypothesis, the structure `LinearSetting`.
+
+`process_path_checked` states the first conclusion of the record, section 4.2.
+Let the headers link in order from the entry `tip` of a well-formed index, with `tip.height + n < 2147483647`.
+Let the index lack each of their hashes, let the hashes differ, and let none be the genesis hash.
+Let `tip` have no failure flag, and let no member of the failed list be `tip` or an ancestor of it.
+Let `processNewBlockHeaders` succeed on the list.
+Then for each position `i`:
+
+- The header passed `checkBlockHeader`, which includes the proof of work and the AuxPoW check ([header proof of work](#header-proof-of-work)).
+- The header passed `contextualCheckBlockHeader` on `linearView` of the `i` earlier headers, followed by `ancestorView` of `tip` in the input index.
+  The last checkpoint is `lastCheckpointInIndex` of the index after the earlier headers.
+- The result index holds an entry under the header's hash.
+  The entry has that header, the height `tip.height + i + 1`, the predecessor `hashPrevBlock` and no failure flag.
+
+The conclusion is about DogeLib's definitions.
+Source review and the [header-sequence comparison](../comparison-evidence.md#header-sequence-comparison-evidence) connect them to Core, not a theorem.
+
+The statement has these limits:
+
+- **Known headers.** A header whose hash the index holds is accepted without a check (`accept_known`).
+  So the theorem requires that the index lacks every hash of the path, and it covers only the headers that the call added.
+  A successful call says nothing about a header that the index held before the call.
+  It also says nothing about the AuxPoW payload that came with such a header, because the block hash does not cover the payload.
+  A caller can test the condition by a lookup of each hash before the call.
+- **Adapter errors.** Where the contextual check needs an entry below an anchor, the step returns an adapter error, not a verdict.
+  On mainnet the view has 11 entries from candidate height 145000 and 241 entries below it (`contextualViewDepth_eq`).
+  So the caller supplies the anchor and the entries of that view above it, or the first headers fail with `shortView`.
+  A successful call has no adapter error, so the theorem has no hypothesis about the view.
+- **The adjusted time.** The time checks compare a header with the adjusted time of the context, which the caller supplies from its own clock.
+  `process_adjustedTime_mono` covers a later time for the whole call.
+  No theorem says that the value is the time of a node.
+- **The supplied entries.** Every entry of the input index is a hypothesis.
+  `checkWellFormed` tests the hash of each entry and the links between entries.
+  It does not test the height or the chain work of an anchor.
+  It cannot test that the anchor is a block of any chain.
+  The contextual check reads the height, the time and `nBits` of the entries of the view.
+  The height selects the parameter record, and the 80-byte header does not hold the height.
+  So a wrong height of the anchor gives the result of another era.
+- **Checkpoints.** `lastCheckpointInIndex` finds a checkpoint only when the index holds an entry under its table hash.
+  An index that starts at an anchor above every checkpoint holds none, and check 4 then rejects nothing (`contextualCheck_no_checkpoint`).
+  So the conclusion above such an anchor includes no checkpoint test.
+- **No chain selection.** Every path that passes the checks satisfies the theorem, on any branch of the block tree.
+  The theorem does not say that a node has the path on its active chain.
+  It does not say that a block with the Merkle root of a header exists.
+
+`ancestorView_eq_or_collision` reduces the supplied entries of a view to one trusted fact (section 4.3 of the record).
+Take two well-formed indexes of one network.
+Let both hold an entry under one hash, and let the two entries have the same height.
+Let the two views below them have the same length.
+Then the two views are equal, or the theorem names a `HeaderCollision`.
+
+A `HeaderCollision` is two pure headers with different 80-byte encodings and the same double SHA-256 digest of them.
+The two headers are the headers of two entries under one key, one of each index.
+So the alternative is about two named inputs, and the theorem has no hypothesis about SHA-256.
+`HeaderCollision.sha256dCollisionIn` gives it as a `Sha256dCollisionIn` among the two encodings.
+
+The theorem needs each of its three common facts:
+
+- Without the height, two views can differ in each height with no collision.
+- Without the equal lengths, one view can end at an anchor where the other continues.
+  `ancestorWalk_prefix_or_collision` covers that case: the two walks agree on the length of the shorter one, or it names a `HeaderCollision`.
+  It also holds for two indexes of different networks.
+- A view holds the height, the time and `nBits` of each entry.
+  So the theorem does not cover the chain work or the flags of a supplied entry.
+
+The trusted fact is then one hash at one height.
+No theorem establishes that fact: it is authenticated information that the caller brings.
+
+[Chain work](work.md#chain-work) states the theorems for the work of the path.
+
+`lake test` runs one mainnet path through the compiled code (`checkMainnetPathWork`).
+The anchor is the first header of the full fixture D81, at height 1032483, with the display hash `80d1364201e5df97e696c03bdd24dc885e8617b9de51e453c10a4f629b1e797a`.
+The index holds the anchor and the ten headers above it, and the path is the 100 full headers at heights 1032494 to 1032593.
+
+The check tests that the index is well formed, that it lacks each hash of the path and that the hashes differ.
+The call must accept the path, and each entry must have the hash and the height of the file `path-work.txt` of the fixture.
+`scripts/path_chain_work.py` writes that file from the fixture bytes with `hashlib`, without DogeLib code.
+This check does not run Core.
+
+By `#print axioms` with Lean `v4.36.0`:
+
+| Axioms | Theorems in `Block.Proofs.HeaderPath` |
+| --- | --- |
+| `propext` | `pathWork_cons`, `pathWork_append` |
+| `propext`, `Quot.sound` | `pathWork_take_le`, `HeaderCollision.sha256dCollisionIn`, `headerCollision_of_getHash_eq` |
+| `propext`, `Classical.choice`, `Quot.sound` | `LinearSetting.process_index`, `LinearSetting.entry_addHeaders`, `pathWork_le`, `process_path_checked`, `process_chainWork`, `process_chainWork_exact`, `process_chainWork_between`, `ancestorWalk_prefix_or_collision`, `ancestorView_eq_or_collision` |

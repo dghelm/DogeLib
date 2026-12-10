@@ -403,6 +403,7 @@ class Reports(unittest.TestCase):
             'script-corpus-converter-tests': 'python3 -I scripts/test_convert_script_tests.py',
             'full-header-fixture-check': 'python3 -I scripts/check_full_headers.py',
             'header-sequence-regeneration': 'python3 -I scripts/generate_header_sequences.py --check',
+            'path-work-fixture': 'python3 -I scripts/path_chain_work.py --check',
             'validation-report-tests': 'python3 -I scripts/test_validation_report.py',
             'block-fetch-tool-tests': 'python3 -I scripts/test_fetch_blocks.py',
             'block-count-tool-tests': 'python3 -I scripts/test_count_blocks.py',

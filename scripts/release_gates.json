@@ -24,6 +24,7 @@
     "script-corpus-converter-tests",
     "full-header-fixture-check",
     "header-sequence-regeneration",
+    "path-work-fixture",
     "validation-report-tests",
     "block-fetch-tool-tests",
     "block-count-tool-tests",

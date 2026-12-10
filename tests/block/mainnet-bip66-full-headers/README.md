@@ -27,6 +27,32 @@ The [pure fixture README](../mainnet-bip66-headers/README.md) records its pinned
 The anchor authenticates its backward links, but does not authenticate headers after it.
 Two-server agreement and `SHA256SUMS` pin the fetched bytes, without establishing every consensus rule.
 
+## Path work
+
+`path-work.txt` holds the expected values of one path for the check `checkMainnetPathWork` of `lake test` (design record 0015, stage 3).
+The anchor is height 1032483, with the display hash above.
+The supplied entries are the anchor and the ten headers above it, and the entry at 1032493 is the tip.
+The path is the headers at heights 1032494 to 1032593.
+Each line contains a decimal height, the display hash and the decimal work of one header of the path.
+
+`scripts/path_chain_work.py` writes the file from `headers.txt` alone, with `hashlib` and Python integers.
+For each header of the path it reads the first 80 bytes and computes three values:
+
+1. The block hash, the double SHA-256 of the 80 bytes.
+2. The target of `nBits` by the rule of Core's `SetCompact` (`src/arith_uint256.cpp:204-222`).
+   It requires a target that is not negative, does not overflow and is not zero.
+3. The block proof by the closed form of Core's `GetBlockProof` (`src/chain.cpp:150-163`), the floor of 2^256 / (target + 1).
+
+The work of a header is the sum of the block proofs from height 1032494 to that header, with no reduction modulo 2^256.
+It does not include the chain work of the tip, which the test supplies as a made number.
+No value of the file comes from DogeLib or the Core harness.
+
+```bash
+python3 -I scripts/path_chain_work.py --check
+```
+
+The check fails unless the committed file equals the output of the script.
+
 ## Checks
 
 Run these commands from the repository root:

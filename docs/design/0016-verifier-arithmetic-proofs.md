@@ -1,7 +1,8 @@
 # The optional package of verifier arithmetic proofs
 
-**Status:** Proposed. No part of this record is adopted.
-Section 14 lists the decisions for the maintainer.
+**Status:** Adopted on 2026-12-10, with the decisions of section 14.
+This record is frozen. Implementation status belongs in ROADMAP.md and COVERAGE.md.
+Adoption authorizes stage 0 only: by decision 13, the maintainer decides on stage 1 from the measurements of stage 0.
 
 **Date:** 2026-12-10
 **Companions:** [Contribution policy](../../CONTRIBUTING.md), [architecture](../../ARCHITECTURE.md), [sources](../../SOURCES.md), [coverage](../../COVERAGE.md), [soundness](../../SOUNDNESS.md), [the soundness of cryptography](../soundness/cryptography.md), and [design record 0005](0005-signature-verifier.md).
@@ -676,24 +677,24 @@ Each citation says that the theorem is in `CurveProofs`.
 ## 14. Decisions
 
 **Date:** 2026-12-10. **Decision maker:** Maintainer.
-Each row is open.
+The maintainer adopted every proposal, as its status states:
 
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
-| 1 | The package | Adopt an optional third package for the verifier arithmetic proofs, with stage 0 first. | Keep the A1 step as a source-review claim with finite evidence. | Open |
-| 2 | The EthLib commit of the adaptation | Copy the nine modules from X1, `bb6dfe5`, the pin of SOURCES.md, whose definitions DogeLib has. Use X2 only as evidence that three unchanged modules build with M1. | Copy from X2, `6d767e7a8`. Three of its proof modules rest on changed definitions, so that needs the Montgomery and generic `Jacobian` definitions in the baseline. It also needs a change of the EthLib pin in SOURCES.md, which is a maintainer decision of its own. | Open |
-| 3 | Names | Directory and library `CurveProofs`, package `dogelib-curve-proofs`. Rename the boundary script to `scripts/CheckImportBoundaries.lean`. | Another name, such as `VerifierProofs`. Keep the script name. | Open |
-| 4 | The Mathlib revision | `CurveProofs` requires Mathlib directly at M1, the revision of the Refinement manifest. CI requires that the two manifests agree. SOURCES.md records the revision as a pin, which only the maintainer changes. | Get Mathlib through Aeneas, as `Refinement` does. Then the package depends on Aeneas without a use for it. | Open |
-| 5 | Kernel evaluation in proofs | Allow `decide`, `decide +kernel` and `set_option maxRecDepth` in the package, as X1 has them. They add no axiom. | Forbid `decide +kernel`. The order of `G` then needs another proof. | Open |
-| 6 | Mathlib types in statements | The statements of the package use Mathlib types. The inverse also gets corollaries with baseline types only. | Require a Mathlib-free statement for every target. The group law has none. | Open |
-| 7 | Kernel replay | Replay every module of the package, in the `replay` workflow, with the budget of 300 seconds and the fallbacks of section 8.2. | A larger budget for the package from the start. Or no replay, as for `Refinement/`. | Open |
-| 8 | When CI runs the package | On every pull request and every push to `main`, in the job `curve-proofs` of section 11.1, as a required check. The job `lean` keeps its builds. | Only when a file of the package or of the arithmetic modules changes. A change of an import can then pass without the job. | Open |
-| 9 | The declaration check | The default `lake exe check-decls` stays DogeLib and `Refinement`. A new mode `--package CurveProofs` checks the package in its own job, and the two jobs together cover the production inventory. | One invocation checks all three packages. Then one job builds the root package, `Refinement` and `CurveProofs`, and a contributor without the package needs a skip flag. | Open |
-| 10 | Citations from the baseline documents | SOUNDNESS.md and COVERAGE.md may cite a theorem of `CurveProofs`, and each citation names the package. | The baseline documents state only that the optional package exists. | Open |
-| 11 | The square root | Stage 5 is optional, and the maintainer decides it after stage 4. | Include it in stage 0, because it is in `Field.lean`. | Open |
-| 12 | A model of Core's `secp256k1_ecmult` | Excluded. The second half of the A1 step stays source review. | A later record proposes it, with the advisor's estimate of 30 to 70 agent-days as its starting point. | Open |
-| 13 | Go or no-go after stage 0 | The maintainer decides before stage 1, from the measurements of stage 0 and its stop rule. | Authorize all stages now. | Open |
-| 14 | Signing completeness | Include `verify_sign` in stage 4, adapted from X1. It needs no signing operation. | Leave it out, because DogeLib validates signatures and makes none. | Open |
+| 1 | The package | Adopt an optional third package for the verifier arithmetic proofs, with stage 0 first. | Keep the A1 step as a source-review claim with finite evidence. | Adopted (2026-12-10) |
+| 2 | The EthLib commit of the adaptation | Copy the nine modules from X1, `bb6dfe5`, the pin of SOURCES.md, whose definitions DogeLib has. Use X2 only as evidence that three unchanged modules build with M1. | Copy from X2, `6d767e7a8`. Three of its proof modules rest on changed definitions, so that needs the Montgomery and generic `Jacobian` definitions in the baseline. It also needs a change of the EthLib pin in SOURCES.md, which is a maintainer decision of its own. | Adopted (2026-12-10) |
+| 3 | Names | Directory and library `CurveProofs`, package `dogelib-curve-proofs`. Rename the boundary script to `scripts/CheckImportBoundaries.lean`. | Another name, such as `VerifierProofs`. Keep the script name. | Adopted (2026-12-10) |
+| 4 | The Mathlib revision | `CurveProofs` requires Mathlib directly at M1, the revision of the Refinement manifest. CI requires that the two manifests agree. SOURCES.md records the revision as a pin, which only the maintainer changes. | Get Mathlib through Aeneas, as `Refinement` does. Then the package depends on Aeneas without a use for it. | Adopted (2026-12-10) |
+| 5 | Kernel evaluation in proofs | Allow `decide`, `decide +kernel` and `set_option maxRecDepth` in the package, as X1 has them. They add no axiom. | Forbid `decide +kernel`. The order of `G` then needs another proof. | Adopted (2026-12-10) |
+| 6 | Mathlib types in statements | The statements of the package use Mathlib types. The inverse also gets corollaries with baseline types only. | Require a Mathlib-free statement for every target. The group law has none. | Adopted (2026-12-10) |
+| 7 | Kernel replay | Replay every module of the package, in the `replay` workflow, with the budget of 300 seconds and the fallbacks of section 8.2. | A larger budget for the package from the start. Or no replay, as for `Refinement/`. | Adopted (2026-12-10) |
+| 8 | When CI runs the package | On every pull request and every push to `main`, in the job `curve-proofs` of section 11.1, as a required check. The job `lean` keeps its builds. | Only when a file of the package or of the arithmetic modules changes. A change of an import can then pass without the job. | Adopted (2026-12-10) |
+| 9 | The declaration check | The default `lake exe check-decls` stays DogeLib and `Refinement`. A new mode `--package CurveProofs` checks the package in its own job, and the two jobs together cover the production inventory. | One invocation checks all three packages. Then one job builds the root package, `Refinement` and `CurveProofs`, and a contributor without the package needs a skip flag. | Adopted (2026-12-10) |
+| 10 | Citations from the baseline documents | SOUNDNESS.md and COVERAGE.md may cite a theorem of `CurveProofs`, and each citation names the package. | The baseline documents state only that the optional package exists. | Adopted (2026-12-10) |
+| 11 | The square root | Stage 5 is optional, and the maintainer decides it after stage 4. | Include it in stage 0, because it is in `Field.lean`. | Adopted (2026-12-10) |
+| 12 | A model of Core's `secp256k1_ecmult` | Excluded. The second half of the A1 step stays source review. | A later record proposes it, with the advisor's estimate of 30 to 70 agent-days as its starting point. | Adopted (2026-12-10) |
+| 13 | Go or no-go after stage 0 | The maintainer decides before stage 1, from the measurements of stage 0 and its stop rule. | Authorize all stages now. | Adopted (2026-12-10) |
+| 14 | Signing completeness | Include `verify_sign` in stage 4, adapted from X1. It needs no signing operation. | Leave it out, because DogeLib validates signatures and makes none. | Adopted (2026-12-10) |
 
 ## 15. Remaining risks
 

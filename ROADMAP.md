@@ -135,7 +135,9 @@ Its pull request has the measurements against the stop rule.
 Stage 1, the Jacobian formulas, is implemented: `Jacobian.double_spec`, `add_spec`, `toPoint_mulBits` and `toPoint_mulAdd` ([coverage](docs/coverage/cryptography.md#jacobian-arithmetic-and-modular-inverse)).
 Stage 2, the secp256k1 curve, is implemented: `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
 Stage 3, the order of the group, is implemented: `card_point` and `Point.addOrderOf_generator` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
-Stage 4 is not started.
+Stage 4, the verification equation, is implemented: `Ecdsa.verify_iff`, `verify_neg_s`, `verify_sign` and `Script.coreVerify_iff` ([coverage](docs/coverage/cryptography.md#ecdsa-scalar-verification)).
+Stages 0 to 4 are complete.
+That Core's `secp256k1_ecmult` computes the same group element stays a source-review claim.
 
 The maintainer also decided on 2026-12-10 that `main` stays without branch protection.
 So the required check of decision 8 is a merge rule, not a setting of the repository.

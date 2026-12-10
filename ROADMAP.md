@@ -131,9 +131,11 @@ Stage 5, the square root, still needs a maintainer decision.
 Stage 0, the feasibility stage, is implemented.
 It has the package `CurveProofs/`, its gates, and the proofs of the inverse and of the primality of `p` and `n` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
 Its pull request has the measurements against the stop rule.
+
 Stage 1, the Jacobian formulas, is implemented: `Jacobian.double_spec`, `add_spec`, `toPoint_mulBits` and `toPoint_mulAdd` ([coverage](docs/coverage/cryptography.md#jacobian-arithmetic-and-modular-inverse)).
 Stage 2, the secp256k1 curve, is implemented: `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
-Stages 3 and 4 are not started.
+Stage 3, the order of the group, is implemented: `card_point` and `Point.addOrderOf_generator` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
+Stage 4 is not started.
 
 The maintainer also decided on 2026-12-10 that `main` stays without branch protection.
 So the required check of decision 8 is a merge rule, not a setting of the repository.

@@ -305,10 +305,21 @@ Stage 3 proves the order of the group.
 
 So a scalar of `Fn` acts on the group as an element of the field `ZMod n`.
 Stage 4 needs that action for the quotients `e / s` and `r / s`.
-No theorem yet states the result for `Ecdsa.verify` itself.
-So the arithmetic agreement below keeps its text until stage 4.
 
-The verification equation is stage 4 of the record, which the maintainer authorized on 2026-12-10.
+Stage 4 states the result for `Ecdsa.verify` and for `coreVerifier`.
+`Ecdsa.SatisfiesEquation q hash r s` is the verification equation of SEC 1 in the group of the curve.
+
+It has three parts.
+`r` and `s` are in `[1, n − 1]`.
+`q` is on the curve and is not the point at infinity.
+Some affine point `(x, y)` of the curve is `(e / s) G + (r / s) Q`, with `x mod n = r`.
+`e`, `r` and `s` act as elements of the field `ZMod n`, and the statement has no `Fn.inv`, no `Point.mulAdd` and no Jacobian form.
+
+- `Ecdsa.verify_iff`: `verify q hash r s` is true exactly when `SatisfiesEquation q hash r s` holds, for every point, digest and pair of natural numbers. When the sum is the point at infinity, both sides are false.
+- `Ecdsa.verify_neg_s`: for `0 < s < n`, `verify q hash r (n − s) = verify q hash r s`. So the S normalization of `coreVerify` does not change the verdict of the equation.
+- `Script.coreVerify_iff`: `coreVerify sig key digest` is true exactly when four conditions hold. `isValidPubKey key` holds, and the signature is not empty. `parsePubKey` and `parseDerLax` give a point and two scalars. The equation holds for the point, R and the normalized S. `coreVerifier_eq_some_true_iff` is the same statement for `coreVerifier`.
+- `Ecdsa.verify_sign`: a signature of the formula of SEC 1 v2 §4.1.3 verifies. Take a nonzero private key `d`, a nonce `k`, `R = k G` with the coordinate `x`, `r = x mod n` and `s = k⁻¹ (e + r d)`, with `r` and `s` nonzero. Then `verify (d G) hash r s` is true. The theorem needs no signing operation, and it says nothing about how a signer chooses `k`.
+
 The square root is stage 5, which needs a further maintainer decision.
 A reader of the Jacobian theorems also trusts Mathlib's definition of the curve, of its points and of their addition.
 
@@ -318,9 +329,11 @@ For stage 1 they are `Jacobian.double_spec`, `Jacobian.add_spec`, `Jacobian.toPo
 For stage 2 they are `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.isOnCurve_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq`.
 
 For stage 3 they are `Point.addOrderOf_generator`, `card_point`, `nsmul_order`, `Point.toPoint_mul'` and `Point.exists_eq_mul_generator`.
+For stage 4 they are `Ecdsa.verify_iff`, `Ecdsa.verify_neg_s`, `Ecdsa.verify_sign`, `Script.coreVerify_iff` and `Script.coreVerifier_eq_some_true_iff`.
 None depends on another axiom.
 
-No theorem states that SEC 1 signing produces a signature that this verifier accepts.
+No theorem of the baseline library states that SEC 1 signing produces a signature that this verifier accepts.
+`Ecdsa.verify_sign` of the optional package states it for the signature formula.
 
 There is no unforgeability or constant-time claim.
 
@@ -367,15 +380,29 @@ For every input:
 - `hashToInt_legacyOne`: the fixed digest one of `SIGHASH_SINGLE` gives `e = 2^248`, the value that Core's storage-order read gives.
 - `multisigRecovery_sound_coreVerifier`: the soundness direction of the worked property with `coreVerifier`, with no verifier hypothesis.
 
-These theorems leave one step of the agreement with Core unproved.
+These theorems leave one step of the agreement with Core to source review.
 
 **Arithmetic agreement with Core (design record 0005, section 4.3).**
 
+The optional package `CurveProofs` proves that `Ecdsa.verify` accepts exactly when the equation of SEC 1 holds in the group of the curve (`verify_iff`).
+The group is Mathlib's `WeierstrassCurve.Affine.Point` for `y^2 = x^3 + 7` over `ZMod p`.
+The proof covers `Fn.inv`, `Point.mulAdd`, the Jacobian formulas and the primality of `p` and `n`.
+It includes the point at infinity and the cases of equal and opposite points.
+
+That Core's `secp256k1_ecmult` and scalar inverse compute the same group element stays a source-review claim (A1).
 Take R and S in `[1, n − 1]`, a key `Q` from `parsePubKey` and the digest scalar `e`.
-Then `Point.mulAdd (e · s⁻¹) G (r · s⁻¹) Q`, with `Fn.inv`, must be the affine form of Core's `secp256k1_ecmult` result `u1 G + u2 Q` (D60, lines 220 to 227).
-This includes the case in which that result is the point at infinity.
-A proof needs the group law, correct Jacobian formulas, a correct `Fn.inv` and the primality of `n`.
-Each of these needs Mathlib (design record 0005, decision 3), so until a proof exists, this step is an A1 claim.
+Core's `secp256k1_ecdsa_sig_verify` must test the element `(e / S) G + (R / S) Q` of that group as section 4.3 of the record reads it (D60, lines 220 to 227).
+This includes the case in which that element is the point at infinity.
+No theorem models libsecp256k1.
+
+A group element is unique, so the review compares Core's code with one mathematical statement, not with DogeLib's computation step by step.
+The comparisons with Core stay finite evidence for that claim.
+
+A reader of a `CurveProofs` theorem also trusts Mathlib's definitions of the curve, its points and their addition, at the pinned revision.
+DogeLib's kernel replay covers the modules of the package, not the modules of Mathlib.
+The theorems are in an optional package.
+A build of the baseline does not check them, and a consumer gets them only with the package and its Mathlib dependency.
+
 The comparison obligation has finite evidence from 598 dedicated `pubkey.verify` inputs, all with agreeing verdicts:
 
 - 464 Wycheproof bitcoin cases, with Core as the verdict source because Core normalizes high S.
@@ -390,8 +417,8 @@ These include the 44 records and 60 inputs that require signature verification.
 The 2,000 legacy transaction mutations give 1,956 agreeing verdicts and 44 unsupported flags.
 
 These checks close the comparison obligation of stage 3.
-They do not prove that `mulAdd` agrees with `secp256k1_ecmult` on every scalar and point, or compare intermediate points.
-The group-arithmetic and inverse claim remains unproved.
+They do not prove that Core's `secp256k1_ecmult` computes the group element on every scalar and point, and they compare no intermediate point.
+The group arithmetic and the inverse of the Lean side are proved in the optional package, and Core's side is not.
 
 `decompress` relies on `Fp.sqrt`, which returns a root only after it checks the square.
 No theorem says that it finds a root whenever `x^3 + 7` is a square.

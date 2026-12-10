@@ -51,7 +51,7 @@ Gap D asks whether the use of DogeLib holds together.
 | C2 | A proof trusts compiled code | `lake exe check-decls` fails on any use | P I |
 | C3 | A declaration reached the environment unchecked | `scripts/replay.sh` replays each module of `DogeLib`, of the test-only `ProposalExamples` and of the optional package `CurveProofs` into the kernel. It runs on each push to `main` and every week, and it requires each stored constant to equal the replayed one. `Refinement/` and Mathlib are not replayed. `scripts/check_lean_commands.py` reports listed source commands, attributes and names that can run code or write the environment, except in reviewed files that the allowlist pins by digest. The declaration check requires every production module to be reachable from its default roots. See [C3](#c3-declarations-the-kernel-did-not-check). | P I |
 | D1 | A client misuses an operation, such as a prefix decoder where complete consumption is required | Policy: each public operation documents its input domain and consumption contract | R I |
-| D2 | A dependency changes | Source and toolchain pins constrain dependency changes. The root package has no Lake dependencies, while the separate refinement package owns Aeneas and Mathlib. See [D2](#d2-dependency-changes). | P R I |
+| D2 | A dependency changes | Source and toolchain pins constrain dependency changes. The root package has no Lake dependencies. The separate refinement package owns Aeneas and Mathlib, and the separate package `CurveProofs` requires the same Mathlib revision. See [D2](#d2-dependency-changes). | P R I |
 | D3 | The fixtures are wrong | Each fixture records its provenance. The NIST CAVP files, Wycheproof P1363 records and Core's `sighash.json` are pinned by digest, and CI checks the pins. Core's test cases are copied into `tests/KnownAnswers/` topic modules with their file and line. | F |
 
 ## What the proofs say
@@ -153,7 +153,11 @@ Whatever those hypotheses leave unproved is part of what a reader trusts.
 `transactionChecker` takes the elliptic-curve check as a parameter `verify`.
 A Script result that uses it holds for Core only under the verifier-agreement hypothesis of [Script signature opcodes and the checker](docs/soundness/script.md#script-signature-opcodes-and-the-checker).
 With `verify := coreVerifier`, the theorem keeps no verifier hypothesis.
-The agreement is then an A1 claim, with the open step of [Secp256k1 public-key parser and Core's verifier](docs/soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier).
+The agreement is then an A1 claim.
+
+For its arithmetic step, the optional package `CurveProofs` proves the Lean side.
+`Ecdsa.verify` accepts exactly when the equation of SEC 1 holds in the group of the curve.
+That libsecp256k1 computes the same group element stays source review ([Secp256k1 public-key parser and Core's verifier](docs/soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier)).
 The ordered-matching theorems of that subsection also assume a checker answer and passing encoding checks on every pair of signatures and keys.
 
 The worked property of [multisig with recovery](docs/soundness/script.md#script-worked-property-multisig-with-recovery) assumes a checker answer only on the pairs that Core visits, and its soundness direction assumes none.
@@ -463,7 +467,7 @@ The exception does not permit an opaque declaration in either library, another r
 The self-test rejects those cases, imported Aeneas axioms and native proofs.
 The allowed axioms remain the same three standard axioms.
 
-Aeneas and Mathlib belong only to the separate refinement package and remain outside the checked module namespaces.
+Aeneas belongs only to the separate refinement package, and Mathlib only to that package and to the separate package `CurveProofs`. Both remain outside the checked module namespaces.
 The checker still follows their transitive axiom dependencies at each in-scope use.
 
 #### Axiom sets with Lean `v4.36.0`
@@ -640,6 +644,7 @@ A change to a pinned dependency can change a definition or a proof that DogeLib 
 `SOURCES.md` records the pins, and a pin changes only in a reviewed change of its own.
 The root DogeLib package has no Lake dependencies.
 The separate package under `Refinement/` requires DogeLib and the pinned Aeneas backend, which brings Mathlib.
+The separate package under `CurveProofs/` requires DogeLib and the same Mathlib revision directly, and `scripts/check_mathlib_revision.py` requires that the two agree.
 [ARCHITECTURE.md](ARCHITECTURE.md#lake-libraries) explains the import boundaries, and [BUILDING.md](BUILDING.md#build-and-check) gives the build sequence.
 
 The random block subsidy follows Boost 1.70.0, which the Core pin does not fix ([block subsidy](docs/soundness/blocks.md#block-subsidy)).

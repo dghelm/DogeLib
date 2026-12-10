@@ -145,7 +145,8 @@ DogeLib has no combined predicate and no theorem that joins the three.
    Its entry is at the stated height.
    `checkBlockHeader` includes the proof of work with the AuxPoW payload ([a header path above an entry](soundness/headers.md#a-header-path-above-an-entry)).
 2. **The branch commits to the transaction.** `branch_sound` takes a transaction whose fold along the branch gives the Merkle root of a transaction list.
-   The transaction is then in that list at the position of the index, or one of three named alternatives holds.
+   The transaction is then in that list at the position `realPosition`, or one of three named alternatives holds.
+   `realPosition` takes the low bits of the index and follows each odd duplication of the tree, so it can differ from the index.
    `branch_sound_of_length_ne_64` removes one alternative for a transaction that is not 64 bytes ([Merkle branches](soundness/headers.md#merkle-branches)).
 3. **The path is the chain that the client trusts.** No theorem gives this conclusion, because DogeLib models no chain selection.
    It stays a set of assumptions of the client.
@@ -172,8 +173,8 @@ It leaves out the one row of that section for the coinbase branch of stage 6:
 | The entries of the view below the trusted hash | 1 | The client, by their hash links, apart from a collision of two named header encodings (`ancestorView_eq_or_collision`). |
 | The anchor's chain work | 3 | Authenticated information. Nothing in a header commits to it. |
 | The no-overflow condition | 3 | The client, by the sum as a natural number. |
-| The index of the branch is below `2 ^ branch.length` | 2 | The client. |
-| No step with index bit 1 has a branch hash equal to the running hash | 2, for an exact position | The client (`branch_position_exact`). |
+| The index of the branch is below `2 ^ branch.length` | 2, for an exact position (`branch_position_exact`) | The client. |
+| No step with index bit 1 has a branch hash equal to the running hash | 2, for an exact position (`branch_position_exact`) | The client. |
 | The base serialization of the transaction is not 64 bytes | 2, against `EncodesInnerNode` | The client, on the transaction that it holds. |
 | No transaction of the block encodes a step of the fold | 2, against `LeafEncodesBranchStep` | Not the client alone. It needs the block or an authenticated depth of the transaction list. Stage 6 of the record proposes a third source, a branch for the coinbase. DogeLib does not have it. |
 | No two named inputs collide | 1, 2 | Nobody. It is an assumption about SHA-256 for those inputs, and DogeLib does not make it. |
@@ -182,11 +183,15 @@ It leaves out the one row of that section for the coinbase branch of stage 6:
 
 The compiled code that runs the checks is a further boundary, as for every use of DogeLib ([gap B](../SOUNDNESS.md#gap-b-does-the-code-that-runs-match-the-definitions)).
 
-Two rows are obligations of a client, not rules of DogeLib.
+Two rows are obligations of a client that uses the index as a position.
+They are hypotheses of `branch_position_exact` only.
+`branch_sound` and `branch_sound_of_length_ne_64` do not have them, and they give the position `realPosition`, not the index.
 `merkleRootFromBranch` never rejects, and it ignores the bits of the index above the length of the branch.
-So a client that uses the index as a position tests that the index is below `2 ^ branch.length`.
-For an exact position it also rejects a step with index bit 1 whose branch hash equals the running hash.
-A client that skips a test is outside the hypotheses of the theorems.
+So such a client tests that the index is below `2 ^ branch.length`.
+It also rejects a step with index bit 1 whose branch hash equals the running hash.
+
+A client that skips one of the two tests is outside the hypotheses of `branch_position_exact`.
+The index is then not shown to be the position of the transaction.
 
 ### What the conclusions do not give
 

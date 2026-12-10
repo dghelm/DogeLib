@@ -182,7 +182,8 @@ Take any non-empty transaction list `ts` whose Merkle root is the Merkle root of
 
 Then one of three statements holds:
 
-1. The branch has the depth of `ts`, and `t` is the transaction of `ts` at the position that the index gives.
+1. The branch has the depth of `ts`, and `t` is the transaction of `ts` at the position `realPosition`.
+   That position comes from the low bits of the index after each odd duplication, and it can differ from the index.
 2. `BranchCollision ts t exampleBranch exampleBranchIndex`: two different inputs of the two folds have one double SHA-256 digest.
 3. The branch is longer than the depth of `ts`, and `LeafEncodesBranchStep` holds.
    The serialization of a transaction of `ts` is then the 64 bytes of one step of the fold.

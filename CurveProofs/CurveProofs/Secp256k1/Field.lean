@@ -27,7 +27,9 @@ The square root of `Fp` is not in this module (design record 0016, stage 5).
 
 This file adapts `EthLib/Cryptography/Proofs/Secp256k1/Field.lean` from EthLib, commit `bb6dfe55198243682bc2eaf94611af2dbce1be6f`, under CC0 1.0.
 The adaptation changes the namespace and the imports.
-It leaves out the five theorems of the square root: `modulus_mod_four`, `sqrt_mul_self`, `sqrt_isSome`, `sqrt_eq_none_iff` and `eq_or_eq_neg_of_mul_self`.
+
+It leaves out the four theorems of the square root: `modulus_mod_four`, `sqrt_mul_self`, `sqrt_isSome` and `sqrt_eq_none_iff`.
+`eq_or_eq_neg_of_mul_self` is in the same part of the source. It is a fact about the field, which the curve proofs use, so it is here.
 The statements and the proofs that it keeps are unchanged.
 Twelve declarations that had no doc comment have one here.
 `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn` are new.
@@ -226,6 +228,13 @@ theorem toZMod_pow (a : Fp) (e : Nat) (he : e < 2 ^ 256) : toZMod (a.pow e) = to
 /-- The Euclidean inverse is the field inverse, and both send `0` to `0`. -/
 @[simp] theorem toZMod_inv (a : Fp) : toZMod a.inv = (toZMod a)⁻¹ :=
   Fin.inverse_map toZMod (fun x => (ZMod.natCast_zmod_val (toZMod x)).symm) a
+
+/-- In a field, a square has at most two roots, `c` and `-c`. -/
+theorem eq_or_eq_neg_of_mul_self {c d : ZMod modulus} (h : d * d = c * c) : d = c ∨ d = -c := by
+  have : (d - c) * (d + c) = 0 := by linear_combination h
+  rcases mul_eq_zero.mp this with h | h
+  · exact Or.inl (sub_eq_zero.mp h)
+  · exact Or.inr (eq_neg_of_add_eq_zero_left h)
 
 /-- `Fp.inv` sends 0 to 0. -/
 theorem inv_zero : inv (0 : Fp) = 0 := Fin.inverse_zero

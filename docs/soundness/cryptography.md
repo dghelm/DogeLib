@@ -283,17 +283,29 @@ Stage 1 of the record proves the Jacobian formulas, for every prime modulus `m` 
   Its proof covers a form at infinity, two forms of one point and two forms of opposite points.
 - `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`: for `k, l < 2 ^ fuel`, double and add gives `k • P`, and the shared chain of doublings gives `k • P + l • Q`.
 
-These theorems are about the generic `Jacobian` operations.
-No theorem yet states them for the secp256k1 curve, for `Point.mulAdd` or for `Ecdsa.verify`.
-So the arithmetic agreement below keeps its text.
+Stage 2 states these results for secp256k1.
+`Secp256k1.curve` is the curve `y^2 = x^3 + 7` over `ZMod p` as a Mathlib curve, and it is elliptic.
+`Point.toPoint` sends a point with `isOnCurve` to its element of the group, and the point at infinity to 0.
 
-The curve, the order of the group and the verification equation are stages 2 to 4 of the record, which the maintainer authorized on 2026-12-10.
+- `Point.toPoint_add`: for two points on the curve, the element of `p + q` is the sum of the two elements. The points can be equal, opposite or at infinity. So `Point.add`, the addition rule of SEC 1, is the group law.
+- `Point.toPoint_mulAdd`: for points `p` and `q` on the curve and scalars `k` and `l` of `Fn`, the element of `Point.mulAdd k p l q` is `k.val • toPoint p + l.val • toPoint q`.
+- `Point.isOnCurve_mulAdd`: that result is on the curve. It can be the point at infinity.
+- `Point.toPoint_inj`: two points on the curve with one element are equal. So a statement about the element is a statement about the point.
+- `Point.mulAdd_eq`: `mulAdd k p l q = mul k p + mul l q` on points of the curve.
+
+The point domain is `isOnCurve`, which is true for infinity, and the scalar domain is all of `Fn`.
+So `Point.mulAdd`, which `Ecdsa.verify` calls, computes `k P + l Q` in the group of the curve.
+No theorem yet states the result for `Ecdsa.verify` itself, or that the group has `n` elements.
+So the arithmetic agreement below keeps its text until stage 4.
+
+The order of the group and the verification equation are stages 3 and 4 of the record, which the maintainer authorized on 2026-12-10.
 The square root is stage 5, which needs a further maintainer decision.
 A reader of the Jacobian theorems also trusts Mathlib's definition of the curve, of its points and of their addition.
 
 By `#print axioms` with Lean `v4.36.0` and Mathlib `fc4f59e`, each theorem of the package that this section names depends on `propext`, `Classical.choice` and `Quot.sound`.
 For stage 0 they are `Fin.inverse_val`, `Fp.modulus_prime`, `Fn.modulus_prime`, and `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn`.
 For stage 1 they are `Jacobian.double_spec`, `Jacobian.add_spec`, `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`.
+For stage 2 they are `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.isOnCurve_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq`.
 None depends on another axiom.
 No theorem states that SEC 1 signing produces a signature that this verifier accepts.
 

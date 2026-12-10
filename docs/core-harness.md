@@ -640,6 +640,8 @@ python3 -I scripts/compare_core.py --quick .lake/build/bin/dogelib-oracle build/
 
 The comparison must end with a nonzero status.
 It prints `FAIL VERSION`, because the build is not Core, and `FAIL MISMATCH` lines for the set *Merkle branch mutations*.
+The recorded run had 119 disagreements among the 240 requests of that set.
+The fault of the other operation, and of each result field, is a mode of the comparator self-test below.
 
 ### The planted build with a fault in the extraction
 
@@ -660,8 +662,10 @@ python3 -I scripts/compare_core.py --quick .lake/build/bin/dogelib-oracle build/
 
 The comparison must end with a nonzero status.
 It prints `FAIL VERSION`, because the build is not Core. It also prints `FAIL MISMATCH` lines for the committed fixtures and for the set *partial Merkle tree mutations*.
-The recorded run had 119 disagreements among the 240 requests of that set.
-The fault of the other operation, and of each result field, is a mode of the comparator self-test below.
+The recorded run had 43 disagreements among the 310 requests of that set, and 2 among the committed fixtures.
+Each is at the position of the first match.
+A run without `--quick` also had 137 disagreements among the 357 fixture requests of the partial Merkle tree, and 475 among its 1,864 generated requests.
+The fault of each result field of the two operations is a mode of the comparator self-test below.
 
 ## Comparator and self-test mechanics
 

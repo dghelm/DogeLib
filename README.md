@@ -53,7 +53,7 @@ Some headline results, each with its main hypothesis:
 
 Each comparison below is finite, and it covers only the inputs that it sent ([B4](SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries)).
 
-- **The full comparison.** `scripts/compare_core.py` sends 389,785 stream requests to `dogelib-oracle` and to pinned Core in CI, and it passes only with zero failures ([counts](docs/comparison-evidence.md#the-comparison)).
+- **The full comparison.** `scripts/compare_core.py` sends 392,330 stream requests to `dogelib-oracle` and to pinned Core in CI, and it passes only with zero failures ([counts](docs/comparison-evidence.md#the-comparison)).
   The total includes requests with an unsupported Lean result and 12 checked harness refusals, which count as neither agreement nor disagreement.
   For `block.check_version`, the harness compares with a hand transcription of two branches of `src/validation.cpp` and does not run Core's function.
 - **Mainnet replays.** CI replays mainnet heights 0 to 10,000 through `block.validate`. Recorded runs outside CI replay heights 0 to 145,000, and the ranges S, A to D, E1, E2, F and H from coin-set snapshots ([docs/comparison-evidence.md](docs/comparison-evidence.md)).
@@ -131,7 +131,7 @@ The root Lake package uses Lean core with no external dependencies, and `Refinem
 | Trust and proofs | [docs/reviews/README.md](docs/reviews/README.md) | Twelve AI model reads against Core source, each at the revision it names (not human audits) |
 | Trust and proofs | [docs/in-practice.md](docs/in-practice.md) | Worked examples: vetting a soft fork, Merkle duplication, and Core disagreements |
 | Use DogeLib | [docs/consuming.md](docs/consuming.md) | Pin a release, choose the library to import, and the limits that a consumer inherits |
-| Oracle and Core tests | [docs/oracle.md](docs/oracle.md) | Wire format `dogelib-oracle/1`, 36 operations, and proposal hooks |
+| Oracle and Core tests | [docs/oracle.md](docs/oracle.md) | Wire format `dogelib-oracle/1`, 38 operations, and proposal hooks |
 | Oracle and Core tests | [docs/core-harness.md](docs/core-harness.md) | Core harness build, boundary contract, and comparator mechanics |
 | Oracle and Core tests | [docs/comparison-evidence.md](docs/comparison-evidence.md) | Finite stream counts, mainnet replays, snapshot ranges, impact runs and the recorded rejection search |
 | Oracle and Core tests | [docs/campaign.md](docs/campaign.md) | Differential campaign and rejection search: driver, reducers, triage, node replay and recorded results |

@@ -318,3 +318,35 @@
 {"id":"pubkey-core-1","ok":{"valid":true}}
 {"id":"pubkey-core-2","ok":{"valid":true}}
 {"id":"pubkey-core-3","ok":{"valid":true}}
+{"id": "v15-merkle-branch-missing", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-missing-position", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-missing-leaves", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-leaves-string", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-leaf-short", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-leaf-number", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-position-negative", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-position-overflow", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-position-fraction", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-position-string", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-position-bool", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-extra", "error": {"kind": "request"}}
+{"id": "v15-merkle-branch-empty", "ok": {"branch_hex": []}}
+{"id": "v15-merkle-branch-single", "ok": {"branch_hex": []}}
+{"id": "v15-merkle-branch-position-max", "ok": {"branch_hex": []}}
+{"id": "v15-merkle-fold-missing", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-missing-leaf", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-missing-branch", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-missing-index", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-leaf-short", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-leaf-long", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-leaf-array", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-branch-string", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-branch-null", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-branch-short", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-branch-bad", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-index-negative", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-index-overflow", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-index-fraction", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-index-string", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-extra", "error": {"kind": "request"}}
+{"id": "v15-merkle-fold-empty-branch", "ok": {"root_hex": "1111111111111111111111111111111111111111111111111111111111111111", "root_display": "1111111111111111111111111111111111111111111111111111111111111111"}}

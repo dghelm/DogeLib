@@ -93,7 +93,8 @@ MUTATIONS = {
         "hash_ripemd160", "hash_hash160", "hash_sha1", "header_version", "header_time", "header_bits",
         "header_nonce", "header_prev_block_hex", "header_prev_block_display", "header_merkle_root_hex",
         "header_merkle_root_display", "header_bytes", "header_hash_hex", "header_hash_display",
-        "header_consumed", "header_rest", "header_truncated", "merkle_root_hex", "merkle_root_display", "merkle_mutated")},
+        "header_consumed", "header_rest", "header_truncated", "merkle_root_hex", "merkle_root_display", "merkle_mutated",
+        "merkle_branch_branch_hex", "merkle_root_from_branch_root_hex", "merkle_root_from_branch_root_display")},
     **{name: ("core", "MISMATCH") for name in
        ("work_value", "work_negative", "work_overflow", "work_compact", "work_calculate_bits", "work_next_bits")},
     "wtxid": ("core", "MISMATCH"),
@@ -403,6 +404,20 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
                 key = mode.removeprefix("script_unsupported_")
                 value[key] = "changed" if key == "reason" else True if key == "opcode" else 0
         mutate_first(responses, eligible, alter)
+    elif mode in ("merkle_branch_branch_hex", "merkle_root_from_branch_root_hex", "merkle_root_from_branch_root_display"):
+        # Design record 0015, stage 4, exit condition 2: one planted fault for each result field of the
+        # two branch operations.
+        requests = [json.loads(line) for line in data.splitlines()]
+        if mode == "merkle_branch_branch_hex":
+            op, field = "merkle.branch", "branch_hex"
+        else:
+            op, field = "merkle.root_from_branch", mode.removeprefix("merkle_root_from_branch_")
+        ids = {r["id"] for r in requests if r["op"] == op}
+        def alter(r):
+            value = r["ok"][field]
+            # A branch loses its last hash. A root gets another first byte.
+            r["ok"][field] = value[:-1] if field == "branch_hex" else ("01" if value[:2] != "01" else "00") + value[2:]
+        mutate_first(responses, lambda r: r["id"] in ids and bool(r.get("ok", {}).get(field)), alter)
     elif mode.startswith(("hash_", "header_", "merkle_")):
         requests = [json.loads(line) for line in data.splitlines()]
         if mode.startswith("hash_"):

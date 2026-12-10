@@ -164,7 +164,9 @@ Core builds a branch during its one pass over the leaves (`MerkleComputation`, D
 The neighbour of the last node of an odd level is that node itself.
 For a position at or above the number of leaves, Core's loop adds no hash, and `merkleBranch` returns the empty branch (`merkleBranch_of_length_le`).
 The source review, not a theorem, connects these definitions to Core.
-No Core comparison runs them yet.
+
+The Core comparison runs both operations on 2,545 requests through `merkle.branch` and `merkle.root_from_branch` (D3).
+It is finite evidence on those requests, not a theorem about Core.
 
 The theorems in `Block.Proofs.MerkleBranch` hold for every finite list, and none has a hypothesis about the hash:
 

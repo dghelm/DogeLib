@@ -313,6 +313,37 @@ The 64 bytes of `u` are that ID and then 32 fixed bytes.
 They have the layout of a transaction with one input and one output.
 The script prints the bytes, the two IDs and the root, and the test compares the DogeLib results with them.
 
+## Partial Merkle trees
+
+`partial-merkle-tree.json` holds known answers for `PartialMerkleTree`, the model of Core's `CPartialMerkleTree`.
+`derive_partial_merkle_trees.py` writes it, and its docstring states the method, the inputs and the reading of each hand-written tree:
+
+```bash
+python3 -I tests/block/derive_partial_merkle_trees.py
+python3 -I tests/block/derive_partial_merkle_trees.py --check
+```
+
+**Method.** The script uses Python `hashlib` and the builder of `scripts/partial_merkle_tree.py`, without DogeLib and without Core.
+That builder follows `CalcTreeWidth`, `CalcHash`, `TraverseAndBuild` and the serialization of Core at commit `e0a1c157791544e818c901bd9341896965afbf9d` (`src/merkleblock.h` and `src/merkleblock.cpp`).
+Each expected root is the root of the full tree, which the script computes level by level.
+
+**Inputs.** The file has five parts:
+
+- `pmt_test1`: the rule of Core's test of that name (`src/test/pmt_tests.cpp`, lines 33 to 109).
+  The twelve counts and the transaction IDs are Core's.
+  Core takes its masks from `insecure_rand`. The file takes 14 masks for each count from Python's `random.Random` with the seed 20261210, with Core's inclusion chances.
+- `malleability`: the twelve IDs and the mask of Core's `pmt_malleability` (lines 111 to 125).
+- `node`: the five transaction IDs of the mainnet block at height 1034383, from `mainnet-blocks/rule-changes/blocks.bin`.
+  The script requires that its tree for position 2 is the tree in the `gettxoutproof` result of [`mainnet-txoutproof`](mainnet-txoutproof/README.md).
+- `accepted` and `rejected`: twelve trees that the script writes by hand from made hashes.
+  The docstring gives the result of each tree with the line of Core that decides it.
+- `builder_errors`: an empty list, and a mask that is shorter than the list.
+
+`lake test` checks each part (`tests/KnownAnswers/PartialMerkleTree.lean`).
+The serialized trees of `pmt_test1` have one source, the Python builder, which follows the same lines of Core as the model.
+The node result is evidence of another kind: Core at v1.14.9 wrote its bytes.
+No check runs Core.
+
 ## Licence
 
 The mainnet headers, payloads and transactions are public chain data, not server software or explorer text.

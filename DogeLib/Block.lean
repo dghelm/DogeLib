@@ -13,6 +13,7 @@ public import DogeLib.Block.Header
 public import DogeLib.Block.HeaderSequence
 public import DogeLib.Block.Merkle
 public import DogeLib.Block.MerkleBranch
+public import DogeLib.Block.PartialMerkleTree
 public import DogeLib.Block.ProofOfWork
 public import DogeLib.Block.SigOpCost
 public import DogeLib.Block.Subsidy

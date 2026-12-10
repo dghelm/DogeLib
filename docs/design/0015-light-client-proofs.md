@@ -1,6 +1,6 @@
 # Light-client proofs
 
-**Status:** Adopted on 2026-12-09, with the decisions of section 14.
+**Status:** Adopted on 2026-12-09, with the decisions of section 14 and the amendment of section 16.
 This record is frozen. Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-09
@@ -361,7 +361,7 @@ So the completeness theorem needs a domain.
 Both builder targets have the same preconditions on the input of the builder:
 
 - The list of leaves is not empty. On an empty list, Core's constructor still starts the walk, and the walk reads a leaf at height 0 (C5, lines 61 to 64 and 134 to 146). C++ leaves that read undefined, so the empty list is outside the builder's domain.
-- The number of leaves is below 2^32, because the count is an `unsigned int` (C6, line 54).
+- The number of leaves is at most 2^30. Above that number, the width that Core computes needs a shift into the sign bit of an `int`, or a sum that wraps (C6, lines 66 to 68). Section 16.1 gives the amendment.
 - The match mask has at least as many entries as the list has leaves. The builder reads one entry for each leaf and no other entry (C5, lines 81 and 82). A shorter mask makes it read past the end.
 
 A definition that refuses an input outside these preconditions returns an adapter error.
@@ -720,3 +720,30 @@ A client that skips one of them is outside the hypotheses of the targets.
 There is no pin change, trust-policy exception, Lean change or fixture change in this record.
 Stage 4 and stage 7 add oracle operations under the 0.x policy.
 Adoption of the record does not establish any proposed theorem, and it does not authorize the merge of a later lane.
+
+## 16. Amendments
+
+### 16.1 The builder's bound on the number of leaves
+
+**Date:** 2026-12-10. **Decision maker:** Maintainer.
+Section 5.6 first gave the builder the precondition that the number of leaves is below 2^32, because the count is an `unsigned int` (C6, line 54).
+The source gives a smaller exact domain.
+
+`CalcTreeWidth` computes `(nTransactions + (1 << height) - 1) >> height` (C6, lines 66 to 68).
+The sum is in 32-bit unsigned arithmetic, and `1 << height` is a shift of an `int`.
+The constructor reads the width at each height from 0 until a width is at most 1 (C5, lines 140 to 142).
+
+- With at most 2^30 leaves, the loop reads heights up to 30. No sum reaches 2^32, and no shift reaches the sign bit.
+- With more than 2^30 leaves, the loop reads the height 31, and `1 << 31` is not a value of an `int`.
+- With more than 2^31 leaves, the sum wraps modulo 2^32 at some height. The width is then wrong, and the loop stops at a wrong height. For example, 2^32 − 1 leaves give the width 0 at height 1.
+
+So the precondition is that the number of leaves is at most 2^30.
+The builder returns the adapter error `tooManyLeaves` above it.
+The model then reads no wrapped sum and no shift into the sign bit, and it uses natural-number arithmetic.
+
+No valid block reaches the bound.
+`ExtractMatches` rejects a count above `MAX_BLOCK_BASE_SIZE / 60`, which is 16,666, before its own height loop (C5, lines 156, 157 and 165 to 167).
+So the extractor needs no such precondition, and both builder targets of section 5.6 keep their conditions on 16,666 leaves.
+
+The amendment narrows the domain of the builder targets `extractMatches_build` and `extractMatches_build_rejects`.
+It changes no other target.

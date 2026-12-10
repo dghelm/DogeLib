@@ -3,8 +3,8 @@
 This file states what the header, Merkle-root, AuxPoW, contextual-header, and header-sequence proofs establish, under which hypotheses, and what remains unproved.
 See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and [docs/coverage/blocks.md](../coverage/blocks.md) for per-operation evidence.
 
-- **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, `processNewBlockHeaders`, and a header path above an entry.
-- **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `MerkleBranch`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
+- **Scope**: Pure and full header codecs, transaction Merkle roots, the partial Merkle tree, `CAuxPow::check`, header proof of work, version gating, contextual header checks, `processNewBlockHeaders`, and a header path above an entry.
+- **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `MerkleBranch`, `PartialMerkleTree`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
 - **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`, `MerkleBranchSound`, `MerkleCoinbaseDepth` and `HeaderPath`.
 - **Key boundaries**: Adjusted time, checkpoint flags, and initial block indexes are caller inputs, and no theorem establishes hash collision resistance (A4, D1).
   Source correspondence to Core's header checks and little-endian, arithmetic-shift host assumptions remain A1 claims.
@@ -274,7 +274,7 @@ The check does not count a branch hash that equals the running hash at a step wi
 That equality can come from the ordinary duplication of an odd level, so the check allows it.
 It does not show that origin, because two equal nodes of an even level give it too.
 `branchCopyStep` and `realPosition` are definitions of the proof library, because Core has no such function.
-Neither is the test of Core's `TraverseAndExtract` for a partial Merkle tree, which is stage 7 of the record.
+They are not the test of equal children in Core's `TraverseAndExtract`, which `extractWalk` specifies for a partial Merkle tree ([the partial Merkle tree](#the-partial-merkle-tree)).
 
 ### The client domain of transactions that are not 64 bytes
 
@@ -360,6 +360,107 @@ A light client does not hold the block, so it cannot establish the first hypothe
 
 By `#print axioms` with Lean `v4.36.0`, `realPosition_of_lt` depends on `propext` and `Quot.sound`.
 `branch_sound`, `branch_position_exact`, `branch_sound_of_length_ne_64`, `checkBlock_branch_sound`, `leafEncodesBranchStep_example`, `not_branchCollision_singleton`, `not_leafEncodesBranchStep_nil` and `realPosition_mod` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+## The partial Merkle tree
+
+`PartialMerkleTree` in `DogeLib.Block.PartialMerkleTree` specifies Core's `CPartialMerkleTree` (D120 and D121), the first lane of stage 7 of [design record 0015](../design/0015-light-client-proofs.md).
+A partial Merkle tree holds a transaction count, a list of hashes and a list of flag bits.
+Core gives it to a light client in the `merkleblock` message and in the result of `gettxoutproof` (D122).
+`MerkleBlock` specifies `CMerkleBlock`: a full header and a tree.
+
+The module has definitions and the laws of its codec.
+It has no theorem about the extractor.
+The four targets of the record for the partial Merkle tree are not proved: `extractMatches_build`, `extractMatches_build_rejects`, `extractMatches_empty` and `extractMatches_branch`.
+So no theorem says that the extractor accepts a built tree, or that a match has a branch to the root.
+No theorem says that a match is a transaction of a block.
+
+**The codec.** `PartialMerkleTree.read` reads the 32-bit count, the vector of hashes and a vector of flag bytes (D121, lines 87 to 98).
+Each vector has a canonical CompactSize count of at most `MAX_SIZE`.
+The tree gets eight flag bits for each byte, lowest bit first.
+`PartialMerkleTree.encode` writes the count, the hashes and `(bits.length + 7) / 8` flag bytes (lines 99 to 104).
+The reader accepts a count of 0 and any combination of the three fields, as Core's reader does.
+
+The theorems in `Block.Proofs.PartialMerkleTree` hold for every input:
+
+- `PartialMerkleTree.encode_read`: if the reader returns a tree and a remainder, the input is the encoding of that tree followed by the remainder.
+- `PartialMerkleTree.read_encode`: take a tree with at most `MAX_SIZE` hashes and at most `MAX_SIZE` flag bytes.
+  The reader returns the tree of its encoding with the same count and hashes.
+  Its bits are the bits of the tree, followed by clear bits up to a whole byte.
+  So the round trip does not give the tree itself when its number of bits is not a multiple of 8.
+- `bytesOfBits_bitsOfBytes` and `bitsOfBytes_bytesOfBits`: the two round trips of flag bytes and flag bits.
+- `PartialMerkleTree.build_count`: a built tree has the number of transaction IDs as its count.
+
+The writer follows Core's for a tree with fewer than 2^64 hashes and flag bytes.
+Core holds each list in a vector, whose size is a `size_t`, so Core has no larger tree.
+
+**The builder.** `PartialMerkleTree.build` specifies the constructor from a list of transaction IDs and a match mask (D120, lines 61 to 94 and 134 to 146).
+It returns an adapter error for an input outside the domain of Core's constructor.
+An adapter error is a result of the model, not a failure of Core's extractor:
+
+- `noLeaves`: the list is empty. Core's walk then reads the first entry of an empty vector (lines 62 to 64).
+- `tooManyLeaves`: the list has more than 2^30 entries.
+  `CalcTreeWidth` computes `(nTransactions + (1 << height) - 1) >> height` in 32-bit unsigned arithmetic, with a shift of an `int` (D121, lines 66 to 68).
+  With at most 2^30 leaves, the height loop reads heights up to 30, and no sum reaches 2^32.
+  Above 2^30 leaves it reads `1 << 31`, which is not a value of an `int`.
+  Above 2^31 leaves the sum wraps, and the loop stops at a wrong height.
+  So the model reads no wrapped sum and no shift into the sign bit.
+  No valid block reaches the bound, because the extractor rejects a count above 16,666.
+  Section 16.1 of the record gives this amendment of its section 5.6.
+- `shortMask`: the mask has fewer entries than the list. Core reads one entry for each leaf (lines 81 and 82).
+
+A mask with more entries than the list is in the domain.
+`treeWidth` uses natural-number arithmetic, which equals Core's 32-bit value on the domain of the builder and of the extractor.
+
+Core's builder can make a tree that Core's extractor rejects.
+The builder does not compare the two children of a node, and the extractor does (lines 119 to 125).
+Core's test `pmt_malleability` has such a tree (D123).
+
+**The extractor.** `PartialMerkleTree.extractMatches` specifies `ExtractMatches` (D120, lines 96 to 132 and 150 to 181).
+It differs from Core's code in these points:
+
+- Core returns the null hash for every failure.
+  The model returns one of nine `ExtractError` values: the first failure in Core's order of execution.
+  Core's walk continues after it sets `fBad`. The model stops there, and the verdict is the same.
+- Core's caller cannot tell a root that is the null hash from a failure. In the model such a root is a success.
+- Core clears `vMatch`, and it appends to the caller's `vnIndex` without a clear (line 151).
+  The model returns the matches and the positions of one call.
+- Core holds two counters of the bits and hashes that it read. The walk of the model returns the bits and hashes that it did not read.
+- `fBad` is not a field of the tree. It is state of one call.
+
+The sender of a tree chooses the count, so the height of the tree is the sender's claim.
+The test of the flag bits compares numbers of bytes (lines 175 and 176).
+So the unused bits of the last flag byte are padding, and the extractor accepts each value of them.
+
+Source review connects these definitions to Core, without an all-input equivalence theorem to C++.
+No oracle operation and no Core comparison covers them yet.
+
+`lake test` runs the compiled code against `tests/block/partial-merkle-tree.json`.
+`tests/block/derive_partial_merkle_trees.py` writes that file with hashlib and its own builder, without DogeLib code:
+
+- The rule of Core's `pmt_test1` (D123, lines 33 to 109), on Core's twelve counts from 1 to 4095 and Core's transaction IDs.
+  The 14 masks of each count come from the fixture's own seed, because the fixture does not reproduce Core's random generator.
+  For each of the 168 masks, the built tree has the expected size and SHA-256, and the bytes for counts up to 56.
+  After a write and a read, the extraction gives the root of the full tree and the matched IDs in order.
+  After each of four bit flips of a hash, it does not give that root.
+- Core's `pmt_malleability` (lines 111 to 125): the built tree of Core's twelve IDs fails with `equalChildren`.
+- The `gettxoutproof` result of a node at v1.14.9, from `tests/block/mainnet-txoutproof`.
+  `MerkleBlock` reads its 690 bytes and writes them again.
+  The extraction gives the Merkle root of the header and the one match, and the builder gives the tree of the node.
+- Twelve hand-written trees. Nine have one failure each. Three are accepted: the base tree, its padding with set bits, and the tree of a mask that is longer than the list.
+- The builder errors `noLeaves` and `shortMask`. No test holds more than 2^30 IDs, so `tooManyLeaves` has no case.
+
+These known-answer checks do not run Core.
+The expected bytes come from a Python builder that follows the same source lines.
+So they are not independent of the reading of those lines.
+The node result is: Core at v1.14.9 wrote those bytes.
+
+By `#print axioms` with Lean `v4.36.0`:
+
+| Axioms | Theorems in `Block.Proofs.PartialMerkleTree` |
+| --- | --- |
+| `propext` | `bitsOfByte_length`, `byteOfBits_bitsOfByte`, `bytesOfBits_length` |
+| `propext`, `Quot.sound` | `bitsOfBytes_length`, `byteOfBits_append`, `bytesOfBits_bitsOfByte_append`, `bytesOfBits_bitsOfBytes`, `bitsOfByte_byteOfBits`, `bitsOfBytes_bytesOfBits`, `PartialMerkleTree.read_eq`, `PartialMerkleTree.encode_ofFields`, `PartialMerkleTree.build_count` |
+| `propext`, `Classical.choice`, `Quot.sound` | `readTreeFields_agrees`, `PartialMerkleTree.encode_read`, `PartialMerkleTree.read_encode` |
 
 ## Full headers and the AuxPoW payload
 

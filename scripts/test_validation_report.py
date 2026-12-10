@@ -293,6 +293,7 @@ class Reports(unittest.TestCase):
             'curveproofs-import-boundaries': 'lake -d CurveProofs env lean --run scripts/CheckImportBoundaries.lean --package CurveProofs && bash scripts/test_curve_proofs_boundaries.sh',
             'curveproofs-kernel-replay': 'REPLAY_JOBS=2 bash scripts/replay.sh --package CurveProofs',
             'mathlib-revision': 'python3 -I scripts/check_mathlib_revision.py',
+            'mathlib-revision-self-test': 'python3 -I scripts/test_check_mathlib_revision.py',
             'lean-command-check': 'python3 -I scripts/check_lean_commands.py',
             'lean-command-check-self-test': 'python3 -I scripts/test_check_lean_commands.py',
             'source-and-coverage-review': None,

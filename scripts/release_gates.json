@@ -12,6 +12,7 @@
     "import-boundaries",
     "import-boundary-self-test",
     "mathlib-revision",
+    "mathlib-revision-self-test",
     "curveproofs-build",
     "curveproofs-declaration-check",
     "curveproofs-import-boundaries",

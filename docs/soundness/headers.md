@@ -363,16 +363,14 @@ By `#print axioms` with Lean `v4.36.0`, `realPosition_of_lt` depends on `propext
 
 ## The partial Merkle tree
 
-`PartialMerkleTree` in `DogeLib.Block.PartialMerkleTree` specifies Core's `CPartialMerkleTree` (D120 and D121), the first lane of stage 7 of [design record 0015](../design/0015-light-client-proofs.md).
+`PartialMerkleTree` in `DogeLib.Block.PartialMerkleTree` specifies Core's `CPartialMerkleTree` (D120 and D121), stage 7 of [design record 0015](../design/0015-light-client-proofs.md).
 A partial Merkle tree holds a transaction count, a list of hashes and a list of flag bits.
 Core gives it to a light client in the `merkleblock` message and in the result of `gettxoutproof` (D122).
 `MerkleBlock` specifies `CMerkleBlock`: a full header and a tree.
 
-The module has definitions and the laws of its codec.
-It has no theorem about the extractor.
-The four targets of the record for the partial Merkle tree are not proved: `extractMatches_build`, `extractMatches_build_rejects`, `extractMatches_empty` and `extractMatches_branch`.
-So no theorem says that the extractor accepts a built tree, or that a match has a branch to the root.
-No theorem says that a match is a transaction of a block.
+`Block.Proofs.PartialMerkleTree` has the laws of the codec.
+`Block.Proofs.PartialMerkleTreeExtract` has the four targets of the record about the builder and the extractor.
+No theorem says that a match is a transaction of a block: each theorem below states what it gives.
 
 **The codec.** `PartialMerkleTree.read` reads the 32-bit count, the vector of hashes and a vector of flag bytes (D121, lines 87 to 98).
 Each vector has a canonical CompactSize count of at most `MAX_SIZE`.
@@ -434,8 +432,45 @@ The sender of a tree chooses the count, so the height of the tree is the sender'
 The test of the flag bits compares numbers of bytes (lines 175 and 176).
 So the unused bits of the last flag byte are padding, and the extractor accepts each value of them.
 
+**The four targets.** The theorems hold for every list, mask and tree, with the stated hypotheses.
+None has a hypothesis about the hash.
+
+- `extractMatches_build`: let `build` return the tree `t` for a list of IDs and a mask.
+  Let the list have at most 16,666 IDs, and let `expandsEqualChildren` be false.
+  Then `extractMatches` of `t` returns the Merkle root of `computeMerkleRoot` of the list.
+  It also returns `matchedPairs`: each ID that the mask selects, with its position, in order.
+- `extractMatches_build_rejects`: for such a tree `t`, a list of more than 16,666 IDs gives `tooManyTransactions`.
+  A list within that number with `expandsEqualChildren` true gives `equalChildren`.
+- `extractMatches_empty`: a tree with the count 0 gives `noTransactions`.
+- `extractMatches_branch`: let `extractMatches` of any tree succeed.
+  Then each match has a position below the count of the tree.
+  It has a branch of `treeHeight` of the count hashes, whose fold from the matched ID with that position is the returned root.
+
+`expandsEqualChildren` is a Boolean of the list and the mask, defined in the proof module.
+It is true when some node that the walk of the builder expands has a right child with the hash of its left child.
+It is a condition on computed hashes, not a collision: two equal neighbour IDs give it.
+`extractMatches_of_build` states the three results of a built tree in one equation, so the first two targets cover every tree of the builder.
+The record gave the second target as two sufficient conditions. The theorem also names the failure of each.
+
+The targets have these limits:
+
+- The first two are about trees that `build` returns. Its hypothesis carries the domain of the builder: a nonempty list of at most 2^30 IDs, and a mask with an entry for each ID.
+  A tree from another sender has no such hypothesis.
+- `extractMatches_branch` gives a branch to the returned root, for a tree from any sender.
+  It does not show that the root is the Merkle root of a header, or that a block with that root exists.
+  A caller compares the root with a header, as `verifytxoutproof` does (D122, line 341).
+- With the root of a transaction list, `branch_sound` then gives membership apart from its alternatives ([soundness of a Merkle branch](#soundness-of-a-merkle-branch)).
+  `treeHeight_eq_merkleDepth` says that the length of the branch is `merkleDepth` of the count.
+  The count is the claim of the sender, so that length is the depth of the claim, not of the block.
+  A tree with a wrong count gives a branch of another depth, and `EncodesInnerNode` or `LeafEncodesBranchStep` stays as an alternative.
+
+The companions `calcHash_root`, `treeHeight_spec`, `lt_treeWidth_iff` and `extractWalk_buildWalk` are steps of these proofs.
+`calcHash_root` says that Core's `CalcHash` at the root is the Merkle root of the list.
+
 Source review connects these definitions to Core, without an all-input equivalence theorem to C++.
-No oracle operation and no Core comparison covers them yet.
+The operations `merkle.partial_tree_build` and `merkle.partial_tree_extract` compare them with Core's constructor and `ExtractMatches` on a finite stream ([comparison evidence](../comparison-evidence.md#the-comparison)).
+The comparison covers what Core exposes: one kind of failure, with no match.
+The typed failure of the model is not compared with Core.
 
 `lake test` runs the compiled code against `tests/block/partial-merkle-tree.json`.
 `tests/block/derive_partial_merkle_trees.py` writes that file with hashlib and its own builder, without DogeLib code:
@@ -459,11 +494,11 @@ The node result is: Core at v1.14.9 wrote those bytes.
 
 By `#print axioms` with Lean `v4.36.0`:
 
-| Axioms | Theorems in `Block.Proofs.PartialMerkleTree` |
+| Axioms | Theorems in `Block.Proofs.PartialMerkleTree` and `Block.Proofs.PartialMerkleTreeExtract` |
 | --- | --- |
-| `propext` | `bitsOfByte_length`, `byteOfBits_bitsOfByte`, `bytesOfBits_length` |
-| `propext`, `Quot.sound` | `bitsOfBytes_length`, `byteOfBits_append`, `bytesOfBits_bitsOfByte_append`, `bytesOfBits_bitsOfBytes`, `bitsOfByte_byteOfBits`, `bitsOfBytes_bytesOfBits`, `PartialMerkleTree.read_eq`, `PartialMerkleTree.encode_ofFields`, `PartialMerkleTree.build_count` |
-| `propext`, `Classical.choice`, `Quot.sound` | `readTreeFields_agrees`, `PartialMerkleTree.encode_read`, `PartialMerkleTree.read_encode` |
+| `propext` | `bitsOfByte_length`, `byteOfBits_bitsOfByte`, `bytesOfBits_length`, `treeWidth_zero`, `matchedRange_one`, `parentOfMatch_eq` |
+| `propext`, `Quot.sound` | `bitsOfBytes_length`, `byteOfBits_append`, `bytesOfBits_bitsOfByte_append`, `bytesOfBits_bitsOfBytes`, `bitsOfByte_byteOfBits`, `bitsOfBytes_bytesOfBits`, `PartialMerkleTree.read_eq`, `PartialMerkleTree.encode_ofFields`, `PartialMerkleTree.build_count`, `leavesBelow_succ`, `matchedRange_add`, `matchedRange_eq_nil`, `buildWalk_hashes_le_bits`, `extractMatches_empty` |
+| `propext`, `Classical.choice`, `Quot.sound` | `readTreeFields_agrees`, `PartialMerkleTree.encode_read`, `PartialMerkleTree.read_encode`, `lt_treeWidth_iff`, `treeWidth_le_one_iff`, `treeHeight_spec`, `treeHeight_eq_merkleDepth`, `treeWidth_succ`, `calcHash_merkleLevel`, `calcHash_root`, `buildWalk_hashes_le_leaves`, `extractWalk_buildWalk`, `extractMatches_of_build`, `extractMatches_build`, `extractMatches_build_rejects`, `extractMatches_branch` |
 
 ## Full headers and the AuxPoW payload
 

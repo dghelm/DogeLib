@@ -72,9 +72,14 @@ The hash operations convert exact hex bytes to ByteArray and return twenty diges
 The header operations preserve raw u32 fields and both hash byte orders.
 The header prefix reader maps codec failure to `read/truncated` and returns the exact suffix.
 The Merkle adapter requires exact 32-byte internal-order leaves and rejects arrays larger than 2^31 entries before computation.
+The two operations of the partial Merkle tree take internal-order hashes and the serialized tree.
+The builder operation refuses the inputs outside the domain of `PartialMerkleTree.build`, and the harness refuses the same inputs before it calls Core.
+The extraction operation reports what Core's `ExtractMatches` exposes: a null root is a failure with no match.
+The typed failure of the model is the Lean-only `diagnostic`.
 
 These JSON conversions have no refinement theorem.
 The Core harness calls the pinned hash classes, pure header methods and `ComputeMerkleRoot` directly.
+For the partial Merkle tree it calls the constructor of `CPartialMerkleTree`, its stream operators and `ExtractMatches`.
 Finite fixture and boundary comparisons cover the recorded inputs only.
 They establish no all-input Core equivalence, cryptographic security, AuxPoW validity, scrypt result or full block validity.
 

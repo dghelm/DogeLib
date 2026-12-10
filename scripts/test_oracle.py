@@ -31,6 +31,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from oracle_hash_block import header_fixtures, merkle_fixtures, hash_fixtures, sha1_fixtures
 from oracle_merkle_branch import branch_fixtures, branch_mutations
+from oracle_partial_merkle_tree import pmt_fixtures, pmt_mutations, pmt_request_errors
 
 from oracle_script import adapter_limit_cases
 from oracle_header_pow import fixture_cases, header_pow_sets, CODES, key, EXPECTATIONS
@@ -92,6 +93,28 @@ def check_fixtures(oracle: str) -> int:
             failures += 1
             print(f"FAIL fixture line {line}: got {json.dumps(g)}, expected {json.dumps(e)}")
     print(f"fixtures: {len(expected)} records, {failures} failures")
+    return failures
+
+
+def check_partial_merkle_tree(oracle: str) -> int:
+    """Design record 0015, stage 7: each fixture and mutation of the partial Merkle tree gives the response that
+    scripts/oracle_partial_merkle_tree.py derives without the oracle, the Lean-only diagnostic included."""
+    failures = 0
+    for name, cases in (("partial Merkle tree fixtures", pmt_fixtures()),
+                        ("partial Merkle tree mutations", pmt_mutations()),
+                        ("partial Merkle tree builder domain", pmt_request_errors())):
+        requests = [{**req, "id": i} for i, (req, _) in enumerate(cases)]
+        responses = run_requests(oracle, name, requests)
+        if responses is None:
+            failures += 1
+            continue
+        bad = 0
+        for i, (response, (_, expected)) in enumerate(zip(responses, cases)):
+            if response != {"id": i, **expected}:
+                print(f"FAIL {name} {i}: {json.dumps(response)[:300]}, expected {json.dumps(expected)[:300]}")
+                bad += 1
+        print(f"{name}: {len(cases)} records, {bad} failures")
+        failures += bad
     return failures
 
 
@@ -709,7 +732,7 @@ def main() -> int:
         return 2
     oracle = sys.argv[1]
     failures = (check_fixtures(oracle) + check_sighash_corpus(oracle) + check_tx_corpus(oracle)
-                + check_header_sequences(oracle) + check_contextual(oracle) + check_header_pow(oracle) + check_witness_corpus(oracle) + check_hash_block_fixtures(oracle) + check_process(oracle) + check_script_adapter_limits(oracle) + check_subsidy(oracle) + check_block_check(oracle) + check_contextual_body(oracle) + check_block_validate(oracle))
+                + check_header_sequences(oracle) + check_contextual(oracle) + check_header_pow(oracle) + check_witness_corpus(oracle) + check_hash_block_fixtures(oracle) + check_partial_merkle_tree(oracle) + check_process(oracle) + check_script_adapter_limits(oracle) + check_subsidy(oracle) + check_block_check(oracle) + check_contextual_body(oracle) + check_block_validate(oracle))
     print("PASS" if failures == 0 else f"FAIL: {failures} failures")
     return 0 if failures == 0 else 1
 

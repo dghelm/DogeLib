@@ -240,6 +240,22 @@ The three conclusions together do not give these facts about the transaction:
 They also give no fact about the future: a node can replace the path by a path with more work.
 So DogeLib makes no claim about confirmations, finality or membership of the best chain.
 
+### A client with a partial Merkle tree
+
+Core gives a light client a partial Merkle tree, not a single branch: in the `merkleblock` message and in the result of `gettxoutproof`.
+`PartialMerkleTree.extractMatches` specifies Core's `ExtractMatches`, which returns a root and the matched transaction IDs with their positions.
+`extractMatches_branch` reduces each match to a single branch.
+The match has a position below the count of the tree.
+It also has a branch of the height of the tree that folds to the returned root.
+So conclusion 2 applies to each match, with the alternatives of `branch_sound`.
+
+A client has two more obligations with a tree:
+
+- It compares the returned root with the Merkle root of a header that passed conclusion 1. The extractor compares the root with nothing.
+- It treats the count of the tree as a claim of the sender. The height of the tree comes from that count, and no header holds it.
+
+[The partial Merkle tree](soundness/headers.md#the-partial-merkle-tree) states the theorems and their limits.
+
 ### The example
 
 The library `LightClient` of [`tests/downstream`](../tests/downstream/) is a worked example on mainnet data.

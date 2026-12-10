@@ -6,6 +6,7 @@ public import DogeLib.Block.ContextualBody
 public import DogeLib.Block.Header
 public import DogeLib.Block.Merkle
 public import DogeLib.Block.MerkleBranch
+public import DogeLib.Block.PartialMerkleTree
 public import DogeLib.Block.ContextualCheck
 public import DogeLib.Block.HeaderSequence
 public import DogeLib.Block.Subsidy
@@ -17,6 +18,7 @@ public import DogeLib.Work.Exports.Oracle
 
 The adapter exposes the pure header codec, block hash and transaction Merkle computation.
 `merkle.branch` and `merkle.root_from_branch` expose the builder and the fold of a Merkle branch (D42, lines 139 to 156).
+`merkle.partial_tree_build` and `merkle.partial_tree_extract` expose the builder and `ExtractMatches` of a partial Merkle tree (D120 and D121).
 SOURCES.md D10, D40 and D42 name the pinned Core functions.
 `docs/oracle.md` defines the JSON contract and the Merkle leaf bound.
 The full-header operations also expose the AuxPoW and header proof-of-work checks.
@@ -123,6 +125,74 @@ def merkleRootFromBranchOp : Operation where
     let branch ← argHashes fields "branch_hex"
     let index ← argU32 fields "index"
     return Json.mkObj (hashFields "root" (merkleRootFromBranch leaf branch index))
+
+/-- Argument `key` as an array of booleans. -/
+def argBools (fields : Args) (key : String) : Except Failure (List Bool) := do
+  let .arr entries ← arg fields key | throw (.request s!"{key} must be an array")
+  entries.toList.zipIdx.mapM fun (entry, index) => do
+    let entryKey := s!"{key}[{index}]"
+    Work.Exports.argBool (Std.TreeMap.Raw.ofList [(entryKey, entry)]) entryKey
+
+/--
+Build a partial Merkle tree with `PartialMerkleTree.build`, and give its serialization.
+The three inputs outside the domain of the builder are request errors: an empty list, more than 2^30 IDs, and a mask with fewer entries than the list.
+A mask with more entries than the list is accepted.
+-/
+def partialTreeBuildOp : Operation where
+  name := "merkle.partial_tree_build"
+  args := ["txids_hex", "mask"]
+  run fields := do
+    let txids ← argHashes fields "txids_hex"
+    let mask ← argBools fields "mask"
+    match PartialMerkleTree.build txids mask with
+    | .error .noLeaves => throw (.request "txids_hex must have at least one entry")
+    | .error .tooManyLeaves => throw (.request "txids_hex must have at most 2^30 entries")
+    | .error .shortMask => throw (.request "mask must have an entry for each entry of txids_hex")
+    | .ok tree => return Json.mkObj [("tree_hex", .str (hexOf tree.encode))]
+
+/-- The name of an `ExtractError`, for the Lean-only field `diagnostic`. -/
+def extractErrorName : ExtractError → String
+  | .noTransactions => "no_transactions"
+  | .tooManyTransactions => "too_many_transactions"
+  | .tooManyHashes => "too_many_hashes"
+  | .tooFewBits => "too_few_bits"
+  | .bitsExhausted => "bits_exhausted"
+  | .hashesExhausted => "hashes_exhausted"
+  | .equalChildren => "equal_children"
+  | .unusedBits => "unused_bits"
+  | .unusedHashes => "unused_hashes"
+
+/--
+Read one partial Merkle tree that is all of the bytes, and run `PartialMerkleTree.extractMatches` on it.
+
+The result follows what Core's `ExtractMatches` exposes, which returns the null hash for every failure.
+`extracted` is true exactly when the model succeeds with a root that is not the null hash.
+Then the result has the root in both byte orders and each match with its position.
+Otherwise it has no root and no match.
+`diagnostic` is Lean-only: the name of the `ExtractError`, `null_root` for a success whose root is the null hash, or null.
+A comparison with Core does not read it.
+-/
+def partialTreeExtractOp : Operation where
+  name := "merkle.partial_tree_extract"
+  args := ["tree_hex"]
+  run fields := do
+    let bs ← argHex fields "tree_hex"
+    match PartialMerkleTree.decodeComplete bs with
+    | .error (.read e) => throw (.spec (Serialization.Exports.readErrorJson e))
+    | .error (.trailingBytes n) =>
+      throw (.spec (Json.mkObj [("kind", "trailing_bytes"), ("count", natJson n)]))
+    | .ok tree =>
+      let failed (diagnostic : String) : Json :=
+        Json.mkObj [("extracted", .bool false), ("matches", .arr #[]), ("diagnostic", .str diagnostic)]
+      match tree.extractMatches with
+      | .error e => return failed (extractErrorName e)
+      | .ok result =>
+        if result.root = Hash256.zero then return failed "null_root"
+        else
+          return Json.mkObj ([("extracted", .bool true),
+            ("matches", .arr (result.matched.map (fun (id, index) =>
+              Json.mkObj [("txid_hex", .str (hexOf id.val)), ("index", natJson index.toNat)])).toArray),
+            ("diagnostic", .null)] ++ hashFields "root" result.root)
 
 /-- The explicit transaction mode of a full-header or payload reader. -/
 def argMode (fields : Args) : Except Failure TxReadMode := do
@@ -562,7 +632,7 @@ def blockCheck : Operation where
 
 /-- The block, Merkle, header proof-of-work, subsidy and check operations of the oracle. -/
 def operations : List Operation := [readHeader, encodeHeader, hashHeader, computeMerkle,
-  merkleBranchOp, merkleRootFromBranchOp,
+  merkleBranchOp, merkleRootFromBranchOp, partialTreeBuildOp, partialTreeExtractOp,
   scryptHash, readBlockHeader, checkAuxPow, checkPow, checkHeaderVersion, contextualCheck,
   contextualCheckBody, versionBitsStateOp, headerSequence, blockSubsidy, txCheck, blockCheck]
 

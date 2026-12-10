@@ -4,6 +4,7 @@ DogeLib needs [elan](https://github.com/leanprover/elan), which installs the Lea
 The root DogeLib package uses Lean core and has no Lake dependencies.
 Downstream projects that require it do not fetch Aeneas or Mathlib.
 The optional package under `Refinement/` owns those dependencies and the Rust refinement library.
+The optional package under `CurveProofs/` requires Mathlib alone, for proofs about the arithmetic of the signature verifier ([design record 0016](docs/design/0016-verifier-arithmetic-proofs.md)).
 
 ## Build and check
 
@@ -35,6 +36,20 @@ Production CI uses the default command.
 The check inspects the built Refinement oleans.
 After local edits, rebuild both packages in this order before running the default declaration check.
 This sequence prevents the check from reading stale refinement artifacts.
+
+The package `CurveProofs/` has its own sequence, after `lake build --wfail`:
+
+```bash
+lake -d CurveProofs exe cache get
+lake -d CurveProofs build --wfail
+lake exe check-decls --package CurveProofs
+lake -d CurveProofs env lean --run scripts/CheckImportBoundaries.lean --package CurveProofs
+REPLAY_JOBS=2 bash scripts/replay.sh --package CurveProofs
+```
+
+The default `lake exe check-decls` does not read that package, and `--package CurveProofs` does not check DogeLib's inventory or `Refinement`.
+The two commands together cover the production inventory.
+The package check fails if the package is unbuilt, and it names the reason.
 
 Do not build Mathlib from source on a shared machine.
 Its cached dependency directory occupies about 7.2 GiB per worktree, measured with this toolchain.
@@ -174,6 +189,8 @@ It also accepts a theorem that the imports hold with the same name, type, univer
 
 The replay uses the same kernel as Lean, so it does not check the kernel itself.
 It does not replay the modules under `Refinement/` ([What C3 still leaves open](SOUNDNESS.md#what-c3-still-leaves-open)).
+`scripts/replay.sh --package CurveProofs` replays the modules of the optional package `CurveProofs/`, with the environment of `lake -d CurveProofs env`.
+The modules of Mathlib are imports of that replay, and they are not replayed.
 
 The script replays every module: the root `DogeLib.lean` and each `.lean` file under `DogeLib/`.
 With the argument `tests/ProposalExamples` it replays the test-only library of the proposal examples, the root `tests/ProposalExamples.lean` and each file under `tests/ProposalExamples/`.
@@ -227,7 +244,7 @@ Run the same checks locally:
 Refinement/Rust/setup-tools.sh
 Refinement/Rust/regenerate.sh --check
 cargo +nightly-2026-11-25 test --locked --manifest-path Refinement/Rust/Cargo.toml --jobs 4
-lake env lean --run scripts/CheckRefinementImports.lean
+lake env lean --run scripts/CheckImportBoundaries.lean
 ```
 
 The last command rejects Aeneas, Mathlib or `Refinement` in the specification, proof and oracle libraries' transitive imports.

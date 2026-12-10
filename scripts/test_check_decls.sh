@@ -293,4 +293,28 @@ else
 fi
 mv "$WORK/refinement-lakefile" Refinement/lakefile.lean
 
+# The mode of the optional package CurveProofs (design record 0016, section 8.3).
+# These cases need no build of the package: a built root module is moved away for the test.
+trap 'mv "$WORK/curve-proofs.olean" "$curve_olean" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+curve_olean=CurveProofs/.lake/build/lib/lean/CurveProofs.olean
+mv "$curve_olean" "$WORK/curve-proofs.olean" 2>/dev/null || true
+if lake exe check-decls --package CurveProofs >"$WORK/curve-unbuilt" 2>&1; then
+  echo "FAIL: the package check passed without the built package"; FAIL=1
+elif grep -q '^check-decls: CurveProofs package unbuilt:' "$WORK/curve-unbuilt"; then
+  echo "ok:   the package check fails closed on an unbuilt CurveProofs package"
+else
+  echo "FAIL: the unbuilt CurveProofs package was not explained"; cat "$WORK/curve-unbuilt"; FAIL=1
+fi
+mv "$WORK/curve-proofs.olean" "$curve_olean" 2>/dev/null || true
+for arguments in "--package Other" "--package" "--package CurveProofs --skip-refinement" \
+    "--package CurveProofs --scope DogeLib.Block" "--package CurveProofs DogeLib.Block"; do
+  # shellcheck disable=SC2086
+  lake exe check-decls $arguments >"$WORK/curve-usage" 2>&1
+  if [ "$?" -eq 2 ] && grep -q '^check-decls: --package' "$WORK/curve-usage"; then
+    echo "ok:   check-decls $arguments is refused"
+  else
+    echo "FAIL: check-decls $arguments was not refused"; cat "$WORK/curve-usage"; FAIL=1
+  fi
+done
+
 exit "$FAIL"

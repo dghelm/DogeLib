@@ -7,9 +7,11 @@ A metaprogram can store a constant that the kernel never checked, or a changed c
 compiled module. This check is a review aid on the source, and it runs on pull requests. It is not a
 proof that no code runs while Lean builds the libraries.
 
-The modules are the Lean files of the libraries DogeLib and ProposalExamples, and the Refinement
-sources: `DogeLib.lean`, `DogeLib/`, `tests/ProposalExamples.lean`, `tests/ProposalExamples/`,
-`Refinement/Refinement.lean` and `Refinement/Refinement/`.
+The modules are the Lean files of the libraries DogeLib and ProposalExamples, and the sources of the
+two optional packages: `DogeLib.lean`, `DogeLib/`, `tests/ProposalExamples.lean`,
+`tests/ProposalExamples/`, `Refinement/Refinement.lean`, `Refinement/Refinement/`,
+`CurveProofs/CurveProofs.lean` and `CurveProofs/CurveProofs/`. The lakefile and the build directory
+of a package are not library modules, and the check does not read them.
 
 It reports three kinds of finding, each from a fixed list:
 
@@ -55,6 +57,8 @@ LIBRARIES = [
     "tests/ProposalExamples",
     "Refinement/Refinement.lean",
     "Refinement/Refinement",
+    "CurveProofs/CurveProofs.lean",
+    "CurveProofs/CurveProofs",
 ]
 
 ALLOWLIST = ROOT / "scripts" / "check_lean_commands_allowlist.txt"

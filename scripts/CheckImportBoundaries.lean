@@ -1,10 +1,12 @@
 import Lean
 
 /-!
-Check the import boundaries of the root package.
+Check the import boundaries of the root package and of the two optional packages.
 
-The baseline libraries, `DogeLib`, `Proofs` and `Exports`, must not import the refinement dependencies or a proposed revision under `DogeLib.Proposals`.
-The proposal libraries, `Proposals`, `ProposalProofs` and `ProposalExports`, must not import the refinement dependencies.
+The baseline libraries, `DogeLib`, `Proofs` and `Exports`, must not import the dependencies of an optional package or a proposed revision under `DogeLib.Proposals`.
+The proposal libraries, `Proposals`, `ProposalProofs` and `ProposalExports`, must not import the dependencies of an optional package.
+The optional packages are `Refinement/` and `CurveProofs/` (design record 0016, section 5), and their dependencies are the prefixes of `optionalPrefixes`.
+
 `ProposalExports` is under `DogeLib.Proposals`, so a baseline library that imports it fails the first rule.
 Design record 0007, section 4, sets the boundary for proposals, and design record 0011, decision 10, adds `ProposalExports`.
 The specification, `DogeLib`, and the export libraries, `Exports` and `ProposalExports`, must not import a module of a proof library.
@@ -18,12 +20,29 @@ With module names as arguments, the check loads those modules as roots instead o
 A module under `DogeLib.Proposals` is a proposal root, and any other module is a baseline root.
 The check applies the rule of its kind and the proof rule to each of those modules.
 `scripts/test_import_boundaries.sh` uses that form to plant a forbidden import.
+
+With `--package CurveProofs` or `--package Refinement`, the check applies the rules of that optional package instead.
+Run that form through the package, so that its modules are on the search path:
+
+    lake -d CurveProofs env lean --run scripts/CheckImportBoundaries.lean --package CurveProofs
+    lake -d Refinement env lean --run scripts/CheckImportBoundaries.lean --package Refinement
+
+No module of `CurveProofs` may import `Aeneas`, `AeneasMeta`, `Refinement`, `DogeLib.Proposals` or `ProposalExamples`.
+No module of `Refinement` may import `CurveProofs`.
+Module names after the package load those modules as roots instead of the root module of the package.
+`scripts/test_curve_proofs_boundaries.sh` uses that form to plant a forbidden import in the package.
 -/
 
 open Lean
 
-/-- The module prefixes that the refinement package owns. -/
-def refinementPrefixes : List Name := [`Aeneas, `AeneasMeta, `Mathlib, `Refinement]
+/-- The module prefixes that the two optional packages own. No library of the root package may import one. -/
+def optionalPrefixes : List Name := [`Aeneas, `AeneasMeta, `Mathlib, `Refinement, `CurveProofs]
+
+/-- The prefixes that a module of an optional package must not import, or `none` for another name. -/
+def packageForbidden : String → Option (List Name)
+  | "CurveProofs" => some [`Aeneas, `AeneasMeta, `Refinement, `DogeLib.Proposals, `ProposalExamples]
+  | "Refinement" => some [`CurveProofs]
+  | _ => none
 
 /-- The roots of the baseline libraries. -/
 def baselineRoots : List Name := [`DogeLib, `DogeLib.Proofs, `DogeLib.Exports]
@@ -61,8 +80,31 @@ partial def closure (env : Environment) (roots : List Name) : NameSet := Id.run 
 def forbiddenImports (env : Environment) (roots forbidden : List Name) : Array Name :=
   ((closure env roots).toArray.filter fun m => forbidden.any (·.isPrefixOf m)).qsort Name.lt
 
+/-- The rules of an optional package: load its root module, or the given modules, and reject the forbidden prefixes. -/
+unsafe def checkPackage (package : String) (modules : List String) : IO UInt32 := do
+  let some forbidden := packageForbidden package
+    | IO.eprintln s!"unknown package {package}: expected CurveProofs or Refinement"
+      return 2
+  initSearchPath (← findSysroot)
+  enableInitializersExecution
+  let roots := if modules.isEmpty then [package.toName] else modules.map String.toName
+  let env ← importModules (roots.toArray.map fun m => { module := m }) {} (loadExts := true) (level := .private)
+  let bad := forbiddenImports env roots forbidden
+  for m in bad do
+    IO.eprintln s!"forbidden import in the package {package}: {m}"
+  unless bad.isEmpty do
+    return 1
+  IO.println s!"import boundaries: {roots} of the package {package} import no module of {forbidden}"
+  return 0
+
 /-- Load the libraries and reject the forbidden prefixes in their transitive imports. -/
 unsafe def main (args : List String) : IO UInt32 := do
+  if let "--package" :: rest := args then
+    match rest with
+    | package :: modules => return ← checkPackage package modules
+    | [] =>
+      IO.eprintln "usage: --package CurveProofs|Refinement [Module ...]"
+      return 2
   let manifest ← IO.FS.readFile "lake-manifest.json"
   let json ← match Json.parse manifest with
     | .ok json => pure json
@@ -81,12 +123,12 @@ unsafe def main (args : List String) : IO UInt32 := do
     else (baselineRoots, proposalRoots)
   let loaded := if custom then given else roots ++ proposals ++ proofFreeRoots
   let env ← importModules (loaded.toArray.map fun m => { module := m }) {} (loadExts := true) (level := .private)
-  let baselineBad := forbiddenImports env roots (refinementPrefixes ++ [`DogeLib.Proposals] ++ testPrefixes)
+  let baselineBad := forbiddenImports env roots (optionalPrefixes ++ [`DogeLib.Proposals] ++ testPrefixes)
   for m in baselineBad do
     IO.eprintln s!"forbidden import in a baseline library: {m}"
-  let proposalRefinement := forbiddenImports env proposals refinementPrefixes
+  let proposalRefinement := forbiddenImports env proposals optionalPrefixes
   for m in proposalRefinement do
-    IO.eprintln s!"forbidden refinement dependency in a proposal library: {m}"
+    IO.eprintln s!"forbidden dependency of an optional package in a proposal library: {m}"
   let proposalTest := forbiddenImports env proposals testPrefixes
   for m in proposalTest do
     IO.eprintln s!"forbidden test import in a proposal library: {m}"
@@ -98,7 +140,7 @@ unsafe def main (args : List String) : IO UInt32 := do
   unless baselineBad.isEmpty && proposalBad.isEmpty && proofBad.isEmpty do
     return 1
   if custom then
-    IO.println s!"import boundaries: {roots} import no refinement dependency, no module of DogeLib.Proposals or ProposalExamples and no proof module; {proposals} import no refinement dependency, no module of ProposalExamples and no proof module"
+    IO.println s!"import boundaries: {roots} import no dependency of an optional package, no module of DogeLib.Proposals or ProposalExamples and no proof module; {proposals} import no dependency of an optional package, no module of ProposalExamples and no proof module"
   else
-    IO.println "import boundaries: the root package has no dependencies; DogeLib, Proofs and Exports import neither refinement dependencies, DogeLib.Proposals nor ProposalExamples; Proposals, ProposalProofs and ProposalExports import neither refinement dependencies nor ProposalExamples; DogeLib, Exports and ProposalExports import no proof module"
+    IO.println "import boundaries: the root package has no dependencies; DogeLib, Proofs and Exports import neither dependencies of an optional package, DogeLib.Proposals nor ProposalExamples; Proposals, ProposalProofs and ProposalExports import neither dependencies of an optional package nor ProposalExamples; DogeLib, Exports and ProposalExports import no proof module"
   return 0

@@ -8,6 +8,8 @@ same text in a comment, a string or a longer name does not. An allowlist entry p
 any edit to the file, such as a second initializer or a continuation of the reviewed one in the first
 column, fails, and so does an unused, repeated or malformed entry. The committed libraries pass with
 the committed allowlist, and the planted forged module of `scripts/replay-fixtures/` fails.
+The default scan reads the sources of the optional package `CurveProofs`: a command planted there
+fails it, and one planted in the package's build directory does not (design record 0016, section 8.4).
 
     python3 -I scripts/test_check_lean_commands.py
 """
@@ -18,6 +20,7 @@ import importlib.util
 import io
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -282,6 +285,36 @@ class Repository(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             status = c.check(c.LIBRARIES, c.ALLOWLIST)
         self.assertEqual(status, 0, out.getvalue())
+
+    def test_the_default_scan_reads_the_curve_proofs_sources(self):
+        self.assertIn("CurveProofs/CurveProofs.lean", c.LIBRARIES)
+        self.assertIn("CurveProofs/CurveProofs", c.LIBRARIES)
+        for planted, status in [
+            ("CurveProofs/CurveProofs/Planted.lean", 1),
+            ("CurveProofs/CurveProofs/Secp256k1/Planted.lean", 1),
+            ("CurveProofs/CurveProofs.lean", 1),
+            # Not library modules: the build directory and the lakefile of the package.
+            ("CurveProofs/.lake/packages/dependency/Planted.lean", 0),
+            ("CurveProofs/lakefile.lean", 0),
+        ]:
+            with self.subTest(planted=planted), tempfile.TemporaryDirectory() as tmp:
+                # An empty copy of each default path, then the planted file.
+                for name in c.LIBRARIES:
+                    entry = Path(tmp) / name
+                    if name.endswith(".lean"):
+                        entry.parent.mkdir(parents=True, exist_ok=True)
+                        entry.write_text("module\n")
+                    else:
+                        entry.mkdir(parents=True, exist_ok=True)
+                path = Path(tmp) / planted
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("module\nrun_cmd pure ()\n")
+                with unittest.mock.patch.object(c, "ROOT", Path(tmp)):
+                    got, out = run(c.LIBRARIES, "")
+                self.assertEqual(got, status, out)
+                if status:
+                    self.assertIn(planted, out)
+                    self.assertIn("run_cmd", out)
 
     def test_the_forged_fixture_fails(self):
         status, out = run(["scripts/replay-fixtures"], "")

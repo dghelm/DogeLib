@@ -49,7 +49,7 @@ Gap D asks whether the use of DogeLib holds together.
 | B6 | Extraction or the Rust toolchain is wrong | `decode_refines` relates the extracted Rust reader model to `decodeBounded`. Charon, Aeneas, library models, the Rust compiler and runtime remain trusted. See [B6](#b6-extraction-and-the-rust-toolchain). | I |
 | C1 | The Lean kernel or its axioms are unsound | `lake exe check-decls` rejects transitive axiom dependencies outside the allowed set, including imported unfinished proofs. Kernel soundness and axiom consistency remain trusted. | P I |
 | C2 | A proof trusts compiled code | `lake exe check-decls` fails on any use | P I |
-| C3 | A declaration reached the environment unchecked | `scripts/replay.sh` replays each module of `DogeLib`, and of the test-only `ProposalExamples`, into the kernel on each push to `main` and every week, and requires each stored constant to equal the replayed one. `Refinement/` is not replayed. `scripts/check_lean_commands.py` reports listed source commands, attributes and names that can run code or write the environment, except in reviewed files that the allowlist pins by digest. The declaration check requires every production module to be reachable from its default roots. See [C3](#c3-declarations-the-kernel-did-not-check). | P I |
+| C3 | A declaration reached the environment unchecked | `scripts/replay.sh` replays each module of `DogeLib`, of the test-only `ProposalExamples` and of the optional package `CurveProofs` into the kernel. It runs on each push to `main` and every week, and it requires each stored constant to equal the replayed one. `Refinement/` and Mathlib are not replayed. `scripts/check_lean_commands.py` reports listed source commands, attributes and names that can run code or write the environment, except in reviewed files that the allowlist pins by digest. The declaration check requires every production module to be reachable from its default roots. See [C3](#c3-declarations-the-kernel-did-not-check). | P I |
 | D1 | A client misuses an operation, such as a prefix decoder where complete consumption is required | Policy: each public operation documents its input domain and consumption contract | R I |
 | D2 | A dependency changes | Source and toolchain pins constrain dependency changes. The root package has no Lake dependencies, while the separate refinement package owns Aeneas and Mathlib. See [D2](#d2-dependency-changes). | P R I |
 | D3 | The fixtures are wrong | Each fixture records its provenance. The NIST CAVP files, Wycheproof P1363 records and Core's `sighash.json` are pinned by digest, and CI checks the pins. Core's test cases are copied into `tests/KnownAnswers/` topic modules with their file and line. | F |
@@ -552,7 +552,7 @@ A changed `isRec`, `isReflexive`, `numNested` or `type` does not, so the replay 
 
 #### The source check
 
-`scripts/check_lean_commands.py` reads the Lean source of `DogeLib`, `ProposalExamples` and `Refinement/Refinement`, and runs in CI on each pull request.
+`scripts/check_lean_commands.py` reads the Lean source of `DogeLib`, `ProposalExamples`, `Refinement/Refinement` and `CurveProofs/CurveProofs`, and runs in CI on each pull request.
 It is a review aid, not a proof that no code runs while Lean builds the libraries.
 It reports each word of three fixed lists in the script:
 
@@ -598,7 +598,10 @@ The replay uses the same kernel as Lean, so it does not check the kernel itself 
 No independent checker, such as one that reads the output of `lean4export`, checks the modules.
 The replay does not include the modules under `Refinement/`, which import Aeneas and Mathlib.
 For those modules C3 is still open.
-The source check covers the Refinement sources of this repository, but not Aeneas or Mathlib.
+
+The replay includes the modules of the optional package `CurveProofs/`, with Mathlib as an import.
+It does not replay a module of Mathlib, so a theorem of that package also rests on the unreplayed modules of Mathlib that it uses.
+The source check covers the `Refinement` and `CurveProofs` sources of this repository, but not Aeneas or Mathlib.
 The replay does not run on pull requests.
 
 ## Gap D: does the use of DogeLib hold together?

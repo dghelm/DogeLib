@@ -8,7 +8,7 @@ public import ProposalExamples.ExampleVersionVerify
 
 Root of the test-only `ProposalExamples` Lake library: the two examples of the framework of design record 0007.
 Neither is a proposal for Dogecoin, and no production library imports this library.
-`scripts/CheckRefinementImports.lean` checks that boundary.
+`scripts/CheckImportBoundaries.lean` checks that boundary.
 
 The examples are negative and positive tests of the framework.
 `ExampleFaultyLocktime` has a deliberate fault, which the compatibility classification and the campaign proposal search must catch, and a corrected variant.

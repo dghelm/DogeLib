@@ -490,6 +490,36 @@ def refinementSearchPath : IO (Except String System.SearchPath) := do
   catch e =>
     return .error s!"refinement package environment unavailable: {e}"
 
+/-- The modules of the optional package `CurveProofs` on disk that the imported environment does not contain.
+The inventory is the root file `CurveProofs/CurveProofs.lean` and every `.lean` file under `CurveProofs/CurveProofs/`.
+The lakefile and the build directory of the package are not in it (design record 0016, section 8.3). -/
+def unreachableCurveProofsModules (env : Environment) : IO (Array Name) := do
+  let files := (← System.FilePath.walkDir "CurveProofs/CurveProofs").push "CurveProofs/CurveProofs.lean"
+  let imported : NameSet := env.header.modules.foldl (fun s m => s.insert m.module) {}
+  let mut missing := #[]
+  for path in files do
+    if path.extension == some "lean" then
+      -- Drop the package directory: `CurveProofs/CurveProofs/Inverse.lean` is the module `CurveProofs.Inverse`.
+      let parts := (path.withExtension "").components.drop 1
+      let n := parts.foldl (fun n c => Name.str n c) .anonymous
+      unless imported.contains n do
+        missing := missing.push n
+  return missing
+
+/-- Resolve the separate package `CurveProofs` without fetching its dependencies when it is unbuilt. -/
+def curveProofsSearchPath : IO (Except String System.SearchPath) := do
+  unless ← System.FilePath.pathExists "CurveProofs/lakefile.lean" do
+    return .error "CurveProofs package unavailable: CurveProofs/lakefile.lean is missing"
+  unless ← System.FilePath.pathExists "CurveProofs/.lake/build/lib/lean/CurveProofs.olean" do
+    return .error "CurveProofs package unbuilt: run lake -d CurveProofs exe cache get, then lake -d CurveProofs build --wfail"
+  try
+    let out ← IO.Process.output { cmd := "lake", args := #["-d", "CurveProofs", "env", "printenv", "LEAN_PATH"] }
+    if out.exitCode != 0 then
+      return .error s!"CurveProofs package environment unavailable: {out.stderr.trimAscii}"
+    return .ok ([System.FilePath.mk "CurveProofs/.lake/build/lib/lean"] ++ System.SearchPath.parse out.stdout.trimAscii.toString)
+  catch e =>
+    return .error s!"CurveProofs package environment unavailable: {e}"
+
 /-! ## The baseline -/
 
 /-- The baseline: one `kind declaration` per line, with `#` comments and blank lines ignored. -/
@@ -500,11 +530,18 @@ def readBaseline (path : System.FilePath) : IO (List (String × Name)) := do
     | [kind, decl] => some (kind, decl.toName)
     | _ => none
 
-/-- Entry point: `check-decls [--skip-refinement] [--scope NAME] [--baseline FILE] [Module ...]`.
+/-- Entry point: `check-decls [--skip-refinement] [--package CurveProofs] [--scope NAME] [--baseline FILE] [Module ...]`.
+`--package CurveProofs` checks the optional package of design record 0016 alone: its scope, its inventory and its search path.
+The default check does not read that package.
 It is `unsafe` because loading the environment extensions runs their initializers.
 The tool itself is not part of the checked scope. -/
 unsafe def run (args : List String) : IO UInt32 := do
-  let usage := "usage: check-decls [--skip-refinement] [--scope NAME] [--baseline FILE] [Module ...]"
+  let usage := "usage: check-decls [--skip-refinement] [--package CurveProofs] [--scope NAME] [--baseline FILE] [Module ...]"
+  -- `--package` is read first, so that the other options keep their parser.
+  let (package, args) := match args.span (· != "--package") with
+    | (before, "--package" :: p :: after) => (some p, before ++ after)
+    | (before, ["--package"]) => (some "", before)
+    | _ => (none, args)
   let rec parse : List String → Name → System.FilePath → List Name → Bool →
       Except String (Name × System.FilePath × List Name × Bool)
     | [], scope, baseline, mods, skip => .ok (scope, baseline, mods.reverse, skip)
@@ -518,7 +555,20 @@ unsafe def run (args : List String) : IO UInt32 := do
     | .error e => do
       IO.eprintln s!"check-decls: {e}\n{usage}"
       return 2
-  let checkProduction := mods.isEmpty && scope == `DogeLib
+  let checkPackage := package.isSome
+  if let some p := package then
+    unless p == "CurveProofs" do
+      IO.eprintln s!"check-decls: --package takes CurveProofs\n{usage}"
+      return 2
+    unless mods.isEmpty && scope == `DogeLib && !skipRefinement do
+      IO.eprintln "check-decls: --package CurveProofs takes no module, no --scope and no --skip-refinement"
+      return 2
+    unless (← System.FilePath.pathExists "CurveProofs/CurveProofs.lean") && (← System.FilePath.isDir "CurveProofs/CurveProofs") do
+      IO.eprintln "check-decls: run --package CurveProofs from the repository root (CurveProofs/CurveProofs.lean and CurveProofs/CurveProofs/ are required)"
+      return 2
+  let scope := if checkPackage then `CurveProofs else scope
+  let mods := if checkPackage then [`CurveProofs] else mods
+  let checkProduction := !checkPackage && mods.isEmpty && scope == `DogeLib
   if skipRefinement && !checkProduction then
     IO.eprintln "check-decls: --skip-refinement applies only to the default production check"
     return 2
@@ -537,7 +587,14 @@ unsafe def run (args : List String) : IO UInt32 := do
       IO.eprintln s!"check-decls: {reason}"
       return 2
     else pure []
-  initSearchPath (← findSysroot) refinementPaths
+  let packagePaths ← if checkPackage then
+    match ← curveProofsSearchPath with
+    | .ok paths => pure paths
+    | .error reason => do
+      IO.eprintln s!"check-decls: {reason}"
+      return 2
+    else pure []
+  initSearchPath (← findSysroot) (refinementPaths ++ packagePaths)
   -- `loadExts := true` is essential: without it the `@[csimp]` table, among others, stays empty.
   -- Lean v4.36.0 `Lean.importModules`: `.private` loads every private proof body.
   -- Exported artifacts alone cannot reveal a theorem's full dependencies.
@@ -551,9 +608,10 @@ unsafe def run (args : List String) : IO UInt32 := do
   if (csimpTheorems env).isEmpty then
     IO.eprintln "check-decls: no @[csimp] theorems visible, so the extensions did not load"
     return 3
-  let missing ← if checkProduction then unreachableModules env (!skipRefinement) else pure #[]
+  let missing ← if checkProduction then unreachableModules env (!skipRefinement)
+    else if checkPackage then unreachableCurveProofsModules env else pure #[]
   for m in missing do
-    IO.eprintln s!"unreachable-module {m}: not imported by the default production roots"
+    IO.eprintln s!"unreachable-module {m}: not imported by the {if checkPackage then "root module of CurveProofs" else "default production roots"}"
   let baseline ← readBaseline baselinePath
   let scopes := if checkProduction then
     (if skipRefinement then [`DogeLib] else defaultScopes) else [scope]
@@ -569,6 +627,7 @@ unsafe def run (args : List String) : IO UInt32 := do
   let nDecls := env.constants.toList.countP fun (n, _) => scopes.any (fun s => inScope env s n)
   let scopeLabel := if checkProduction then
     (if skipRefinement then "DogeLib (Refinement NOT checked)" else "DogeLib and Refinement")
+    else if checkPackage then "CurveProofs (DogeLib inventory and Refinement NOT checked here)"
     else s!"{scope} (production inventory and full Refinement coverage NOT checked)"
   IO.println s!"check-decls: {nDecls} declarations under {scopeLabel}, {findings.size} findings, {findings.size - fresh.size} in the baseline, {fresh.size} new, {stale.length} stale"
   return if missing.isEmpty && fresh.isEmpty && stale.isEmpty then 0 else 1

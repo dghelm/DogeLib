@@ -260,8 +260,21 @@ The two agree on every affine point, and `verify` rejects the key at infinity wi
 The arithmetic adapts EthLib at `bb6dfe55198243682bc2eaf94611af2dbce1be6f` without changes to its formulas (SOURCES.md E7 to E11).
 The source argument for Core's verification equation is design record 0005, section 4.3.
 That argument requires parsed points and scalars, and is not an equivalence theorem about the arithmetic implementation or Core's compiled code.
-No general theorem here proves primality, the group law, inverses, square roots, scalar multiplication or the Jacobian formulas.
-EthLib's Mathlib-dependent proofs are outside this adaptation.
+No theorem of the baseline library proves primality, the group law, inverses, square roots, scalar multiplication or the Jacobian formulas.
+
+The optional package `CurveProofs` proves two of these, with Mathlib ([design record 0016](../design/0016-verifier-arithmetic-proofs.md), stage 0).
+`Fp.modulus_prime` and `Fn.modulus_prime` state that `p` and `n` are prime, by Pratt certificates that the kernel evaluates.
+`Fin.inverse_val` states that the Euclidean inverse is the inverse of `ZMod m` for a prime `m`.
+`Fn.inv_mul_cancel` gives `a * Fn.inv a = 1` for each nonzero scalar, `Fn.inv_zero` gives `Fn.inv 0 = 0`, and `Fp` has the same pair.
+These proofs adapt EthLib's proofs at the pinned commit (SOURCES.md E12 to E15).
+
+The theorems are in an optional package.
+A build of the baseline does not check them, and a consumer gets them only with the package and its Mathlib dependency.
+A reader of them also trusts Mathlib's definitions of `ZMod` and `Nat.Prime` at the pinned revision.
+The kernel replay covers the modules of the package, not the modules of Mathlib.
+
+The group law, the Jacobian formulas, scalar multiplication and the square root have no theorem yet.
+They are later stages of the record, which need a further maintainer decision.
 No theorem states that SEC 1 signing produces a signature that this verifier accepts.
 
 There is no unforgeability or constant-time claim.

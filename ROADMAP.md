@@ -123,26 +123,30 @@ Adoption of the record establishes no result.
 
 ### The optional package of verifier arithmetic proofs
 
-[Design record 0016](docs/design/0016-verifier-arithmetic-proofs.md) defines an optional Lake package with Mathlib for the arithmetic of `Ecdsa.verify`.
-The package would prove that `Fn.inv`, `Point.mulAdd` and the Jacobian formulas compute the group law of secp256k1.
-Most proofs would be adapted from EthLib at the pinned commit.
+[Design record 0016](docs/design/0016-verifier-arithmetic-proofs.md) defines an optional Lake package with Mathlib, `CurveProofs/`, for the arithmetic of `Ecdsa.verify`.
+The package proves that `Fn.inv`, `Point.mulAdd` and the Jacobian formulas compute the group law of secp256k1.
+It proves that `Ecdsa.verify` accepts exactly when the equation of SEC 1 holds in that group.
+Most proofs are adapted from EthLib at the pinned commit.
 It is not a proof of libsecp256k1's C code.
-
-The maintainer adopted it on 2026-12-10, with all 14 decisions of its section 14.
-Adoption authorized stage 0 only.
-On 2026-12-10 the maintainer authorized stages 1 to 4 from the measurements of stage 0 (decision 13), with one pull request for each stage.
-Stage 5, the square root, still needs a maintainer decision.
-
-Stage 0, the feasibility stage, is implemented.
-It has the package `CurveProofs/`, its gates, and the proofs of the inverse and of the primality of `p` and `n` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
-Its pull request has the measurements against the stop rule.
-
-Stage 1, the Jacobian formulas, is implemented: `Jacobian.double_spec`, `add_spec`, `toPoint_mulBits` and `toPoint_mulAdd` ([coverage](docs/coverage/cryptography.md#jacobian-arithmetic-and-modular-inverse)).
-Stage 2, the secp256k1 curve, is implemented: `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
-Stage 3, the order of the group, is implemented: `card_point` and `Point.addOrderOf_generator` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
-Stage 4, the verification equation, is implemented: `Ecdsa.verify_iff`, `verify_neg_s`, `verify_sign` and `Script.coreVerify_iff` ([coverage](docs/coverage/cryptography.md#ecdsa-scalar-verification)).
-Stages 0 to 4 are complete.
 That Core's `secp256k1_ecmult` computes the same group element stays a source-review claim.
+
+The maintainer adopted the record on 2026-12-10, with all 14 decisions of its section 14.
+Adoption authorized stage 0 only.
+On 2026-12-10 the maintainer authorized stages 1 to 4 from the measurements of stage 0 (decision 13), and then stage 5 (decision 11).
+All six stages are implemented, each in one pull request:
+
+| Stage | Content | Main theorems | Coverage |
+| --- | --- | --- | --- |
+| 0 | The package, its gates, the inverse and the primality of `p` and `n` | `Fin.inverse_val`, `Fp.modulus_prime`, `Fn.modulus_prime`, `Fn.inv_mul_cancel` | [fields and curve](docs/coverage/cryptography.md#secp256k1-fields-and-curve) |
+| 1 | The Jacobian formulas | `Jacobian.double_spec`, `add_spec`, `toPoint_mulBits`, `toPoint_mulAdd` | [Jacobian arithmetic](docs/coverage/cryptography.md#jacobian-arithmetic-and-modular-inverse) |
+| 2 | The secp256k1 curve | `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.toPoint_inj`, `Point.mulAdd_eq` | [fields and curve](docs/coverage/cryptography.md#secp256k1-fields-and-curve) |
+| 3 | The order of the group | `card_point`, `Point.addOrderOf_generator` | [fields and curve](docs/coverage/cryptography.md#secp256k1-fields-and-curve) |
+| 4 | The verification equation | `Ecdsa.verify_iff`, `verify_neg_s`, `verify_sign`, `Script.coreVerify_iff` | [ECDSA scalar verification](docs/coverage/cryptography.md#ecdsa-scalar-verification) |
+| 5 | The square root | `Fp.sqrt_eq_none_iff`, `decompress_eq_none_iff`, `decompress_of_isOnCurve` | [public-key parser](docs/coverage/cryptography.md#secp256k1-public-key-parser) |
+
+The theorems are in the optional package.
+A build of the baseline does not check them, and a consumer gets them only with the package and its Mathlib dependency.
+The pull request of stage 0 has the measurements against the stop rule of the record.
 
 The maintainer also decided on 2026-12-10 that `main` stays without branch protection.
 So the required check of decision 8 is a merge rule, not a setting of the repository.
@@ -151,12 +155,10 @@ Adoption of the record establishes no result.
 
 ### Unscheduled
 
-One other candidate is unscheduled, and it needs an approved scope before work starts:
-
-- **The group law for the verifier's arithmetic.** A Lean proof that DogeLib's point arithmetic, such as `Point.add` and `Point.mulAdd`, implements the group law of secp256k1 ([design record 0005](docs/design/0005-signature-verifier.md), section 4.3).
-  Such a proof says nothing about Core's C code.
-  Agreement of `Point.mulAdd` with Core's `secp256k1_ecmult` stays a matter of source review.
-  The proof needs Mathlib, so it needs an optional package with Mathlib. That package is a separate proposal.
+No candidate is unscheduled.
+The proof of the group law for the verifier's arithmetic is implemented in the optional package `CurveProofs` ([the section above](#the-optional-package-of-verifier-arithmetic-proofs)).
+That proof says nothing about Core's C code.
+Agreement of Core's `secp256k1_ecmult` with the group element stays a matter of source review.
 
 ## Milestones
 

@@ -22,15 +22,13 @@ An element of `Fp` crosses over unchanged.
 - The Euclidean inverse is the field inverse.
 
 `Fn.inv_mul_cancel` and `Fn.inv_zero` state the inverse without a Mathlib type, and `Fp` has the same pair.
-The square root of `Fp` is not in this module (design record 0016, stage 5).
+The square root of `Fp` succeeds exactly on the squares, and then it returns a root (`Fp.sqrt_eq_none_iff`, design record 0016, stage 5).
 ## Source
 
 This file adapts `EthLib/Cryptography/Proofs/Secp256k1/Field.lean` from EthLib, commit `bb6dfe55198243682bc2eaf94611af2dbce1be6f`, under CC0 1.0.
 The adaptation changes the namespace and the imports.
 
-It leaves out the four theorems of the square root: `modulus_mod_four`, `sqrt_mul_self`, `sqrt_isSome` and `sqrt_eq_none_iff`.
-`eq_or_eq_neg_of_mul_self` is in the same part of the source. It is a fact about the field, which the curve proofs use, so it is here.
-The statements and the proofs that it keeps are unchanged.
+The statements and the proofs are unchanged, and the adaptation leaves out no declaration of the source.
 Twelve declarations that had no doc comment have one here.
 `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn` are new.
 -/
@@ -228,6 +226,40 @@ theorem toZMod_pow (a : Fp) (e : Nat) (he : e < 2 ^ 256) : toZMod (a.pow e) = to
 /-- The Euclidean inverse is the field inverse, and both send `0` to `0`. -/
 @[simp] theorem toZMod_inv (a : Fp) : toZMod a.inv = (toZMod a)⁻¹ :=
   Fin.inverse_map toZMod (fun x => (ZMod.natCast_zmod_val (toZMod x)).symm) a
+
+/-- `p = 3 mod 4`, which gives the square root its closed form. -/
+theorem modulus_mod_four : modulus % 4 = 3 := by decide
+
+/-- A root that `sqrt` returns squares to its input. -/
+theorem sqrt_mul_self {a c : Fp} (h : a.sqrt = some c) : toZMod c * toZMod c = toZMod a := by
+  simp only [sqrt] at h
+  split_ifs at h with hc
+  obtain rfl := Option.some.inj h
+  rw [← map_mul, hc]
+
+/-- `sqrt` returns a root of every square. -/
+theorem sqrt_isSome {a : Fp} {b : ZMod modulus} (h : b * b = toZMod a) : ∃ c, a.sqrt = some c := by
+  refine ⟨_, ite_eq_left (toZMod.injective ?_)⟩
+  -- With `a = b^2`, the candidate `a^((p + 1) / 4)` squares to `b^(p + 1)`, which is `b^2`.
+  have h4 := modulus_mod_four
+  rw [map_mul, toZMod_pow _ _ (by decide), ← h, ← pow_two, ← pow_mul, ← pow_two, ← pow_mul]
+  by_cases hb : b = 0
+  · subst hb
+    rw [zero_pow (by omega), zero_pow (by omega)]
+  · rw [show 2 * ((modulus + 1) / 4 * 2) = (modulus - 1) + 2 by omega, pow_add, ZMod.pow_card_sub_one_eq_one hb,
+      one_mul]
+
+/-- `sqrt` fails exactly on the non-squares. -/
+theorem sqrt_eq_none_iff {a : Fp} : a.sqrt = none ↔ ∀ b : ZMod modulus, b * b ≠ toZMod a := by
+  constructor
+  · intro h b hb
+    obtain ⟨c, hc⟩ := sqrt_isSome hb
+    rw [h] at hc
+    cases hc
+  · intro h
+    cases hs : a.sqrt with
+    | none => rfl
+    | some c => exact absurd (sqrt_mul_self hs) (h (toZMod c))
 
 /-- In a field, a square has at most two roots, `c` and `-c`. -/
 theorem eq_or_eq_neg_of_mul_self {c d : ZMod modulus} (h : d * d = c * c) : d = c ∨ d = -c := by

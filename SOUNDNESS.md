@@ -621,6 +621,7 @@ The index is then a position only up to odd duplication.
 `branch_sound` relates the leaf to each list with the resulting root, with three alternatives that DogeLib does not assume false.
 A client can restrict itself to transactions that are not 64 bytes, which is a client domain and not a consensus rule.
 One alternative then stays that a client with a single branch cannot test.
+A second branch for the coinbase, with a test of its fold, removes it and leaves a condition on two digests of the tree.
 [Soundness of a Merkle branch](docs/soundness/headers.md#soundness-of-a-merkle-branch) states the obligations, the domain and that limit.
 
 A client that supplies a block index with an anchor supplies the anchor's height and chain work.

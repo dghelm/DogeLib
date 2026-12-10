@@ -157,8 +157,7 @@ DogeLib has no combined predicate and no theorem that joins the three.
 
 A client meets a hypothesis in one of three ways.
 It runs a check, it brings authenticated information, or it makes an assumption.
-The table gives each hypothesis of the three conclusions, as section 8 of the record lists them.
-It leaves out the one row of that section for the coinbase branch of stage 6:
+The table gives each hypothesis of the three conclusions, as section 8 of the record lists them:
 
 | Hypothesis | Conclusion | Who can establish it |
 | --- | --- | --- |
@@ -176,7 +175,8 @@ It leaves out the one row of that section for the coinbase branch of stage 6:
 | The index of the branch is below `2 ^ branch.length` | 2, for an exact position (`branch_position_exact`) | The client. |
 | No step with index bit 1 has a branch hash equal to the running hash | 2, for an exact position (`branch_position_exact`) | The client. |
 | The base serialization of the transaction is not 64 bytes | 2, against `EncodesInnerNode` | The client, on the transaction that it holds. |
-| No transaction of the block encodes a step of the fold | 2, against `LeafEncodesBranchStep` | Not the client alone. It needs the block or an authenticated depth of the transaction list. Stage 6 of the record proposes a third source, a branch for the coinbase. DogeLib does not have it. |
+| No transaction of the block encodes a step of the fold | 2, against `LeafEncodesBranchStep` | Not the client alone. It needs the block, an authenticated depth of the transaction list, or [a second branch for the coinbase](#a-second-branch-for-the-coinbase) with its own alternatives. |
+| No step of the fold of the coinbase has the coinbase pattern | 2, against `CoinbaseEncodesBranchStep` (`branch_depth_of_coinbase_checked`) | The client, with `branchCoinbaseStep` on the coinbase branch that it holds. |
 | No two named inputs collide | 1, 2 | Nobody. It is an assumption about SHA-256 for those inputs, and DogeLib does not make it. |
 | A block with the root exists, and nodes accept it | 3 | An assumption about the miners of the path. |
 | The path is part of the chain that nodes follow | 3 | An assumption. DogeLib models no chain selection. |
@@ -192,6 +192,39 @@ It also rejects a step with index bit 1 whose branch hash equals the running has
 
 A client that skips one of the two tests is outside the hypotheses of `branch_position_exact`.
 The index is then not shown to be the position of the transaction.
+
+### A second branch for the coinbase
+
+A single branch leaves the alternative `LeafEncodesBranchStep`, which the client cannot test.
+There the branch is longer than the depth of the transaction list, and the root does not hold that depth.
+A second branch gives the depth.
+The client asks for the coinbase of the block with its branch, and it makes four checks:
+
+- The transaction that it got is a coinbase: `Transaction.isCoinBase`.
+- The fold of its ID along its branch with index 0 gives the same Merkle root.
+- The two branches have the same length.
+- `branchCoinbaseStep` is `false` on the fold of the coinbase.
+  So no step of that fold has the pattern of a coinbase at bytes 4 to 40 of its 64 bytes.
+
+`branch_sound_with_coinbase` states what the checks add.
+It takes a transaction list with that root whose first transaction is a coinbase.
+The transaction of the client is then in that list at the position `realPosition`, or one of three statements holds.
+Two are a `BranchCollision`, of the fold of the transaction or of the fold of the coinbase.
+The third is `MerkleCoinbasePattern`, with a coinbase branch that is shorter than the depth.
+
+So the second branch removes `LeafEncodesBranchStep` from the conclusion.
+It also removes `EncodesInnerNode` for the transaction, also when that transaction has 64 bytes.
+It does not remove every alternative.
+`MerkleCoinbasePattern` says that two digests of inputs of the tree hold the start of a coinbase, which fixes 296 bits of them.
+It is a condition on the tree, and a client without the block cannot test it.
+DogeLib does not assume it false.
+
+The last check is the client's own obligation.
+Without it the conclusion has a fourth statement, `CoinbaseEncodesBranchStep`: the coinbase of the block has the 64 bytes of one step of the fold.
+The sender of the branch chooses one of the two hashes of that step.
+A client that skips the check is outside the hypotheses of `branch_sound_with_coinbase`.
+The two obligations for an exact position stay as they are ([soundness](soundness/headers.md#a-second-branch-for-the-coinbase)).
+The example below has no coinbase branch.
 
 ### What the conclusions do not give
 

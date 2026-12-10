@@ -5,7 +5,7 @@ See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and 
 
 - **Scope**: Pure and full header codecs, transaction Merkle roots, `CAuxPow::check`, header proof of work, version gating, contextual header checks, `processNewBlockHeaders`, and a header path above an entry.
 - **Specification modules**: `DogeLib.Block.Header`, `Merkle`, `MerkleBranch`, `AuxPow`, `AuxPowCheck`, `ProofOfWork`, `VersionGate`, `ContextualParams`, `ContextualCheck`, and `HeaderSequence`.
-- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`, `MerkleBranchSound` and `HeaderPath`.
+- **Proof modules**: `DogeLib.Block.Proofs.*` for those modules, and `DogeLib.Block.Proofs.MerkleLeafList`, `MerkleBranchSound`, `MerkleCoinbaseDepth` and `HeaderPath`.
 - **Key boundaries**: Adjusted time, checkpoint flags, and initial block indexes are caller inputs, and no theorem establishes hash collision resistance (A4, D1).
   Source correspondence to Core's header checks and little-endian, arithmetic-shift host assumptions remain A1 claims.
 
@@ -294,7 +294,59 @@ There the 64 bytes belong to a transaction of the list, which the client does no
 The transaction of the client can have any length.
 A single branch gives the client no test for it.
 The record names three sources that can remove it: the block, an authenticated depth, and a branch of the coinbase with the same length.
-The third is stage 6 of the record, and no theorem states it yet.
+The next subsection states the third.
+
+### A second branch for the coinbase
+
+`Block.Proofs.MerkleCoinbaseDepth` is stage 6 of the record (section 5.5).
+A client holds a coinbase `c` and a branch that folds its ID to the root at index 0.
+`branch_depth_of_coinbase` takes a list `ts` with that root whose first transaction is a coinbase `u`.
+One of four statements then holds:
+
+1. The branch has the depth of `ts`, and `c` is `u`.
+2. `BranchCollision` holds for `c` and its branch.
+3. The branch is shorter than the depth.
+   `EncodesInnerNode c ts` holds, and so does `MerkleCoinbasePattern ts`: two digests of inputs of the tree hold the start of a coinbase.
+   That pattern fixes 296 bits of the two digests.
+4. The branch is longer than the depth, and `CoinbaseEncodesBranchStep` holds.
+   The serialization of `u` is the 64 bytes of one step of the fold of `c`.
+   They are the running hash, then the branch hash.
+
+Statements 3 and 4 are conditions on digests, not collisions, and the theorem keeps both as conclusions.
+In statement 4 the running hash ends with the byte 1 and 27 zero bytes, which are 224 bits of one digest.
+The branch hash starts with 5 zero bytes and 4 bytes `0xff`.
+No hypothesis gives the branch hash a preimage, so the sender of the branch can choose it.
+DogeLib does not assume that statement 2, 3 or 4 is false (A4).
+
+The client holds every hash of statement 4, so it can test it.
+`branchCoinbaseStep` is `true` when some step of a fold has the coinbase pattern at bytes 4 to 40 of its 64 bytes.
+A client may call it on the fold of the coinbase and reject such a branch.
+*That test is a third obligation of a client that uses the coinbase branch.*
+`branch_depth_of_coinbase_checked` has the result `false` as a hypothesis, and its conclusion has statements 1, 2 and 3.
+
+`branch_sound_with_coinbase` joins the two branches.
+The branch of the transaction `t` and the branch of the coinbase have the same length.
+Both fold to the root, and the test gives `false`.
+Then `t` is the transaction of `ts` at the real position of its index, or one of three statements holds.
+Two are a `BranchCollision`, of the fold of `t` or of the fold of `c`.
+The third is statement 3 above.
+
+So the second branch removes `LeafEncodesBranchStep` and `EncodesInnerNode t ts` from the conclusion, also for a transaction `t` of 64 bytes.
+It does not remove statement 3, because the client cannot test the digests of a tree that it does not hold.
+The theorem is still conditional on a list with that root whose first transaction is a coinbase.
+
+Each alternative is false on an example.
+`not_coinbaseEncodesBranchStep_nil` gives the empty branch, and `not_merkleCoinbasePattern_nil` gives the empty list.
+`merkleCoinbasePatternCheck` computes `MerkleCoinbasePattern` from the digest of each input of the tree (`merkleCoinbasePatternCheck_iff`).
+The known answer `merkleCoinbasePattern` of `lake test` runs it through the compiled code (B1) on mainnet blocks 145,000 and 1,034,383.
+The result is `false` on both.
+
+`lake test` has no made coinbase with statement 4.
+Such a coinbase needs a double SHA-256 digest with 224 fixed bits, which a search cannot find.
+`branchCoinbaseStep_example` checks the test itself on two fixed steps by kernel evaluation.
+
+By `#print axioms` with Lean `v4.36.0`, `merkleCoinbasePatternCheck_iff` and `not_merkleCoinbasePattern_nil` depend on `propext` and `Quot.sound`.
+`branch_depth_of_coinbase`, `branch_depth_of_coinbase_checked`, `branch_sound_with_coinbase`, `branch_sound_of_length_eq_depth`, `branchCoinbaseStep_example` and `branchFold_cases_position` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ### A block
 

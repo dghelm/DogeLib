@@ -76,7 +76,7 @@ Between X1 and X2, six of the nine proof modules changed.
 | `Proofs/ShortWeierstrass.lean` | 0 | 0 | |
 | `Proofs/PowMod.lean` | 21 | 12 | Documentation only. |
 | `Proofs/Secp256k1/Field.lean` | 3 | 0 | A new lemma `modulus_lt_two_pow`. |
-| `Proofs/Secp256k1/Order.lean` | 3 | 1 | One proof gets a rewrite before `decide +kernel`. |
+| `Proofs/Secp256k1/Order.lean` | 3 | 1 | One proof gets the rewrite `mulBits_eq_jacobian` before `decide +kernel`. That lemma is new at X2 and belongs to the changed definition. |
 | `Proofs/Secp256k1/Ecdsa.lean` | 13 | 0 | A new predicate `IsForgery`. The proofs of X1 are unchanged. |
 | `Proofs/Secp256k1/Curve.lean` | 77 | 8 | Proofs for a changed definition. |
 | `Proofs/Jacobian.lean` | 234 | 13 | Proofs for a changed definition. |
@@ -86,9 +86,14 @@ EthLib commit `e3ba4f466` made `Jacobian` generic over a field representation an
 From X1 to X2, `EthLib/Cryptography/Jacobian.lean` has 99 added and 24 removed lines.
 `Secp256k1/Curve.lean` has 24 added and 7 removed, `Field.lean` has 24 added, and `Ecdsa.lean` has one changed line.
 DogeLib does not have those definitions.
-The four other changed proof modules do not depend on them.
 
-So two proof modules at X2 are not proofs about DogeLib's definitions.
+`Curve.lean` and `Jacobian.lean` are the two substantial changes.
+The change of `Order.lean` is small, and it also depends on the changed definitions.
+Its rewrite uses a lemma of X2 that relates the Montgomery form to the Jacobian computation of X1.
+At X1 the same proof evaluates that computation directly, so an adaptation from X1 does not need the rewrite.
+The changes of `PowMod.lean`, `Field.lean` and `Ecdsa.lean` do not depend on the changed definitions.
+
+So three proof modules at X2 rest on definitions that DogeLib does not have, two of them for most of their text.
 A copy from X2 would also need the changed definitions in the baseline, and a new pin in SOURCES.md.
 Three modules are the same at both commits, and the four small changes are not needed at X1.
 The record proposes X1 as the only source of the adaptation (decision 2).
@@ -433,7 +438,7 @@ The check gets one new mode, `lake exe check-decls --package CurveProofs`:
 
 - Its scope is the prefix `CurveProofs`.
 - Its search path comes from `lake -d CurveProofs env`, as the refinement path does today. It holds the build of the package, of DogeLib and of Mathlib.
-- Its inventory is every `.lean` file under `CurveProofs/`. A file that the root module does not reach is a finding, as for the production inventory.
+- Its inventory is the root file `CurveProofs/CurveProofs.lean` and every `.lean` file under `CurveProofs/CurveProofs/`, as for the replay. A file of that tree that the root module does not reach is a finding. `CurveProofs/lakefile.lean` and the files under `CurveProofs/.lake/` are not in the inventory.
 - It follows each axiom through every dependency. So an unfinished proof in a DogeLib declaration that a theorem of the package uses is also a finding here.
 - Its summary line names what it did not check: `CurveProofs (DogeLib inventory and Refinement NOT checked here)`.
 
@@ -555,6 +560,7 @@ Exit conditions of stage 3:
 Exit conditions of stage 4:
 
 1. `verify_iff`, `verify_neg_s` and the corollary for `coreVerifier` are proved, or the pull request states each change of a statement.
+   If decision 14 includes signing completeness, `verify_sign` is proved too.
 2. SOUNDNESS.md, `docs/soundness/cryptography.md` and COVERAGE.md have the text of section 12.
 3. The evidence columns of COVERAGE.md keep the two achievements apart: the proved Lean arithmetic, and the comparison with Core.
 
@@ -675,7 +681,7 @@ Each row is open.
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
 | 1 | The package | Adopt an optional third package for the verifier arithmetic proofs, with stage 0 first. | Keep the A1 step as a source-review claim with finite evidence. | Open |
-| 2 | The EthLib commit of the adaptation | Copy the nine modules from X1, `bb6dfe5`, the pin of SOURCES.md, whose definitions DogeLib has. Use X2 only as evidence that three unchanged modules build with M1. | Copy from X2, `6d767e7a8`. Two of its proof modules are about changed definitions, so that needs the Montgomery and generic `Jacobian` definitions in the baseline. It also needs a change of the EthLib pin in SOURCES.md, which is a maintainer decision of its own. | Open |
+| 2 | The EthLib commit of the adaptation | Copy the nine modules from X1, `bb6dfe5`, the pin of SOURCES.md, whose definitions DogeLib has. Use X2 only as evidence that three unchanged modules build with M1. | Copy from X2, `6d767e7a8`. Three of its proof modules rest on changed definitions, so that needs the Montgomery and generic `Jacobian` definitions in the baseline. It also needs a change of the EthLib pin in SOURCES.md, which is a maintainer decision of its own. | Open |
 | 3 | Names | Directory and library `CurveProofs`, package `dogelib-curve-proofs`. Rename the boundary script to `scripts/CheckImportBoundaries.lean`. | Another name, such as `VerifierProofs`. Keep the script name. | Open |
 | 4 | The Mathlib revision | `CurveProofs` requires Mathlib directly at M1, the revision of the Refinement manifest. CI requires that the two manifests agree. SOURCES.md records the revision as a pin, which only the maintainer changes. | Get Mathlib through Aeneas, as `Refinement` does. Then the package depends on Aeneas without a use for it. | Open |
 | 5 | Kernel evaluation in proofs | Allow `decide`, `decide +kernel` and `set_option maxRecDepth` in the package, as X1 has them. They add no axiom. | Forbid `decide +kernel`. The order of `G` then needs another proof. | Open |

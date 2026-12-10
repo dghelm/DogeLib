@@ -115,6 +115,15 @@ Stage 3, the header path and its work, is implemented ([header path above an ent
 Stage 5, the downstream example and the client document, is implemented ([a light client](docs/consuming.md#a-light-client)).
 Adoption of the record establishes no result.
 
+### The optional package of verifier arithmetic proofs
+
+[Design record 0016](docs/design/0016-verifier-arithmetic-proofs.md) proposes an optional Lake package with Mathlib for the arithmetic of `Ecdsa.verify`.
+The package would prove that `Fn.inv`, `Point.mulAdd` and the Jacobian formulas compute the group law of secp256k1.
+Most proofs would be adapted from EthLib at the pinned commit.
+It is not a proof of libsecp256k1's C code.
+It is proposed for maintainer review, and every decision of its section 14 is open.
+No stage is started, and the proposal establishes no result.
+
 ### Unscheduled
 
 One other candidate is unscheduled, and it needs an approved scope before work starts:

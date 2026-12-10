@@ -1,7 +1,7 @@
 # Brief of the transaction and signature-hash read
 
-This text is the prompt that produced [the record](../sighash.md).
-It is exact, except that two placeholders replace the local clone paths.
+This text is the prompt template from the 2026-11-11 read, with two placeholders replacing the local clone paths.
+The 2026-12-09 rerun in [sighash.md](../sighash.md) supplied those paths, replaced `865754b` with `91f3b63`, and replaced `2026-11-11` with `2026-12-09`.
 
 ````markdown
 # Model read: Transactions, serialization and legacy signature hashing against Dogecoin Core

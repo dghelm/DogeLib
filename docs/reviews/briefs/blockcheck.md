@@ -1,7 +1,7 @@
 # Brief of the block check read
 
-This text is the prompt that produced [the record](../blockcheck.md).
-It is exact, except that three placeholders replace the DogeLib revision and the local paths.
+This text is the prompt template from the 2026-11-13 read, with three placeholders replacing the DogeLib revision and local paths.
+The 2026-12-09 rerun in [blockcheck.md](../blockcheck.md) supplied those paths, replaced `<DogeLib revision>` with `91f3b63`, and replaced `2026-11-13` with `2026-12-09`.
 
 ````markdown
 # Model read: Block codec, CheckTransaction and CheckBlock against Dogecoin Core

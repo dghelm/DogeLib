@@ -48,9 +48,11 @@ That section is an addendum, not part of the read.
 
 ## Run a read again
 
-Each file in [briefs/](briefs/) is the prompt that produced one record.
-The only change is that placeholders, such as `<DogeLib clone>` and `<Dogecoin Core clone>`, replace the local paths.
-The subsidy brief and the block check brief also have a placeholder for their DogeLib revision.
+Each file in [briefs/](briefs/) stores the prompt of that area's initial read as a template for later reruns.
+Placeholders such as `<DogeLib clone>` and `<Dogecoin Core clone>` replace local paths, except in [briefs/contextualbody.md](briefs/contextualbody.md).
+The subsidy, block check and connect briefs also use `<DogeLib revision>` for the revision.
+The four 2026-12-09 reads reused [briefs/sighash.md](briefs/sighash.md), [briefs/readers.md](briefs/readers.md), [briefs/blockcheck.md](briefs/blockcheck.md) and [briefs/connect.md](briefs/connect.md) as templates with the local paths supplied.
+They ran at a DogeLib `91f3b63` checkout, replacing `865754b` or `<DogeLib revision>` with `91f3b63` and replacing `2026-11-11`, `2026-11-13` and `2026-11-17` with `2026-12-09`.
 
 1. Check out DogeLib and Dogecoin Core at the revisions to compare.
 2. Put the two paths and the DogeLib revision in the brief.

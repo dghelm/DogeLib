@@ -320,7 +320,7 @@ Some affine point `(x, y)` of the curve is `(e / s) G + (r / s) Q`, with `x mod 
 - `Script.coreVerify_iff`: `coreVerify sig key digest` is true exactly when four conditions hold. `isValidPubKey key` holds, and the signature is not empty. `parsePubKey` and `parseDerLax` give a point and two scalars. The equation holds for the point, R and the normalized S. `coreVerifier_eq_some_true_iff` is the same statement for `coreVerifier`.
 - `Ecdsa.verify_sign`: a signature of the formula of SEC 1 v2 §4.1.3 verifies. Take a nonzero private key `d`, a nonce `k`, `R = k G` with the coordinate `x`, `r = x mod n` and `s = k⁻¹ (e + r d)`, with `r` and `s` nonzero. Then `verify (d G) hash r s` is true. The theorem needs no signing operation, and it says nothing about how a signer chooses `k`.
 
-The square root is stage 5, which needs a further maintainer decision.
+The square root is stage 5, which the last paragraphs of this section describe.
 A reader of the Jacobian theorems also trusts Mathlib's definition of the curve, of its points and of their addition.
 
 By `#print axioms` with Lean `v4.36.0` and Mathlib `fc4f59e`, each theorem of the package that this section names depends on `propext`, `Classical.choice` and `Quot.sound`.
@@ -329,6 +329,7 @@ For stage 1 they are `Jacobian.double_spec`, `Jacobian.add_spec`, `Jacobian.toPo
 For stage 2 they are `Point.toPoint_add`, `Point.toPoint_mulAdd`, `Point.isOnCurve_mulAdd`, `Point.toPoint_inj` and `Point.mulAdd_eq`.
 
 For stage 3 they are `Point.addOrderOf_generator`, `card_point`, `nsmul_order`, `Point.toPoint_mul'` and `Point.exists_eq_mul_generator`.
+For stage 5 they are `Fp.sqrt_eq_none_iff`, `decompress_eq_none_iff` and `decompress_of_isOnCurve`.
 For stage 4 they are `Ecdsa.verify_iff`, `Ecdsa.verify_neg_s`, `Ecdsa.verify_sign`, `Script.coreVerify_iff` and `Script.coreVerifier_eq_some_true_iff`.
 None depends on another axiom.
 
@@ -421,8 +422,15 @@ They do not prove that Core's `secp256k1_ecmult` computes the group element on e
 The group arithmetic and the inverse of the Lean side are proved in the optional package, and Core's side is not.
 
 `decompress` relies on `Fp.sqrt`, which returns a root only after it checks the square.
-No theorem says that it finds a root whenever `x^3 + 7` is a square.
-That needs Euler's criterion, and the known answers are its present evidence.
+The optional package `CurveProofs` proves that it finds a root whenever one exists (design record 0016, stage 5).
+`Fp.sqrt_eq_none_iff` states that `Fp.sqrt a` is `none` exactly when `a` has no square root in `ZMod p`, by Euler's criterion with `p = 3 mod 4`.
+`decompress_eq_none_iff` states that `decompress x odd` is `none` exactly when `x^3 + 7` has no square root.
+`decompress_of_isOnCurve` states that, for every affine point `(x, y)` of the curve, `decompress x` with the parity of `y` gives `(x, y)`.
+So no point of the curve is lost by its compressed form, and `decompress_valid` gives the other direction.
+
+These theorems are about the Lean definitions.
+They do not say that `decompress` equals Core's `secp256k1_ge_set_xo_var`, which stays a source-review claim with the known answers as its evidence.
+A build of the baseline does not check them, and a reader of them also trusts Mathlib's `ZMod` at the pinned revision.
 
 The claim covers a 64-bit build of Core, because `parseDerLax` fixes `sizeof(size_t)` at 8 bytes.
 A 32-bit build can differ only on a signature of at least 2^24 bytes (design record 0005, section 3).

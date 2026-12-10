@@ -113,6 +113,7 @@ Its section 12 gives the stages and their exit conditions.
 Stages 1 and 2, the Merkle branch and its soundness, are implemented ([Merkle branch](docs/coverage/blocks.md#merkle-branch)).
 Stage 3, the header path and its work, is implemented ([header path above an entry](docs/coverage/blocks.md#header-path-above-an-entry)).
 Stage 5, the downstream example and the client document, is implemented ([a light client](docs/consuming.md#a-light-client)).
+Stage 7, the partial Merkle tree, has its codec and its definitions ([partial Merkle tree](docs/coverage/blocks.md#partial-merkle-tree)). Its four theorems and its Core comparison are open.
 Adoption of the record establishes no result.
 
 ### Unscheduled

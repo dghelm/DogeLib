@@ -18,6 +18,7 @@ public import DogeLib.Block.Proofs.MerkleBranch
 public import DogeLib.Block.Proofs.MerkleBranchSound
 public import DogeLib.Block.Proofs.MerkleCoinbaseDepth
 public import DogeLib.Block.Proofs.MerkleLeafList
+public import DogeLib.Block.Proofs.PartialMerkleTree
 public import DogeLib.Block.Proofs.ProofOfWork
 public import DogeLib.Block.Proofs.Restrict
 public import DogeLib.Block.Proofs.SigOpCost

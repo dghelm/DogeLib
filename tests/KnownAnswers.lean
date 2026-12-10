@@ -11,6 +11,7 @@ import KnownAnswers.HeaderPow
 import KnownAnswers.HeaderSequence
 import KnownAnswers.Malleability
 import KnownAnswers.MedianTimePast
+import KnownAnswers.PartialMerkleTree
 import KnownAnswers.Proposals
 import KnownAnswers.Script
 import KnownAnswers.Scrypt
@@ -40,6 +41,7 @@ def KnownAnswers.checks : List (String × IO Nat) :=
     KnownAnswers.HeaderSequence.checks,
     KnownAnswers.Malleability.checks,
     KnownAnswers.MedianTimePast.checks,
+    KnownAnswers.PartialMerkleTree.checks,
     KnownAnswers.Proposals.checks,
     KnownAnswers.Script.checks,
     KnownAnswers.Scrypt.checks,

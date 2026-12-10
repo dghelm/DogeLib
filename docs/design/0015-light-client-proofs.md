@@ -1,6 +1,6 @@
 # Light-client proofs
 
-**Status:** Adopted on 2026-12-09, with the decisions of section 14.
+**Status:** Adopted on 2026-12-09, with the decisions of section 14 and the amendment of section 16.
 This record is frozen. Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-09
@@ -361,7 +361,7 @@ So the completeness theorem needs a domain.
 Both builder targets have the same preconditions on the input of the builder:
 
 - The list of leaves is not empty. On an empty list, Core's constructor still starts the walk, and the walk reads a leaf at height 0 (C5, lines 61 to 64 and 134 to 146). C++ leaves that read undefined, so the empty list is outside the builder's domain.
-- The number of leaves is below 2^32, because the count is an `unsigned int` (C6, line 54).
+- The number of leaves is at most 2^30, a conservative limit of the model. Up to that number, every language version that Core's build allows gives the mathematical width (C6, lines 66 to 68). Section 16.1 gives the amendment.
 - The match mask has at least as many entries as the list has leaves. The builder reads one entry for each leaf and no other entry (C5, lines 81 and 82). A shorter mask makes it read past the end.
 
 A definition that refuses an input outside these preconditions returns an adapter error.
@@ -720,3 +720,49 @@ A client that skips one of them is outside the hypotheses of the targets.
 There is no pin change, trust-policy exception, Lean change or fixture change in this record.
 Stage 4 and stage 7 add oracle operations under the 0.x policy.
 Adoption of the record does not establish any proposed theorem, and it does not authorize the merge of a later lane.
+
+## 16. Amendments
+
+### 16.1 The builder's bound on the number of leaves
+
+**Date:** 2026-12-10. **Decision maker:** Maintainer.
+Section 5.6 first gave the builder the precondition that the number of leaves is below 2^32, because the count is an `unsigned int` (C6, line 54).
+The amended precondition is that the number of leaves is at most 2^30.
+The builder returns the adapter error `tooManyLeaves` above it.
+
+The bound is a conservative limit of the model.
+It is the number up to which every language version that Core's build allows gives the mathematical width.
+It is not the limit of Core's defined behaviour.
+
+`CalcTreeWidth` computes `(nTransactions + (1 << height) - 1) >> height` (C6, lines 66 to 68).
+The sum is in 32-bit unsigned arithmetic, and `1 << height` is a shift of an `int`.
+The constructor reads the width at each height from 0 until a width is at most 1 (C5, lines 140 to 142).
+Core's `configure.ac` allows C++11, C++14 and C++17 (lines 60 to 82).
+
+- **At most 2^30 leaves.** The loop reads heights up to 30. No sum reaches 2^32, and no shift reaches the sign bit. The width is the mathematical width in each language version.
+- **From 2^30 + 1 to 2^31 leaves.** The loop reads the height 31 and the shift `1 << 31`. The first wording of C++11 leaves that shift undefined. The corrected rule of [CWG 1457](https://cplusplus.github.io/CWG/issues/1457.html), which C++14 and later contain, defines it through the unsigned type. A build under that rule gives the mathematical width.
+- **Above 2^31 leaves.** The sum wraps modulo 2^32 at some height. Core's width is then not the mathematical width, and the loop stops at another height.
+
+A probe of the expression of `CalcTreeWidth` gave these values with GCC in C++11 mode and in C++17 mode, and with Clang in C++17 mode.
+Each build had the sanitizer of undefined behaviour, which reported nothing.
+The probe computes the width and the height only, and it holds no list of that size:
+
+| Count | Height of the loop | Core's width at that height | Mathematical width at that height |
+| ---: | ---: | ---: | ---: |
+| 2^30 | 30 | 1 | 1 |
+| 2^30 + 1 | 31 | 1 | 1 |
+| 2^31 | 31 | 1 | 1 |
+| 2^31 + 1 | 31 | 0 | 2 |
+| 2^32 − 1 | 1 | 0 | 2^31 |
+
+So the model refuses some inputs for which Core has a defined result on a supported build.
+They are the counts from 2^30 + 1 to 2^31 under the corrected rule.
+The limit keeps the model independent of the language version, and it uses natural-number arithmetic.
+A later decision of the maintainer can raise it to 2^31 with that reading of the shift.
+
+No valid block reaches the bound.
+`ExtractMatches` rejects a count above `MAX_BLOCK_BASE_SIZE / 60`, which is 16,666, before its own height loop (C5, lines 156, 157 and 165 to 167).
+So the extractor needs no such precondition, and both builder targets of section 5.6 keep their conditions on 16,666 leaves.
+
+The amendment narrows the domain of the builder targets `extractMatches_build` and `extractMatches_build_rejects`.
+It changes no other target.

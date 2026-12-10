@@ -2,8 +2,8 @@
 """Self-test of scripts/txoutproof_branch.py, without a node and without DogeLib code.
 
 1. Made trees. For each count from 1 to 9 and each position, the test builds a
-   partial Merkle tree with one match, in the order of Core's `TraverseAndBuild`
-   (src/merkleblock.cpp, lines 78 to 94). The derived branch must be the
+   partial Merkle tree with one match, with the builder of
+   `scripts/partial_merkle_tree.py`. The derived branch must be the
    branch of the full tree, and its fold must give the root. A tree with two
    matches and a tree with no match must fail.
 2. The committed proof. `branch_fixture` accepts it. Each planted fault must
@@ -19,48 +19,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import partial_merkle_tree as pmt
 import txoutproof_branch as tb
-
-
-def compact_size(n):
-    assert n < 253
-    return bytes([n])
 
 
 def build_tree(txids, matches):
     """A serialized partial Merkle tree, with a made 80-byte header before it."""
-    count = len(txids)
-    height = 0
-    while tb.tree_width(count, height) > 1:
-        height += 1
-    bits, hashes = [], []
-
-    def node(level, pos):
-        ids = txids[pos << level:(pos + 1) << level]
-        level_hashes = list(ids)
-        for _ in range(level):
-            if len(level_hashes) % 2:
-                level_hashes.append(level_hashes[-1])
-            level_hashes = [tb.sha256d(level_hashes[i] + level_hashes[i + 1]) for i in range(0, len(level_hashes), 2)]
-        return level_hashes[0]
-
-    def build(level, pos):
-        parent = any(matches[pos << level:(pos + 1) << level])
-        bits.append(1 if parent else 0)
-        if level == 0 or not parent:
-            hashes.append(node(level, pos))
-        else:
-            build(level - 1, 2 * pos)
-            if 2 * pos + 1 < tb.tree_width(count, level - 1):
-                build(level - 1, 2 * pos + 1)
-
-    build(height, 0)
-    flags = bytearray((len(bits) + 7) // 8)
-    for i, bit in enumerate(bits):
-        flags[i // 8] |= bit << (i % 8)
-    header = bytes(80)
-    return (header + count.to_bytes(4, 'little') + compact_size(len(hashes)) + b''.join(hashes)
-            + compact_size(len(flags)) + bytes(flags))
+    return bytes(80) + pmt.build_serialized(txids, matches)
 
 
 def fails(action):

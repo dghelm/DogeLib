@@ -342,7 +342,9 @@ The known answer `merkleCoinbasePattern` of `lake test` runs it through the comp
 The result is `false` on both.
 
 `lake test` has no made coinbase with statement 4.
-Such a coinbase needs a double SHA-256 digest with 224 fixed bits, which a search cannot find.
+Such a coinbase needs a double SHA-256 digest with 224 fixed bits.
+A search for one is far beyond practical cost.
+That is a limit of the construction, not a proof that no such digest exists, and statement 4 stays in the conclusion.
 `branchCoinbaseStep_example` checks the test itself on two fixed steps by kernel evaluation.
 
 By `#print axioms` with Lean `v4.36.0`, `merkleCoinbasePatternCheck_iff` and `not_merkleCoinbasePattern_nil` depend on `propext` and `Quot.sound`.

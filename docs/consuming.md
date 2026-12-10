@@ -11,12 +11,12 @@ A project can check its implementation in two ways:
 
 ## Pin a release
 
-DogeLib publishes releases as git tags, such as `v0.3.0`.
+DogeLib publishes releases as git tags, such as `v0.4.0`.
 [docs/release-notes/](release-notes/) holds the notes of each release, with its breaking changes.
 Pin the commit of a tag, not the tag name, so that the dependency cannot move:
 
 ```bash
-git ls-remote https://github.com/dghelm/DogeLib.git 'refs/tags/v0.3.0^{}'
+git ls-remote https://github.com/dghelm/DogeLib.git 'refs/tags/v0.4.0^{}'
 ```
 
 The output gives the commit of the tag.
@@ -40,6 +40,7 @@ Copy DogeLib's `lean-toolchain` at that commit into the project.
 DogeLib builds only with the toolchain that it pins, and Lake builds a dependency with the toolchain of the project that requires it.
 The root DogeLib package has no Lake dependencies, so the requirement adds no other package.
 The separate package under `Refinement/` owns Aeneas and Mathlib, and a consumer does not require it.
+The separate package under `CurveProofs/` requires Mathlib, and the requirement above does not fetch it either ([the optional package](#the-optional-package-curveproofs)).
 
 Lake builds DogeLib from source on the first build of the project.
 DogeLib publishes no build cache.
@@ -63,6 +64,28 @@ DogeLib uses the Lean module system.
 The files of `tests/downstream/` start with `module` and use `public import`, as DogeLib's own files do.
 A proof that unfolds a DogeLib definition needs the definition's body to be exposed.
 `multisigRecoveryScript_eq_core` in the example checks one such body.
+
+### The optional package `CurveProofs`
+
+`CurveProofs/` is a third Lake package in the repository, for the arithmetic of the signature verifier ([design record 0016](design/0016-verifier-arithmetic-proofs.md)).
+It requires DogeLib from the working tree and Mathlib at the revision of `Refinement/`, and not Aeneas.
+Its theorems state that the Lean arithmetic of `Ecdsa.verify` computes the group law of secp256k1, in Mathlib's group of the curve.
+`Ecdsa.verify_iff` states when `Ecdsa.verify` accepts. R and S must be in range, and the key a point of the curve other than infinity. The equation of SEC 1 must hold in that group.
+
+The theorems are not a proof of libsecp256k1's C code, and they add Mathlib's definitions of the curve to what a reader trusts.
+
+The package is optional, and a build of the root package does not check it.
+Build it in a DogeLib checkout of the pinned commit, after the root package:
+
+```bash
+lake build --wfail
+lake -d CurveProofs exe cache get
+lake -d CurveProofs build --wfail
+lake exe check-decls --package CurveProofs
+```
+
+The second command downloads the Mathlib cache, about 7 GB on disk.
+No package of the repository requires `CurveProofs` from outside it, so the repository has no example of that requirement.
 
 ## Check an implementation in Lean
 
@@ -126,7 +149,7 @@ A comparison with the fixtures is **F**.
 
 These limits often matter to a consumer:
 
-- **The verifier**: `coreVerifier` follows the steps of Core's `CPubKey::Verify`, and theorems cover each step except one. No theorem relates its point arithmetic to libsecp256k1's `secp256k1_ecmult`. Finite comparisons with Core support that step ([the verifier](soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier)).
+- **The verifier**: `coreVerifier` follows the steps of Core's `CPubKey::Verify`, and theorems cover each step except one. No theorem relates its point arithmetic to libsecp256k1's `secp256k1_ecmult`. The optional package `CurveProofs` proves the group law of the Lean side of that step. Source review and finite comparisons with Core support the agreement with Core ([the verifier](soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier)).
 - **Comparisons**: a comparison with Core covers only the inputs that it sent ([B4](../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries)).
 - **Node policy**: DogeLib specifies consensus rules, not the relay and mining policy of a node. For example, the Script coverage lists relay policy as unsupported ([COVERAGE.md](../COVERAGE.md#operations)).
 - **Protocol context**: an operation applies only in the mode, network and era that [SOURCES.md](../SOURCES.md) records for it ([A5](../SOUNDNESS.md#a5-protocol-context)).

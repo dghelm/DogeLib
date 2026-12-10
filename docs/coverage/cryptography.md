@@ -1,6 +1,7 @@
 # Coverage: Cryptography
 
 This file holds the per-operation coverage detail for `Cryptography`: hashes, HMAC-SHA-256, PBKDF2, scrypt, and secp256k1.
+It also lists the theorems of the optional package `CurveProofs` about the secp256k1 arithmetic.
 See [COVERAGE.md](../../COVERAGE.md#operations) for the compact matrix and [COVERAGE.md](../../COVERAGE.md#legend) for field meanings and theorem tags.
 See [docs/soundness/cryptography.md](../soundness/cryptography.md) for theorem hypotheses and boundaries, and [docs/comparison-evidence.md](../comparison-evidence.md) for finite Core comparison counts.
 
@@ -42,7 +43,7 @@ See [docs/soundness/cryptography.md](../soundness/cryptography.md) for theorem h
 - **Theorems**: None in the baseline library. In the optional package `CurveProofs` (design record 0016, stage 0): `Fin.inverse_val`. For a prime `m`, the value of `Fin.inverse a` is the inverse of `a` in `ZMod m`, and 0 for `a = 0`. `Fin.inverse_zero` and `Fin.inverse_one` hold for every nonzero modulus. `euclid_mul` is their step. Stage 1 adds the Jacobian formulas, for a prime `m`, an elliptic curve `y^2 = x^3 + A x + B` over `ZMod m` and `2 ≠ 0`. `Jacobian.double_spec` and `Jacobian.add_spec`: the double and the sum of forms on the curve are on the curve. Their elements in Mathlib's group are twice the element and the sum of the elements. `add_spec` covers a form at infinity, equal points and opposite points. `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`: for `k, l < 2 ^ fuel`, the results are `k • P` and `k • P + l • Q`. `CurveProofs.ShortWeierstrass` restates Mathlib's addition case by case and counts the points of a curve over `ZMod p` (`card_point_eq`). Stage 2 states these results for the secp256k1 curve and `Point.mulAdd` ([Secp256k1 fields and curve](#secp256k1-fields-and-curve), [soundness](../soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier))
 - **Comparison**: Exercised by the ECDSA scalar known answers
 - **Refinement**: None
-- **Excluded**: No theorem in the baseline library: the inverse and Jacobian theorems need the optional package and Mathlib. The theorems for the secp256k1 curve and `Point.mulAdd` are under [Secp256k1 fields and curve](#secp256k1-fields-and-curve). No theorem for `Ecdsa.verify` yet
+- **Excluded**: No theorem in the baseline library: the inverse and Jacobian theorems need the optional package and Mathlib. The theorems for the secp256k1 curve and `Point.mulAdd` are under [Secp256k1 fields and curve](#secp256k1-fields-and-curve), and the theorem for `Ecdsa.verify` is under [ECDSA scalar verification](#ecdsa-scalar-verification)
 
 ## PBKDF2-HMAC-SHA-256
 

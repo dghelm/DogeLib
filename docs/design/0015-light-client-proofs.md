@@ -361,7 +361,7 @@ So the completeness theorem needs a domain.
 Both builder targets have the same preconditions on the input of the builder:
 
 - The list of leaves is not empty. On an empty list, Core's constructor still starts the walk, and the walk reads a leaf at height 0 (C5, lines 61 to 64 and 134 to 146). C++ leaves that read undefined, so the empty list is outside the builder's domain.
-- The number of leaves is at most 2^30. Above that number, the width that Core computes needs a shift into the sign bit of an `int`, or a sum that wraps (C6, lines 66 to 68). Section 16.1 gives the amendment.
+- The number of leaves is at most 2^30, a conservative limit of the model. Up to that number, every language version that Core's build allows gives the mathematical width (C6, lines 66 to 68). Section 16.1 gives the amendment.
 - The match mask has at least as many entries as the list has leaves. The builder reads one entry for each leaf and no other entry (C5, lines 81 and 82). A shorter mask makes it read past the end.
 
 A definition that refuses an input outside these preconditions returns an adapter error.
@@ -727,19 +727,38 @@ Adoption of the record does not establish any proposed theorem, and it does not 
 
 **Date:** 2026-12-10. **Decision maker:** Maintainer.
 Section 5.6 first gave the builder the precondition that the number of leaves is below 2^32, because the count is an `unsigned int` (C6, line 54).
-The source gives a smaller exact domain.
+The amended precondition is that the number of leaves is at most 2^30.
+The builder returns the adapter error `tooManyLeaves` above it.
+
+The bound is a conservative limit of the model.
+It is the number up to which every language version that Core's build allows gives the mathematical width.
+It is not the limit of Core's defined behaviour.
 
 `CalcTreeWidth` computes `(nTransactions + (1 << height) - 1) >> height` (C6, lines 66 to 68).
 The sum is in 32-bit unsigned arithmetic, and `1 << height` is a shift of an `int`.
 The constructor reads the width at each height from 0 until a width is at most 1 (C5, lines 140 to 142).
+Core's `configure.ac` allows C++11, C++14 and C++17 (lines 60 to 82).
 
-- With at most 2^30 leaves, the loop reads heights up to 30. No sum reaches 2^32, and no shift reaches the sign bit.
-- With more than 2^30 leaves, the loop reads the height 31, and `1 << 31` is not a value of an `int`.
-- With more than 2^31 leaves, the sum wraps modulo 2^32 at some height. The width is then wrong, and the loop stops at a wrong height. For example, 2^32 − 1 leaves give the width 0 at height 1.
+- **At most 2^30 leaves.** The loop reads heights up to 30. No sum reaches 2^32, and no shift reaches the sign bit. The width is the mathematical width in each language version.
+- **From 2^30 + 1 to 2^31 leaves.** The loop reads the height 31 and the shift `1 << 31`. The first wording of C++11 leaves that shift undefined. The corrected rule of [CWG 1457](https://cplusplus.github.io/CWG/issues/1457.html), which C++14 and later contain, defines it through the unsigned type. A build under that rule gives the mathematical width.
+- **Above 2^31 leaves.** The sum wraps modulo 2^32 at some height. Core's width is then not the mathematical width, and the loop stops at another height.
 
-So the precondition is that the number of leaves is at most 2^30.
-The builder returns the adapter error `tooManyLeaves` above it.
-The model then reads no wrapped sum and no shift into the sign bit, and it uses natural-number arithmetic.
+A probe of the expression of `CalcTreeWidth` gave these values with GCC in C++11 mode and in C++17 mode, and with Clang in C++17 mode.
+Each build had the sanitizer of undefined behaviour, which reported nothing.
+The probe computes the width and the height only, and it holds no list of that size:
+
+| Count | Height of the loop | Core's width at that height | Mathematical width at that height |
+| ---: | ---: | ---: | ---: |
+| 2^30 | 30 | 1 | 1 |
+| 2^30 + 1 | 31 | 1 | 1 |
+| 2^31 | 31 | 1 | 1 |
+| 2^31 + 1 | 31 | 0 | 2 |
+| 2^32 − 1 | 1 | 0 | 2^31 |
+
+So the model refuses some inputs for which Core has a defined result on a supported build.
+They are the counts from 2^30 + 1 to 2^31 under the corrected rule.
+The limit keeps the model independent of the language version, and it uses natural-number arithmetic.
+A later decision of the maintainer can raise it to 2^31 with that reading of the shift.
 
 No valid block reaches the bound.
 `ExtractMatches` rejects a count above `MAX_BLOCK_BASE_SIZE / 60`, which is 16,666, before its own height loop (C5, lines 156, 157 and 165 to 167).

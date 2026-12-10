@@ -30,16 +30,18 @@ Without it, the node hashes its left child with itself.
 
 ## The domain of the builder
 
-`build` returns an adapter error for an input outside the domain of Core's constructor.
+`build` returns an adapter error for an input outside the domain of the model.
 An adapter error is a result of this model, not a failure of Core's extractor.
 
 - `noLeaves`: the list is empty. Core's walk then reads `vTxid[0]` of an empty vector (D120, lines 62 to 64).
 - `tooManyLeaves`: the list has more than 2^30 entries.
+  The bound is a conservative limit of the model, not the limit of Core's defined behaviour.
   `CalcTreeWidth` computes `(nTransactions + (1 << height) - 1) >> height` in 32-bit unsigned arithmetic, and `1 << height` is a shift of an `int` (D121, line 67).
-  With at most 2^30 leaves, the height loop reads heights up to 30, and no sum reaches 2^32.
-  Above 2^30 leaves the loop reads `1 << 31`, which an `int` does not hold.
-  Above 2^31 leaves the sum wraps modulo 2^32, and the loop stops at a wrong height.
-  So the model reads no wrapped sum and no shift into the sign bit.
+  With at most 2^30 leaves, the height loop reads heights up to 30. No sum reaches 2^32 and no shift reaches the sign bit.
+  So every language version that Core's build allows gives the mathematical width there.
+  From 2^30 + 1 to 2^31 leaves the loop reads `1 << 31`. The first wording of C++11 leaves that shift undefined, and the corrected rule of C++14 and later defines it.
+  Above 2^31 leaves the sum wraps modulo 2^32, and Core's width is not the mathematical width.
+  Section 16.1 of the record gives the cases.
   No valid block reaches the bound: the extractor rejects a count above 16,666.
 - `shortMask`: the mask has fewer entries than the list. Core reads one entry for each leaf (D120, lines 81 and 82).
 

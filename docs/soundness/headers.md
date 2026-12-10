@@ -394,18 +394,21 @@ The writer follows Core's for a tree with fewer than 2^64 hashes and flag bytes.
 Core holds each list in a vector, whose size is a `size_t`, so Core has no larger tree.
 
 **The builder.** `PartialMerkleTree.build` specifies the constructor from a list of transaction IDs and a match mask (D120, lines 61 to 94 and 134 to 146).
-It returns an adapter error for an input outside the domain of Core's constructor.
+It returns an adapter error for an input outside the domain of the model.
 An adapter error is a result of the model, not a failure of Core's extractor:
 
 - `noLeaves`: the list is empty. Core's walk then reads the first entry of an empty vector (lines 62 to 64).
 - `tooManyLeaves`: the list has more than 2^30 entries.
   `CalcTreeWidth` computes `(nTransactions + (1 << height) - 1) >> height` in 32-bit unsigned arithmetic, with a shift of an `int` (D121, lines 66 to 68).
-  With at most 2^30 leaves, the height loop reads heights up to 30, and no sum reaches 2^32.
-  Above 2^30 leaves it reads `1 << 31`, which is not a value of an `int`.
-  Above 2^31 leaves the sum wraps, and the loop stops at a wrong height.
-  So the model reads no wrapped sum and no shift into the sign bit.
+  The bound is a conservative limit of the model, not the limit of Core's defined behaviour.
+  With at most 2^30 leaves, the height loop reads heights up to 30. No sum reaches 2^32 and no shift reaches the sign bit.
+  So every language version that Core's build allows gives the mathematical width there.
+  From 2^30 + 1 to 2^31 leaves the loop reads `1 << 31`.
+  The first wording of C++11 leaves that shift undefined, and the corrected rule of C++14 and later defines it.
+  So the model refuses some inputs for which Core has a defined result on a supported build.
+  Above 2^31 leaves the sum wraps, and Core's width is not the mathematical width.
   No valid block reaches the bound, because the extractor rejects a count above 16,666.
-  Section 16.1 of the record gives this amendment of its section 5.6.
+  Section 16.1 of the record gives this amendment of its section 5.6, with the values of a probe.
 - `shortMask`: the mask has fewer entries than the list. Core reads one entry for each leaf (lines 81 and 82).
 
 A mask with more entries than the list is in the domain.

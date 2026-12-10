@@ -116,6 +116,17 @@ Stage 5, the downstream example and the client document, is implemented ([a ligh
 Stage 7, the partial Merkle tree, has its codec and its definitions ([partial Merkle tree](docs/coverage/blocks.md#partial-merkle-tree)). Its four theorems and its Core comparison are open.
 Adoption of the record establishes no result.
 
+### The optional package of verifier arithmetic proofs
+
+[Design record 0016](docs/design/0016-verifier-arithmetic-proofs.md) defines an optional Lake package with Mathlib for the arithmetic of `Ecdsa.verify`.
+The package would prove that `Fn.inv`, `Point.mulAdd` and the Jacobian formulas compute the group law of secp256k1.
+Most proofs would be adapted from EthLib at the pinned commit.
+It is not a proof of libsecp256k1's C code.
+
+The maintainer adopted it on 2026-12-10, with all 14 decisions of its section 14.
+Adoption authorizes stage 0 only, and the maintainer decides on stage 1 from the measurements of stage 0.
+No stage is started, and adoption of the record establishes no result.
+
 ### Unscheduled
 
 One other candidate is unscheduled, and it needs an approved scope before work starts:

@@ -14,7 +14,7 @@ Design record 0007 sets the contract.
 
 A proposed revision is behaviour intentionally different from the baseline, the specification of Dogecoin Core at the pin in SOURCES.md.
 No module of the `DogeLib`, `Proofs` or `Exports` libraries imports this library.
-`scripts/CheckRefinementImports.lean` checks that boundary.
+`scripts/CheckImportBoundaries.lean` checks that boundary.
 
 - `DogeLib.Proposals.Framework.Script` holds the Script loop with the instruction step as a parameter, and the restriction relation.
 - `DogeLib.Proposals.Framework.Activation` holds the activation model.

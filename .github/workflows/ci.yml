@@ -60,7 +60,12 @@ jobs:
         run: lake -d Refinement build --wfail
 
       - name: import boundaries
-        run: lake env lean --run scripts/CheckRefinementImports.lean
+        run: lake env lean --run scripts/CheckImportBoundaries.lean
+
+      # No module of the refinement package imports the package CurveProofs (design record 0016, section 5).
+      - name: refinement import boundaries
+        if: ${{ !cancelled() }}
+        run: lake -d Refinement env lean --run scripts/CheckImportBoundaries.lean --package Refinement
 
       # A baseline module that imports a proposed revision must fail the check,
       # and so must a proposal module that imports the test-only examples.
@@ -117,6 +122,58 @@ jobs:
       - name: proposal oracle
         if: ${{ !cancelled() }}
         run: lake build dogelib-oracle dogelib-proposal-oracle proposal-test-oracle && python3 -I scripts/test_proposal_oracle.py .lake/build/bin/dogelib-oracle .lake/build/bin/dogelib-proposal-oracle .lake/build/bin/proposal-test-oracle
+
+  # The optional package of verifier arithmetic proofs (design record 0016, section 11).
+  # It builds the root package and CurveProofs, and not Refinement. The job `lean` does not
+  # build CurveProofs. The two jobs together check the production inventory.
+  curve-proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      # Installs elan and the toolchain that lean-toolchain pins.
+      - uses: leanprover/lean-action@50fcf42d2e460296f1a34b402e990d1b24f8b596 # v1.6.0
+        with:
+          auto-config: false
+          use-mathlib-cache: false
+          use-github-cache: false
+
+      - name: CurveProofs dependencies
+        run: |
+          MATHLIB_NO_CACHE_ON_UPDATE=1 lake -d CurveProofs update
+          git diff --exit-code CurveProofs/lake-manifest.json
+
+      # Both optional packages name one Mathlib revision. The step reads the two manifests and builds nothing.
+      - name: one Mathlib revision
+        run: python3 -I scripts/check_mathlib_revision.py
+
+      - name: Mathlib cache
+        run: lake -d CurveProofs exe cache get
+
+      # The package requires DogeLib from the working tree, and the declaration check is a program of the root package.
+      - name: build
+        id: build
+        run: lake build --wfail
+
+      - name: CurveProofs build
+        id: package
+        run: lake -d CurveProofs build --wfail
+
+      # The declarations of the package, with its own inventory and search path.
+      - name: CurveProofs declarations
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: lake exe check-decls --package CurveProofs
+
+      - name: CurveProofs import boundaries
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: lake -d CurveProofs env lean --run scripts/CheckImportBoundaries.lean --package CurveProofs
+
+      # A module of the package that imports a proposed revision must fail the check.
+      - name: CurveProofs import boundary fixtures
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: bash scripts/test_curve_proofs_boundaries.sh
 
   rust:
     runs-on: ubuntu-24.04
@@ -298,6 +355,15 @@ jobs:
       - name: lean command check self-test
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_check_lean_commands.py
+
+      # Both optional packages name one Mathlib revision, and the check reads the active requirement.
+      - name: Mathlib revision
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/check_mathlib_revision.py
+
+      - name: Mathlib revision self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_check_mathlib_revision.py
 
       - name: script corpus freshness
         if: ${{ !cancelled() }}

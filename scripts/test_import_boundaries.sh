@@ -22,7 +22,7 @@ for path in "$PLANTED" "$PLANTED_PROPOSAL"; do
 done
 trap 'rm -rf "$WORK"; rm -f "$PLANTED" "$OUT".* "$PLANTED_PROPOSAL" "$OUT_PROPOSAL".*' EXIT
 
-check() { lake env lean --run scripts/CheckRefinementImports.lean "$@"; }
+check() { lake env lean --run scripts/CheckImportBoundaries.lean "$@"; }
 
 if check >"$WORK/default" 2>&1; then
   echo "ok:   the default libraries pass"

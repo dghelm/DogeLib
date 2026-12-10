@@ -39,10 +39,10 @@ See [docs/soundness/cryptography.md](../soundness/cryptography.md) for theorem h
 ## Jacobian arithmetic and modular inverse
 
 - **Definition**: `Cryptography.euclid`, `Fin.inverse`, `Jacobian` and its arithmetic
-- **Theorems**: None
+- **Theorems**: None in the baseline library. In the optional package `CurveProofs` (design record 0016, stage 0): `Fin.inverse_val`. For a prime `m`, the value of `Fin.inverse a` is the inverse of `a` in `ZMod m`, and 0 for `a = 0`. `Fin.inverse_zero` and `Fin.inverse_one` hold for every nonzero modulus. `euclid_mul` is their step. No theorem covers the Jacobian arithmetic ([soundness](../soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier))
 - **Comparison**: Exercised by the ECDSA scalar known answers
 - **Refinement**: None
-- **Excluded**: No general inverse or Jacobian correctness theorem adopted
+- **Excluded**: No Jacobian correctness theorem. The inverse theorem is not in the baseline library: it needs the optional package and Mathlib
 
 ## PBKDF2-HMAC-SHA-256
 
@@ -95,10 +95,10 @@ See [docs/soundness/cryptography.md](../soundness/cryptography.md) for theorem h
 ## Secp256k1 fields and curve
 
 - **Definition**: `Cryptography.Secp256k1.Fp`, `Fn`, `Point` and their arithmetic
-- **Theorems**: None
+- **Theorems**: None in the baseline library. In the optional package `CurveProofs` (design record 0016, stage 0): `Fp.modulus_prime` and `Fn.modulus_prime`, by Pratt certificates that the kernel evaluates (`Pratt.prime_of_lucas`, `PowMod.powModAux`). `Fn.inv_mul_cancel`: `a * Fn.inv a = 1` for each nonzero `a`. `Fn.inv_zero`: `Fn.inv 0 = 0`. `Fp` has the same pair. `Fin.powBits_eq_pow`, `Fp.toZMod_pow` and `Fn.toZMod_pow`: square and multiply computes the power, for an exponent below `2 ^ 256`. No theorem covers the curve, the group law or the square root
 - **Comparison**: Exercised by the ECDSA scalar known answers
 - **Refinement**: None
-- **Excluded**: No primality, group-law, scalar multiplication or Jacobian-to-affine theorem adopted. `Point.isOnCurve` is true for infinity, where Core's `secp256k1_ge_is_valid_var` returns 0
+- **Excluded**: No group-law, scalar multiplication, Jacobian-to-affine or square-root theorem. The primality and inverse theorems are not in the baseline library: they need the optional package and Mathlib. `Point.isOnCurve` is true for infinity, where Core's `secp256k1_ge_is_valid_var` returns 0
 
 ## Secp256k1 public-key parser
 

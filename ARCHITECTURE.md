@@ -41,6 +41,7 @@ The implementation never becomes the specification.
 | `ProposalProofs` | Properties of the proposed revisions, rooted at `DogeLib.Proposals.Proofs` and each proof tree under `DogeLib/Proposals/` | Off |
 | `ProposalExports` | The operations of the proposal executable, `dogelib-proposal-oracle`, rooted at `DogeLib.Proposals.Exports` | Off |
 | `Refinement` | Extracted Rust implementation models and their refinement proofs. Imports the pinned Aeneas backend and Mathlib. | Off |
+| `CurveProofs` | Proofs about the arithmetic of `Ecdsa.verify` with Mathlib: the modular inverse and the primality of the two secp256k1 moduli ([design record 0016](docs/design/0016-verifier-arithmetic-proofs.md), stage 0). It imports the specification and Mathlib, and not Aeneas. | Off |
 | `check-decls` | An executable that checks the axioms and substitutions of every compiled declaration | — |
 | `dogelib-proposal-oracle` | The proposal executable: every operation of `dogelib-oracle`, plus `block.validate` and `block.contextual_check_body` with the argument `revision`. It names only proposed revisions (`RelativeLockTime`). Its entry point is `scripts/ProposalOracle.lean`, and its other definitions are in `ProposalExports`. | — |
 | `ProposalExamples` | Test-only. The two examples of the proposal framework, `ExampleFaultyLocktime` and `ExampleVersionVerify`, with their theorems and the revisions of `proposal-test-oracle`, rooted at `ProposalExamples` under `tests/` | Off |
@@ -56,10 +57,13 @@ The oracle lives in `Exports`, so a Lean project that imports the specification 
 [docs/oracle.md](docs/oracle.md) defines its record format.
 
 The `Refinement` library belongs to a separate Lake package under `Refinement/`, which requires DogeLib and Aeneas, and gets Mathlib through Aeneas.
+The `CurveProofs` library belongs to a second separate Lake package under `CurveProofs/`, which requires DogeLib and Mathlib at the same revision, and not Aeneas.
+Neither optional package imports the other.
+
 The root DogeLib package has no Lake dependencies.
-The specification, `Proofs` and `Exports` import neither dependency, and neither do `Proposals`, `ProposalProofs` and `ProposalExports`.
+The specification, `Proofs` and `Exports` import neither dependency and no module of an optional package, and neither do `Proposals`, `ProposalProofs` and `ProposalExports`.
 The specification, `Exports` and `ProposalExports` import no module of a proof library.
-`scripts/CheckRefinementImports.lean` checks those transitive import boundaries.
+`scripts/CheckImportBoundaries.lean` checks those transitive import boundaries.
 Heavy mathematical and probabilistic dependencies stay outside the specification.
 
 ## Layout
@@ -73,6 +77,8 @@ DogeLib/Proofs/                      the theorem tags, shared by every proof tre
 Refinement/                         optional Lake package
 Refinement/Refinement/              extracted Lean models and refinement proofs
 Refinement/Rust/                     Rust sources and extraction scripts
+CurveProofs/                        optional Lake package
+CurveProofs/CurveProofs/            proofs about the verifier arithmetic, with Mathlib
 tests/<layer>/                       fixtures with recorded provenance
 tests/KnownAnswers.lean              the driver that `lake test` runs
 tests/KnownAnswers/                  known answers by topic and shared fixture readers
@@ -157,7 +163,7 @@ The three libraries hold only proposed revisions.
 The examples of the framework are in the test-only library `ProposalExamples`, which no baseline or proposal library imports.
 Two checks enforce this direction:
 
-- `scripts/CheckRefinementImports.lean` rejects `DogeLib.Proposals` in the transitive imports of the baseline libraries, and `ProposalExamples` in those of the baseline and proposal libraries. `scripts/test_import_boundaries.sh` plants such an import, of `DogeLib.Proposals` and of `DogeLib.Proposals.Exports` in a baseline module, and of `ProposalExamples` in a proposal module, and requires the failure. It also plants an import of a proof module in a specification module.
+- `scripts/CheckImportBoundaries.lean` rejects `DogeLib.Proposals` in the transitive imports of the baseline libraries, and `ProposalExamples` in those of the baseline and proposal libraries. `scripts/test_import_boundaries.sh` plants such an import, of `DogeLib.Proposals` and of `DogeLib.Proposals.Exports` in a baseline module, and of `ProposalExamples` in a proposal module, and requires the failure. It also plants an import of a proof module in a specification module.
 - `lake exe check-decls` loads `DogeLib.Proposals`, `DogeLib.Proposals.Proofs` and `DogeLib.Proposals.Exports` among its default roots. It checks every proposal declaration, and it reports a proposal file that the roots do not reach. The test declaration check runs the same check on `ProposalExamples`.
 
 `DogeLib.Proposals.Framework` holds four parts:

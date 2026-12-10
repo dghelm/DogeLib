@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The kernel replay must select every module of a library and fail on each one that the kernel rejects.
 # The test builds small libraries in a temporary directory and runs scripts/replay.sh on them.
+# It also builds a small separate Lake package and runs the script with --package on it.
 # Run it from anywhere. It needs no build of DogeLib.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -109,6 +110,58 @@ else
   else
     echo "FAIL: the importer did not replay"; cat "$log"; FAIL=1
   fi
+fi
+
+# A separate Lake package, as `CurveProofs/` is (design record 0016, section 8.5).
+# The root module is at DIR/DIR.lean, and the leaf is a file that no module imports.
+# With $2 = bad, the leaf declares an unchecked theorem.
+package() {
+  local dir=$1 kind=$2
+  mkdir -p "$dir/ReplayPkg/ReplayPkg"
+  printf '%s\n' "import Lake" "open Lake DSL" "package «replay-planted» where" "lean_lib «ReplayPkg» where" \
+    > "$dir/ReplayPkg/lakefile.lean"
+  echo "theorem ReplayPkg.checked : True := trivial" > "$dir/ReplayPkg/ReplayPkg.lean"
+  { echo "import Lean"
+    if [ "$kind" = bad ]; then unchecked "ReplayPkg.Leaf.unchecked"
+    else echo "theorem ReplayPkg.Leaf.checked : True := trivial"; fi
+  } > "$dir/ReplayPkg/ReplayPkg/Leaf.lean"
+  if ! lake -d "$dir/ReplayPkg" build ReplayPkg +ReplayPkg.Leaf > "$dir/build.log" 2>&1; then
+    echo "FAIL: the planted package does not build"; cat "$dir/build.log"; exit 1
+  fi
+}
+
+package "$WORK/package-good" good
+log="$WORK/package-good/replay.log"
+if bash scripts/replay.sh --package "$WORK/package-good/ReplayPkg" > "$log" 2>&1 \
+    && grep -qx 'replaying 2 modules of ReplayPkg, 2 at a time' "$log" \
+    && grep -q '^ReplayPkg replayed in' "$log" \
+    && grep -q '^ReplayPkg.Leaf replayed in' "$log"; then
+  echo "ok:   a separate package replays its root and a leaf that no module imports, and not its lakefile"
+else
+  echo "FAIL: the planted package did not replay its two modules"; cat "$log"; FAIL=1
+fi
+
+package "$WORK/package-bad" bad
+log="$WORK/package-bad/replay.log"
+if bash scripts/replay.sh --package "$WORK/package-bad/ReplayPkg" > "$log" 2>&1; then
+  echo "FAIL: the replay accepted the planted package"; cat "$log"; FAIL=1
+elif grep -qx 'ReplayPkg.Leaf failed to replay after [0-9]* s' "$log" \
+    && grep -q "while replaying declaration 'ReplayPkg.Leaf.unchecked'" "$log" \
+    && grep -q '^ReplayPkg replayed in' "$log"; then
+  echo "ok:   an unchecked theorem in an unimported leaf of a separate package fails the replay"
+else
+  echo "FAIL: the leaf of the planted package was not rejected"; cat "$log"; FAIL=1
+fi
+
+# The layout of a separate package without the option stops at the first test, and so does a directory without a lakefile.
+if bash scripts/replay.sh "$WORK/package-good/ReplayPkg" > "$WORK/package-good/plain.log" 2>&1; then
+  echo "FAIL: the package layout passed without --package"; cat "$WORK/package-good/plain.log"; FAIL=1
+elif bash scripts/replay.sh --package "$WORK/good/src" > "$WORK/package-good/nolake.log" 2>&1; then
+  echo "FAIL: a directory without a lakefile passed as a package"; cat "$WORK/package-good/nolake.log"; FAIL=1
+elif grep -q 'needs a lakefile' "$WORK/package-good/nolake.log"; then
+  echo "ok:   the package layout needs --package, and --package needs a lakefile"
+else
+  echo "FAIL: the lakefile test gave another message"; cat "$WORK/package-good/nolake.log"; FAIL=1
 fi
 
 # A source file without an `.olean` file must fail, not be skipped.

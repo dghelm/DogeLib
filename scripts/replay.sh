@@ -6,9 +6,18 @@
 # and the second planted fixture, a changed inductive type.
 #
 # Usage: scripts/replay.sh [LIBRARY]
-# LIBRARY is the directory of a library, `DogeLib` by default.
+#        scripts/replay.sh --package DIR
+# LIBRARY is the directory of a library of the root package, `DogeLib` by default.
 # The modules are its root file LIBRARY.lean and every `.lean` file under LIBRARY/.
 # Run it after `lake build`, which writes the `.olean` files that it reads.
+#
+# `--package DIR` replays the library of a separate Lake package in the directory DIR, such as `CurveProofs`
+# (design record 0016, section 8.5). The library has the name of the directory.
+# Its modules are the root file DIR/DIR.lean and every `.lean` file under DIR/DIR/.
+# The lakefile and the build directory of the package are not modules of the library.
+# Each replay takes its environment from `lake -d DIR env`, so its Lean path has the build of the package
+# and of each dependency, such as Mathlib. The modules of a dependency are imports and are not replayed here.
+# Run it after `lake -d DIR build`.
 # `scripts/test_replay.sh` runs it on a small planted library, with `REPLAY_LEAN_PATH` for its `.olean` files.
 #
 # The replay reads the private part of each module, so it checks proof bodies again.
@@ -27,11 +36,31 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repo="$PWD"
 
-library="${1:-DogeLib}"
-library="${library%/}"
+package=""
+if [ "${1:-}" = --package ]; then
+  if [ "$#" -ne 2 ] || [ -z "$2" ]; then
+    echo "usage: scripts/replay.sh [LIBRARY] | scripts/replay.sh --package DIR" >&2
+    exit 2
+  fi
+  package="${2%/}"
+  if [ ! -f "$package/lakefile.lean" ] && [ ! -f "$package/lakefile.toml" ]; then
+    echo "the package $package needs a lakefile in $package" >&2
+    exit 2
+  fi
+  library="$package/$(basename "$package")"
+else
+  library="${1:-DogeLib}"
+  library="${library%/}"
+fi
 if [ ! -d "$library" ] || [ ! -f "$library.lean" ]; then
   echo "the library $library needs the directory $library and the root file $library.lean" >&2
   exit 2
+fi
+# The environment of the module replays: the root package, or the separate package.
+if [ -n "$package" ]; then
+  replay_env=(lake -d "$package" env)
+else
+  replay_env=(lake env)
 fi
 extra_path="${REPLAY_LEAN_PATH:-}"
 
@@ -93,7 +122,7 @@ budget="${REPLAY_BUDGET:-300}"
 # `xargs` runs every module and fails if one fails.
 # The kernel names the declaration that it rejects.
 # A module without an `.olean` file fails too, because the replay cannot read it.
-LEAN_NUM_THREADS=1 lake env bash -c '
+LEAN_NUM_THREADS=1 "${replay_env[@]}" bash -c '
   [ -n "$1" ] && export LEAN_PATH="$1:$LEAN_PATH"
   shift
   exec xargs -P "$@"' _ "$extra_path" "$jobs" -n 1 bash -c '

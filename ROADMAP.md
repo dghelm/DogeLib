@@ -125,7 +125,12 @@ It is not a proof of libsecp256k1's C code.
 
 The maintainer adopted it on 2026-12-10, with all 14 decisions of its section 14.
 Adoption authorizes stage 0 only, and the maintainer decides on stage 1 from the measurements of stage 0.
-No stage is started, and adoption of the record establishes no result.
+
+Stage 0, the feasibility stage, is implemented.
+It has the package `CurveProofs/`, its gates, and the proofs of the inverse and of the primality of `p` and `n` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
+Its pull request has the measurements against the stop rule.
+Stage 1 is not authorized: by decision 13 the maintainer decides it from those measurements.
+Adoption of the record establishes no result.
 
 ### Unscheduled
 

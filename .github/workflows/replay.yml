@@ -1,9 +1,11 @@
-# Replay every declaration of DogeLib, and of the test-only ProposalExamples,
-# into Lean's kernel, after the build.
+# Replay every declaration of DogeLib, of the test-only ProposalExamples, and of
+# the optional package CurveProofs, into Lean's kernel, after the build.
 #
 # Adapted from EthLib's replay.yml at commit b4070a856 (CC0 1.0).
 # DogeLib installs Lean with the pinned action of ci.yml and builds without a cache.
-# The libraries under DogeLib/ do not import Mathlib, so the job does not fetch it.
+# The libraries under DogeLib/ do not import Mathlib.
+# The package CurveProofs does, so its steps fetch the Mathlib cache and build the package.
+# The modules of Mathlib are imports of that replay, and they are not replayed.
 # The Rust refinement under Refinement/ is not replayed.
 #
 # The replay repeats the kernel work of the proofs, so it does not run on pull requests.
@@ -60,3 +62,19 @@ jobs:
         env:
           REPLAY_JOBS: "2"
         run: bash scripts/replay.sh tests/ProposalExamples
+
+      # The optional package of verifier arithmetic proofs (design record 0016, section 8.5).
+      - name: CurveProofs build
+        id: package
+        if: ${{ !cancelled() }}
+        run: |
+          MATHLIB_NO_CACHE_ON_UPDATE=1 lake -d CurveProofs update
+          git diff --exit-code CurveProofs/lake-manifest.json
+          lake -d CurveProofs exe cache get
+          lake -d CurveProofs build --wfail
+
+      - name: replay CurveProofs into the kernel
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        env:
+          REPLAY_JOBS: "2"
+        run: bash scripts/replay.sh --package CurveProofs

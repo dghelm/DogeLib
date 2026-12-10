@@ -66,28 +66,31 @@ X1 is the commit that SOURCES.md pins, and its definitions are the ones that Dog
 X2 is 1,409 commits later.
 It is the first place where EthLib builds on Lean `v4.36.0`, with the Mathlib revision M1.
 
-Between X1 and X2, six of the nine proof modules changed, by 351 added and 34 removed lines:
+Between X1 and X2, six of the nine proof modules changed.
+`git diff --numstat` gives 351 added and 34 removed lines for them:
 
-| Module | Change from X1 to X2 | Kind |
-| --- | --- | --- |
-| `Proofs/Inverse.lean` | none | |
-| `Proofs/Pratt.lean` | none | |
-| `Proofs/ShortWeierstrass.lean` | none | |
-| `Proofs/PowMod.lean` | 33 lines | Documentation only. |
-| `Proofs/Secp256k1/Field.lean` | 3 added | A new lemma `modulus_lt_two_pow`. |
-| `Proofs/Secp256k1/Order.lean` | 4 changed | One proof gets a rewrite before `decide +kernel`. |
-| `Proofs/Secp256k1/Ecdsa.lean` | 13 added | New lemmas for a changed definition. |
-| `Proofs/Secp256k1/Curve.lean` | 85 added | Proofs for a changed definition. |
-| `Proofs/Jacobian.lean` | 247 added | Proofs for a changed definition. |
+| Module | Added | Removed | Kind |
+| --- | ---: | ---: | --- |
+| `Proofs/Inverse.lean` | 0 | 0 | |
+| `Proofs/Pratt.lean` | 0 | 0 | |
+| `Proofs/ShortWeierstrass.lean` | 0 | 0 | |
+| `Proofs/PowMod.lean` | 21 | 12 | Documentation only. |
+| `Proofs/Secp256k1/Field.lean` | 3 | 0 | A new lemma `modulus_lt_two_pow`. |
+| `Proofs/Secp256k1/Order.lean` | 3 | 1 | One proof gets a rewrite before `decide +kernel`. |
+| `Proofs/Secp256k1/Ecdsa.lean` | 13 | 0 | A new predicate `IsForgery`. The proofs of X1 are unchanged. |
+| `Proofs/Secp256k1/Curve.lean` | 77 | 8 | Proofs for a changed definition. |
+| `Proofs/Jacobian.lean` | 234 | 13 | Proofs for a changed definition. |
 
-The last three changes follow a change of the specification.
+The changes of `Curve.lean` and `Jacobian.lean` follow a change of the specification.
 EthLib commit `e3ba4f466` made `Jacobian` generic over a field representation and added Montgomery arithmetic.
-At X2, `EthLib/Cryptography/Jacobian.lean` differs from X1 by 123 added lines, and `Secp256k1/Curve.lean` and `Field.lean` by 31 and 24.
+From X1 to X2, `EthLib/Cryptography/Jacobian.lean` has 99 added and 24 removed lines.
+`Secp256k1/Curve.lean` has 24 added and 7 removed, `Field.lean` has 24 added, and `Ecdsa.lean` has one changed line.
 DogeLib does not have those definitions.
+The four other changed proof modules do not depend on them.
 
-So the proofs at X2 are not proofs about DogeLib's definitions.
+So two proof modules at X2 are not proofs about DogeLib's definitions.
 A copy from X2 would also need the changed definitions in the baseline, and a new pin in SOURCES.md.
-Three modules are the same at both commits, and the three small changes are not needed at X1.
+Three modules are the same at both commits, and the four small changes are not needed at X1.
 The record proposes X1 as the only source of the adaptation (decision 2).
 X2 then serves one purpose: it shows that the three unchanged modules build with M1.
 
@@ -180,10 +183,15 @@ The nine modules have 1,918 lines at X1.
 Each adapted file names its source and its changes in its module comment, as the baseline modules do.
 SOURCES.md gets one mapping row for each module, with the commit X1.
 
-Three parts of EthLib's `Ecdsa.lean` do not transfer unchanged.
-Its digest type is `Vector UInt8 32`, and DogeLib's is `Hash256`.
-Its `verify_sign` needs EthLib's signing operation, which DogeLib does not have.
-Its other lemmas transfer.
+One part of EthLib's `Ecdsa.lean` does not transfer unchanged.
+Its digest type is `Vector UInt8 32`, and DogeLib's is `Hash256`, with another accessor for the bytes.
+Its lemmas transfer with that change.
+
+`verify_sign` is one of them.
+It states the signature formula of SEC 1 directly, with scalar arithmetic and `Point.mul`.
+It calls no signing operation, and neither EthLib at X1 nor DogeLib defines one in the ECDSA module.
+So the theorem can be stated in DogeLib without a new executable definition.
+Whether the package includes it is a choice of scope (decision 14).
 
 ## 5. The import boundary
 
@@ -310,13 +318,19 @@ The right side has no `Fn.inv`, no `mulAdd` and no Jacobian form.
 A sum at infinity has no affine point `(x, y)`, so the right side is false and `verify` rejects, as step 5 of section 3 does.
 The stage that proves it fixes the exact form of the scalar terms.
 
-Two corollaries follow:
+Three further targets follow:
 
 - `verify_neg_s`, adapted: for `0 < s < n`, `verify q hash r (n - s) = verify q hash r s`.
   It relates the theorem to the S normalization of `coreVerifier`.
 - A statement for `Script.coreVerifier`, on a key that `parsePubKey` accepts and scalars that the DER parser gives.
   The verdict is the right side of `verify_iff` for the normalized S.
   Its exact form belongs to its stage, because it reads the definition of `coreVerifier`.
+  It keeps the conditions of the two parsers and of the S normalization.
+- `verify_sign`, adapted, if decision 14 includes it.
+  Take a nonzero private key `d`, a nonce `k`, and `R = k G` with the coordinate `x`.
+  Let `r = x mod n` and `s = k⁻¹ (e + r d)` both be nonzero.
+  Then `verify (d G) hash r s` is true.
+  It is a completeness statement for the formula, and it says nothing about how a signer chooses `k`.
 
 ### 6.5 The square root, optional
 
@@ -408,10 +422,60 @@ If a module exceeds the budget, the fallbacks are, in this order:
 A proof that needs a tactic outside the policy is not a fallback.
 The stage stops instead (section 9).
 
-### 8.3 Declaration check and replay scope
+### 8.3 The declaration check
 
-`lake exe check-decls` gets the package as a scope, as it has `Refinement`.
-`scripts/replay.sh CurveProofs` replays every module of the package.
+Today the default `lake exe check-decls` checks DogeLib and `Refinement`.
+It needs the built refinement package, and it reads that package's search path from `lake -d Refinement env`.
+The record keeps that default unchanged (decision 9).
+So the job that builds the root package and `Refinement` does not need `CurveProofs`.
+
+The check gets one new mode, `lake exe check-decls --package CurveProofs`:
+
+- Its scope is the prefix `CurveProofs`.
+- Its search path comes from `lake -d CurveProofs env`, as the refinement path does today. It holds the build of the package, of DogeLib and of Mathlib.
+- Its inventory is every `.lean` file under `CurveProofs/`. A file that the root module does not reach is a finding, as for the production inventory.
+- It follows each axiom through every dependency. So an unfinished proof in a DogeLib declaration that a theorem of the package uses is also a finding here.
+- Its summary line names what it did not check: `CurveProofs (DogeLib inventory and Refinement NOT checked here)`.
+
+No single invocation checks all three packages.
+The complete production inventory is the union of two invocations in two jobs (section 11).
+Decision 9 has the alternative of one invocation in one job.
+
+### 8.4 The source-command check
+
+`python3 -I scripts/check_lean_commands.py` is the review aid for commands that run code at build time.
+Its default scan has `DogeLib`, `ProposalExamples` and `Refinement/Refinement`.
+A file under `CurveProofs/` is outside that scan today.
+
+Stage 0 adds `CurveProofs/CurveProofs.lean` and `CurveProofs/CurveProofs/` to the default paths.
+`scripts/test_check_lean_commands.py` gets a case that plants a listed command, such as `run_cmd`, in a file under that directory.
+The default scan must then fail and name the command.
+The whole-file allowlist with its SHA-256 and its count stays the only way to accept a finding.
+The scan reads source files, so it needs no build and no Mathlib.
+SOUNDNESS.md and the row of AGENTS.md name the new directory in the scope of the check.
+
+### 8.5 Kernel replay
+
+`scripts/replay.sh` takes the directory of a library of the root package.
+It requires the root file beside that directory, and it takes its environment from `lake env` of the root package.
+The package has its root module at `CurveProofs/CurveProofs.lean`, and its build is in `CurveProofs/.lake`.
+So `scripts/replay.sh CurveProofs` stops at its first test today.
+
+Stage 0 makes the script aware of a package, with a new option:
+
+```bash
+REPLAY_JOBS=2 bash scripts/replay.sh --package CurveProofs
+```
+
+- The source inventory is the root file `CurveProofs/CurveProofs.lean` and every `.lean` file under `CurveProofs/CurveProofs/`.
+- The environment of each replay comes from `lake -d CurveProofs env`. Its Lean path has the build of the package, of DogeLib and of Mathlib.
+- The two planted fixtures run first, as they do now.
+- The modules of Mathlib and of DogeLib are imports of a replay. They are not replayed by this command.
+
+`scripts/test_replay.sh` gets a planted package with that layout.
+It has a root module and a leaf that no module imports.
+The replay must select both, and an unchecked theorem in the leaf must fail it.
+
 The modules of Mathlib are not replayed by DogeLib, and the record says so in SOUNDNESS.md.
 `Refinement/` is not replayed today.
 The new package does not take that status: its replay is a gate from stage 0 (decision 7).
@@ -425,6 +489,9 @@ Content:
 
 - The package of section 4.1, with its lakefile, manifest and toolchain file.
 - The boundary rules of section 5, with their self-test.
+- Three changes to the checking tools.
+  They are the mode `--package` of the declaration check (section 8.3) and the new default paths of the source-command check with its self-test (section 8.4).
+  The third is the option `--package` of the replay script with its self-test (section 8.5).
 - One slice of proofs: `Inverse`, `PowMod`, `Pratt`, and the two primality proofs with `Fin.inverse_val`, `Fn.inv_zero` and `Fn.inv_mul_cancel`.
   The slice has the deepest kernel evaluation of the package and no elliptic curve.
 - The CI job and the gate rows of section 11.
@@ -434,9 +501,9 @@ All measurements run on the maintainer's development machine, within four cores 
 Exit conditions:
 
 1. `lake -d CurveProofs build --wfail` passes. The pull request gives the wall time from an empty build directory with the Mathlib cache, and the peak memory.
-2. `lake exe check-decls` with the package in scope has 0 findings.
-3. `scripts/replay.sh CurveProofs` passes with the budget of 300 seconds for each module. The pull request gives the time of the slowest module.
-4. The boundary check passes, and each planted import fails it.
+2. `lake exe check-decls --package CurveProofs` has 0 findings, and the default `lake exe check-decls` gives the result that it gave before the stage.
+3. `scripts/replay.sh --package CurveProofs` passes with the budget of 300 seconds for each module. The pull request gives the time of the slowest module. The self-test of the packaged layout passes.
+4. The boundary check passes, and each planted import fails it. The source-command check scans the package, and its planted command fails it.
 5. The baseline gates give the same results as before the stage. No baseline file changes except the documents and the scripts of the gates.
 
 Stop rule.
@@ -460,14 +527,14 @@ They assume that the proofs transfer with small changes, which stage 0 tests for
 
 | Stage | Content | Lines at X1 | Estimate | Main risk |
 | --- | --- | ---: | --- | --- |
-| 0 | Package, boundary, inverse, primality | 639 of `Inverse`, `PowMod`, `Pratt` and `Field` | 1 to 2 agent-days | The build and replay cost with Mathlib. |
+| 0 | Package, boundary, the three tool changes, inverse, primality | 639 of `Inverse`, `PowMod`, `Pratt` and `Field` | 1 to 2 agent-days | The build and replay cost with Mathlib. |
 | 1 | `ShortWeierstrass` and `Jacobian` | 593 | 2 to 3 agent-days | `field_simp` and `ring` in `add_spec` behave differently at M1 than at X1's Mathlib. |
 | 2 | `Secp256k1.Curve` | 306 | 1 to 2 agent-days | Small. It follows stage 1. |
 | 3 | `Secp256k1.Order` | 208 | 1 to 2 agent-days | The count of points needs the order of `G` by `decide +kernel`. |
-| 4 | `Secp256k1.Ecdsa`: lemmas, `verify_iff`, the `coreVerifier` corollary, and the documents | 172, and about 200 new | 2 to 4 agent-days | `verify_iff` is new, so its size is the least certain. |
+| 4 | `Secp256k1.Ecdsa`: lemmas, `verify_iff`, the `coreVerifier` corollary, `verify_sign` if decision 14 includes it, and the documents | 172, and about 200 new | 2 to 4 agent-days | `verify_iff` is new, so its size is the least certain. |
 | 5, optional | The square root and `decompress` | in `Field` | 1 agent-day | It touches the statement about `parsePubKey`. |
 
-The total is 8 to 14 agent-days.
+The total is 8 to 14 agent-days with the optional stage 5, and 7 to 13 without it.
 The advisor's estimate for this part was 15 to 30, before the proofs at X1 were inspected.
 
 Exit conditions of stage 1:
@@ -498,28 +565,57 @@ Stage 5 needs stage 0 only.
 
 ## 11. CI and gates
 
-A new job `curve-proofs` of the workflow `ci`:
+### 11.1 The jobs
 
-1. Get the repository, install the toolchain, and build the root package, as the job `lean` does.
+The plan has one row for each job that builds Lean code:
+
+| Job | Builds | Declaration check | Other checks of this record |
+| --- | --- | --- | --- |
+| `ci` / `lean`, unchanged in its builds | The root package and `Refinement`, with the Mathlib cache of `Refinement` | `lake exe check-decls`: DogeLib and `Refinement`, as today | The boundary check of the root package, with the new prefix |
+| `ci` / `curve-proofs`, new | The root package and `CurveProofs`, with the Mathlib cache of `CurveProofs` | `lake exe check-decls --package CurveProofs` | The boundary check inside the package. The two manifests name one Mathlib revision |
+| `ci` / `tools`, no build | none | none | The source-command check and its self-test, with the new paths |
+| `replay` / `leanchecker` | The root package, then `CurveProofs` | none | `scripts/replay.sh`, `scripts/replay.sh tests/ProposalExamples` and `scripts/replay.sh --package CurveProofs` |
+
+The job `curve-proofs` runs these steps:
+
+1. Get the repository, install the toolchain, and run `lake build --wfail` and `lake build check-decls` for the root package.
 2. `lake -d CurveProofs update` must leave `CurveProofs/lake-manifest.json` unchanged.
-3. The Mathlib revision of that manifest must equal the one of `Refinement/lake-manifest.json`.
+3. The Mathlib revision of that manifest must equal the one of `Refinement/lake-manifest.json`. The step reads the two files and builds nothing.
 4. `lake -d CurveProofs exe cache get`, then `lake -d CurveProofs build --wfail`.
-5. The declaration check with the package in scope.
+5. `lake exe check-decls --package CurveProofs`.
 6. The boundary check inside the package.
 
-The job runs on every pull request and every push to `main` (decision 8).
-It does not block the job `lean`, so a baseline pull request gets its result without Mathlib.
+It does not build `Refinement`, and the job `lean` does not build `CurveProofs`.
+Each declaration check has the builds that it needs in its own job.
+The complete production inventory is checked by the two jobs together: `lean` for DogeLib and `Refinement`, and `curve-proofs` for the package.
+No job uses a skip flag.
 
-The workflow `replay` runs `scripts/replay.sh CurveProofs` on pushes to `main` and weekly, after the build of the package.
+The job runs on every pull request and every push to `main`, and it is a required check for a merge (decision 8).
 
-AGENTS.md gets three rows: the build of the package, its declaration check, and its replay.
-The row of the import boundaries gets the new rules.
-`scripts/release_gates.json` lists the three new gates under `run`.
+### 11.2 What "independent of the baseline" means
+
+The root package has no dependency, and that does not change.
+`lake build --wfail`, `lake test` and the release build of the root package need no Mathlib and no file of `CurveProofs/`.
+
+The job `lean` is not free of Mathlib today.
+It downloads the Mathlib cache for `Refinement`, and it builds that package.
+The record does not change that, and it adds no build to that job.
+So the precise statements are these:
+
+- No baseline library imports the package, and the root package builds without it.
+- The job `lean` neither builds nor reads `CurveProofs`. Its result does not depend on the package.
+- A contributor can run every baseline gate without the package, with the commands of today.
+- A pull request needs both jobs to pass. A fault in the package fails `curve-proofs` only, and it does not change the result of `lean`.
+
+### 11.3 Gate rows
+
+AGENTS.md gets three rows: the build of the package, `lake exe check-decls --package CurveProofs`, and `scripts/replay.sh --package CurveProofs`.
+The rows of the import boundaries, of the Lean command check and of the two replay self-tests get their new scope.
+`scripts/release_gates.json` lists the three new gates under `run`, after the root build.
 
 A contributor without the package runs the baseline gates as today.
-`lake exe check-decls --skip-refinement` already marks the refinement as not checked.
-The default check would also need the package, and a flag would skip it with the summary `CurveProofs NOT checked` (decision 9).
-Production CI never uses a skip flag.
+The default `lake exe check-decls` does not need the package, so it needs no new skip flag.
+A report that did not run the three new gates marks them as not run.
 
 ## 12. What SOUNDNESS.md would then say
 
@@ -545,6 +641,10 @@ For A4 (idealisations) and the list of what a reader trusts:
 > The theorems are in an optional package.
 > A build of the baseline does not check them, and a consumer gets them only with the package and its Mathlib dependency.
 
+For C3 and for the source-command check, SOUNDNESS.md would name the package in both scopes.
+The replay covers `DogeLib`, `ProposalExamples` and `CurveProofs`, and still not `Refinement/` or Mathlib.
+The command check scans the sources of all four trees.
+
 The sentence "No general theorem here proves primality, the group law, inverses, square roots, scalar multiplication or the Jacobian formulas" changes.
 It would say which of them the package proves, and that the baseline library still has none.
 
@@ -559,7 +659,7 @@ Each citation says that the theorem is in `CurveProofs`.
 
 - Any model of libsecp256k1: its 5 by 52 bit field, its scalar code, `secp256k1_ecmult`, its tables and its endomorphism.
 - The compiled code of either side.
-- A signing operation, and so `verify_sign`.
+- An executable signing operation. `verify_sign` needs none (decision 14).
 - Unforgeability and every other security property of ECDSA.
 - Constant time.
 - Key recovery and the other proof modules of EthLib's secp256k1 directory.
@@ -575,18 +675,19 @@ Each row is open.
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
 | 1 | The package | Adopt an optional third package for the verifier arithmetic proofs, with stage 0 first. | Keep the A1 step as a source-review claim with finite evidence. | Open |
-| 2 | The EthLib commit of the adaptation | Copy the nine modules from X1, `bb6dfe5`, the pin of SOURCES.md, whose definitions DogeLib has. Use X2 only as evidence that three unchanged modules build with M1. | Copy from X2, `6d767e7a8`. That needs the Montgomery and generic `Jacobian` definitions in the baseline. It also needs a change of the EthLib pin in SOURCES.md, which is a maintainer decision of its own. | Open |
+| 2 | The EthLib commit of the adaptation | Copy the nine modules from X1, `bb6dfe5`, the pin of SOURCES.md, whose definitions DogeLib has. Use X2 only as evidence that three unchanged modules build with M1. | Copy from X2, `6d767e7a8`. Two of its proof modules are about changed definitions, so that needs the Montgomery and generic `Jacobian` definitions in the baseline. It also needs a change of the EthLib pin in SOURCES.md, which is a maintainer decision of its own. | Open |
 | 3 | Names | Directory and library `CurveProofs`, package `dogelib-curve-proofs`. Rename the boundary script to `scripts/CheckImportBoundaries.lean`. | Another name, such as `VerifierProofs`. Keep the script name. | Open |
 | 4 | The Mathlib revision | `CurveProofs` requires Mathlib directly at M1, the revision of the Refinement manifest. CI requires that the two manifests agree. SOURCES.md records the revision as a pin, which only the maintainer changes. | Get Mathlib through Aeneas, as `Refinement` does. Then the package depends on Aeneas without a use for it. | Open |
 | 5 | Kernel evaluation in proofs | Allow `decide`, `decide +kernel` and `set_option maxRecDepth` in the package, as X1 has them. They add no axiom. | Forbid `decide +kernel`. The order of `G` then needs another proof. | Open |
 | 6 | Mathlib types in statements | The statements of the package use Mathlib types. The inverse also gets corollaries with baseline types only. | Require a Mathlib-free statement for every target. The group law has none. | Open |
 | 7 | Kernel replay | Replay every module of the package, in the `replay` workflow, with the budget of 300 seconds and the fallbacks of section 8.2. | A larger budget for the package from the start. Or no replay, as for `Refinement/`. | Open |
-| 8 | When CI runs the package | On every pull request and every push to `main`, in a job of its own. | Only when a file of the package or of the arithmetic modules changes. A change of an import can then pass without the job. | Open |
-| 9 | The default declaration check | The default `lake exe check-decls` needs the package, and `--skip-curve-proofs` skips it with a visible summary line. | The default check ignores the package, and a separate command checks it. | Open |
+| 8 | When CI runs the package | On every pull request and every push to `main`, in the job `curve-proofs` of section 11.1, as a required check. The job `lean` keeps its builds. | Only when a file of the package or of the arithmetic modules changes. A change of an import can then pass without the job. | Open |
+| 9 | The declaration check | The default `lake exe check-decls` stays DogeLib and `Refinement`. A new mode `--package CurveProofs` checks the package in its own job, and the two jobs together cover the production inventory. | One invocation checks all three packages. Then one job builds the root package, `Refinement` and `CurveProofs`, and a contributor without the package needs a skip flag. | Open |
 | 10 | Citations from the baseline documents | SOUNDNESS.md and COVERAGE.md may cite a theorem of `CurveProofs`, and each citation names the package. | The baseline documents state only that the optional package exists. | Open |
 | 11 | The square root | Stage 5 is optional, and the maintainer decides it after stage 4. | Include it in stage 0, because it is in `Field.lean`. | Open |
 | 12 | A model of Core's `secp256k1_ecmult` | Excluded. The second half of the A1 step stays source review. | A later record proposes it, with the advisor's estimate of 30 to 70 agent-days as its starting point. | Open |
 | 13 | Go or no-go after stage 0 | The maintainer decides before stage 1, from the measurements of stage 0 and its stop rule. | Authorize all stages now. | Open |
+| 14 | Signing completeness | Include `verify_sign` in stage 4, adapted from X1. It needs no signing operation. | Leave it out, because DogeLib validates signatures and makes none. | Open |
 
 ## 15. Remaining risks
 

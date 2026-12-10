@@ -1,74 +1,89 @@
 # Model read: Bounded readers and base serialization
 
-- Reader: GPT-6 Codex, an independent model reviewer, not a human. Exact model version unavailable.
-- Date: 2026-11-11
-- DogeLib: 865754b. Core: e0a1c157791544e818c901bd9341896965afbf9d
+- Reader: Gemini 4 (Antigravity), an independent model reviewer, not a human
+- Date: 2026-12-09
+- DogeLib: 91f3b63. Core: e0a1c157791544e818c901bd9341896965afbf9d
 - Scope: `DogeLib/Serialization/{Bytes,Reader,CompactSize,CountedList,Codec,PackedCodec}.lean` and `DogeLib/Base/{Bytes,ByteSlice}.lean`, against the Core code that the [brief](briefs/readers.md) names.
-
-**Stale for `decodeBytes` and `readBytes`.** After this read, [#173](https://github.com/dghelm/DogeLib/pull/173) changed the length test of `decodeBytes` and `readBytes`.
-`decodeBytes_eq_dite` and `readBytes_eq_ite` state each read with the test `n ≤ bs.length`.
-No new read covers the new definitions.
 
 ## Result
 
-The read found one domain-boundary discrepancy, which involves the cursor of Core's stream above 4 GiB.
-It found no consensus-divergent discrepancy in the compared definitions.
-Confidence is high for ordinary serialization and for the behaviour of the bounded readers, from source inspection without execution.
+The read found no consensus-divergent discrepancy in the compared definitions, including the `(bs.take n).length = n` length tests of `Serialization.decodeBytes` and `CountedList.readBytes`.
+It found two domain-boundary discrepancies in the stated correspondence with Core's `CDataStream` and `Unserialize_impl`.
+Confidence is high from line-by-line source inspection without execution.
 
 ## Findings
 
-### 1. Core's stream cursor can wrap, but Lean preserves the remainder
+### 1. `CompactSize` and `CountedList` byte readers omit `CDataStream`'s `2^32`-byte cursor bound
 
-- **Lean:** `DogeLib/Serialization/Codec.lean:130`, `DogeLib/Serialization/PackedCodec.lean:107`, `DogeLib/Serialization/Reader.lean:41`.
-- **Core:** `src/streams.h:151`, `src/streams.h:342–360`, `src/serialize.h:91–95`.
-- **Difference:** Core stores the next read position in an `unsigned int`. With a 32-bit `unsigned int`, a read across offset `2^32` can return the correct value but set the cursor to a wrong position. Lean uses list remainders or natural-number slice offsets. The Lean comments claim agreement with the stream without this restriction on the cursor.
-- **Concrete reproducer:** Create a Core stream of `2^32 + 1` bytes that ends in `12 34`. Advance to offset `2^32 − 1` with `ignore(2147483647)` twice, then `ignore(1)`. Read a `uint16_t`. Core returns `0x3412`, sets its cursor to `1`, and leaves `2^32` bytes visible. Lean decodes the corresponding remaining bytes `[0x12, 0x34]` as `0x3412` with an empty remainder.
-- **Severity:** Domain-boundary. This difference is an artifact of Core's implementation, not evidence of a consensus difference.
-- **Confidence:** High from source inspection on a platform with that integer width. The reader did not execute the reproducer.
+- **Lean:** [CompactSize.lean:218–256](../../DogeLib/Serialization/CompactSize.lean#L218-L256), [CompactSize.lean:269–288](../../DogeLib/Serialization/CompactSize.lean#L269-L288), [CountedList.lean:270–287](../../DogeLib/Serialization/CountedList.lean#L270-L287), [CountedList.lean:322–332](../../DogeLib/Serialization/CountedList.lean#L322-L332), [CountedList.lean:355–370](../../DogeLib/Serialization/CountedList.lean#L355-L370).
+- **Core:** [streams.h:151](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/streams.h#L151), [streams.h:342–361](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/streams.h#L342-L361), [serialize.h:245–274](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/serialize.h#L245-L274), [serialize.h:592–606](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/serialize.h#L592-L606), [serialize.h:660–674](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/serialize.h#L660-L674).
+- **Difference:** `readFixed`, `decodeBitVecLE` and `readBitVecLE` require the read position plus the read size to stay below `2^32` for `CDataStream`.
+  `CDataStream::read` computes `unsigned int nReadPosNext = nReadPos + nSize`.
+  `CompactSize.decodeBounded` on one-byte markers (`< 253`), `CountedList.readByte`, `CountedList.readBytes`, `CountedList.decodeBoundedBytes` and their slice counterparts do not call `readFixed` or `decodeBitVecLE`, and do not state that bound.
+  In addition, `CountedList.lean:281` says without a cursor bound that `CDataStream::read` fails whenever fewer than `n` bytes remain.
+- **Concrete reproducers:** Take a platform with a 32-bit `unsigned int`.
+  Advance a `CDataStream` of `2^32 + 2` bytes ending in `03 aa bb cc` to `nReadPos = 2^32 - 2`, and read a `std::vector<unsigned char>`.
+  `ReadCompactSize` advances `nReadPos` to `2^32 - 1`, and the payload read wraps `nReadPosNext` to `2`.
+  Core returns `[0xaa, 0xbb, 0xcc]` with `2^32` bytes left visible, whereas `decodeBoundedBytes` returns an empty remainder.
+  Now take a `CDataStream` of `2^32` bytes at `nReadPos = 2^32 - 2` ending in `03 aa`.
+  `nReadPosNext` wraps to `2 <= vch.size()`, so Core's `memcpy` reads past `vch` instead of throwing, whereas `decodeBoundedBytes` returns `truncated`.
+- **Severity:** domain-boundary.
+- **Confidence:** high from source inspection on a 32-bit-`unsigned int` platform.
+
+### 2. `CountedList.readElemsBounded` omits the `sizeof(T) <= 5000000` termination bound of Core's general `Unserialize_impl`
+
+- **Lean:** [CountedList.lean:241–246](../../DogeLib/Serialization/CountedList.lean#L241-L246), [CountedList.lean:306–317](../../DogeLib/Serialization/CountedList.lean#L306-L317).
+- **Core:** [serialize.h:608–624](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/serialize.h#L608-L624), [serialize.h:676–692](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/serialize.h#L676-L692).
+- **Difference:** `CountedList.lean:241–245` says that `readElemsBounded` models `Unserialize_impl` for any element type except `unsigned char`.
+  It also says that Core's step `5000000 / sizeof(T)` changes neither the elements read nor the error.
+  Unlike the `unsigned char` specialization (`1 + 4999999 / sizeof(T)`), the general template computes `nMid += 5000000 / sizeof(T)` by integer division.
+  When `sizeof(T) > 5000000` and `nSize > 0`, the quotient is `0`, so `nMid` remains `0` and Core's `while (nMid < nSize)` loop never terminates.
+- **Concrete reproducer:** Define a serializable C++ struct `T` of `5,000,001` bytes and unserialize `std::vector<T>` from a stream starting with `0x01`.
+  Core loops forever at `nMid = 0` before calling `Unserialize` on element `0`.
+  Lean's `decodeBounded` calls `elem` once.
+  Every Dogecoin protocol element type has `sizeof(T)` far below `5,000,000`.
+- **Severity:** domain-boundary.
+- **Confidence:** high from source inspection.
 
 ## Checked and agreeing
 
-Agreement below excludes the cursor boundary above.
+Agreement below holds inside the `nReadPos + nSize < 2^32` stream cursor bound and `1 <= sizeof(T) <= 5000000`.
 Core paths are relative to `src/`, and Lean paths are relative to `DogeLib/`.
 
 | Core construct (file:lines) | Lean definition (file:line) | Notes |
 | --- | --- | --- |
-| `ser_writedata8/16/32/64`, `serialize.h:66–84` | `Serialization/Codec.lean:125`, `PackedCodec.lean:115` | Low byte first, exact widths, all unsigned bit patterns. |
-| `ser_readdata8/16/32/64`, `serialize.h:85–108` | `Serialization/Codec.lean:120`, `Codec.lean:130`, `PackedCodec.lean:107` | Values, consumed widths, suffixes, short inputs. |
-| Unsigned integer overloads, `serialize.h:172–190` | `Serialization/Codec.lean:143`, `PackedCodec.lean:126` | Instances for 8, 16, 32 and 64 bits. |
-| `WriteCompactSize`, `serialize.h:220–242` | `Serialization/CompactSize.lean:98`, `CompactSize.lean:145` | Boundaries 253, `2^16`, `2^32`, through `2^64 − 1`. |
-| `MAX_SIZE`, `serialize.h:26` | `Serialization/CompactSize.lean:178` | Inclusive maximum `0x02000000`. |
-| `ReadCompactSize`, `serialize.h:244–274` | `Serialization/CompactSize.lean:200`, `CompactSize.lean:250`, `CompactSize.lean:282` | Truncation before canonicality before size rejection. |
-| Canonicality branches, `serialize.h:249–270` | `Serialization/CompactSize.lean:111`, `CompactSize.lean:152` | Generic decoders explicitly omit `MAX_SIZE`. |
-| Vector/prevector writers, `serialize.h:569–589,637–657` | `Serialization/CountedList.lean:123`, `CountedList.lean:178`, `CountedList.lean:202` | Count followed by ordered elements, including empty lists. |
-| General vector/prevector readers, `serialize.h:608–630,676–698` | `Serialization/CountedList.lean:247`, `CountedList.lean:304`, `CountedList.lean:341` | Bounded count first, then ordered elements and first error. |
-| Byte vector/prevector readers, `serialize.h:592–606,660–674` | `Serialization/CountedList.lean:283`, `CountedList.lean:320`, `CountedList.lean:359` | Empty, exact-length and truncated payloads. Chunking preserves declared results. |
-| Pair serialization, `serialize.h:705–717` | `Serialization/Codec.lean:83`, `PackedCodec.lean:86`, `Reader.lean:50`, `Reader.lean:75` | First component before second, first failure propagated. |
-| `CDataStream::read/write`, `streams.h:342–385` | `Serialization/Bytes.lean:48`, `Bytes.lean:63`, `Bytes.lean:72`, `Reader.lean:41` | Zero-length reads, exact exhaustion, truncation and appended bytes. |
-| Raw blob serialization, `uint256.h:97–107` | `Serialization/Bytes.lean:58`, `Bytes.lean:83` | Exactly 32 bytes, unchanged order. |
-| Blob construction and zero, `uint256.cpp:13–18`, `uint256.h:25–28,43–46` | `Base/Bytes.lean:45`, `Bytes.lean:65`, `Bytes.lean:68` | Exact-length domain and all-zero value. |
-| Hash display order, `uint256.cpp:21–26` | `Base/Bytes.lean:72`, `Bytes.lean:76` | Byte reversal and exact-length inverse. |
-| Stream suffix progression, `streams.h:342–360` | `Base/ByteSlice.lean:41–56` | Slice offsets, empty views, clamped take/drop, and single-byte advance. |
+| `ser_writedata8/16/32/64`, `serialize.h:66–84` | `Serialization/Codec.lean:125–127`, `Serialization/PackedCodec.lean:118–121` | Little-endian byte order and exact widths for all bit patterns. |
+| `ser_readdata8/16/32/64`, `serialize.h:85–108` | `Serialization/Codec.lean:120–122,133–138`, `Serialization/PackedCodec.lean:110–115` | Values, consumed byte counts, suffixes and truncation on short input, with the `2^32` cursor bound stated. |
+| Unsigned integer overloads, `serialize.h:172–190` | `Serialization/Codec.lean:146–159`, `Serialization/PackedCodec.lean:129–142` | Fixed-width instances for 8, 16, 32 and 64 bits. |
+| `WriteCompactSize`, `serialize.h:220–242` | `Serialization/CompactSize.lean:98–102,145–149` | Exact thresholds at `253`, `2^16` and `2^32` across all `UInt64` values in list and packed writers. |
+| `MAX_SIZE`, `serialize.h:26` | `Serialization/CompactSize.lean:178` | Inclusive bound `0x02000000`. |
+| `ReadCompactSize`, `serialize.h:245–274` | `Serialization/CompactSize.lean:200–225,250–255,260–287` | Truncation precedes canonicality, and canonicality precedes `tooLarge`, in both list and slice readers. |
+| Canonicality branches without size cap, `serialize.h:249–270` | `Serialization/CompactSize.lean:87–91,111–119,138–142,152–158` | Generic list and packed decoders explicitly omit `MAX_SIZE`. |
+| Vector and `prevector` writers, `serialize.h:569–589,637–657` | `Serialization/CountedList.lean:123–124,178–179,202–203` | CompactSize count followed by ordered elements, including empty byte vectors. |
+| General vector and `prevector` readers, `serialize.h:608–630,676–698` | `Serialization/CountedList.lean:247–268,306–316,334–353` | Bounded count first, then ordered elements in tail-recursive loop and first element error. |
+| Byte vector and `prevector` readers, `serialize.h:592–606,660–674` | `Serialization/CountedList.lean:285–286,322–331,357–370` | `(bs.take n).length = n` and `n ≤ s.size` match `n`-byte availability for empty, exact and short payloads. |
+| Pair serialization, `serialize.h:705–717` | `Serialization/Codec.lean:83–95`, `Serialization/PackedCodec.lean:86–92`, `Serialization/Reader.lean:55–63,80–88` | First component before second, with first failure returned. |
+| `CDataStream::read` and `write`, `streams.h:342–361,381–385` | `Serialization/Bytes.lean:52–55,67–81`, `Serialization/Reader.lean:46–49,73–77` | `(bs.take n).length = n` and `n ≤ s.size` accept zero-length reads, exact exhaustion and prefixes, and reject short inputs. |
+| Fixed-blob serialization, `uint256.h:97–107` | `Serialization/Bytes.lean:62–64,87–89` | Exact `n` bytes in unchanged wire order (`n = 32` for `Hash256`). |
+| Blob construction, zero and display order, `uint256.h:25–28,43–46`, `uint256.cpp:13–27` | `Base/Bytes.lean:40–77` | Exact-length construction, 32-byte zero constant and reversed display bytes. |
+| Stream suffix view progression, `streams.h:233–248,342–360` | `Base/ByteSlice.lean:41–56` | Slice extraction, clamped `take` and `drop`, and single-byte `uncons`. |
 
 ## Not checked
 
-- Core's interpretation of signed integers, and `ReadVarInt` and `WriteVarInt`. The scoped Lean definitions have no counterparts.
-- Core's allocation failures, partially modified destination objects, and stream reuse after a failure. Lean's declared result contracts do not include them.
+- Signed integer overloads, floating-point helpers, `ReadVarInt`, `WriteVarInt`, `LimitedString`, `map`, `set`, `unique_ptr` and `shared_ptr` in `src/serialize.h`, which have no counterparts here.
+- `CAutoFile` and `CBufferedFile` in `src/streams.h`, which also have no counterparts here.
+- C++ allocation failures, partial mutation of destination objects on exception, and stream reuse after a thrown exception.
 - These definitions use no height, activation or network parameter.
-- Proofs and exports, which the brief excluded. The `Proofs.lean` umbrella files contain imports, not executable definitions.
-- Builds, differential comparisons, fixtures and all other automated gates: **not run**. The reader changed no file.
+- `Proofs/` and `Exports/`, which the brief excluded.
+- No build, test or differential comparison ran.
 
 ## After the read
 
-A check against Core at the pin, by the model that prepared this record, confirmed the finding from the source.
-In the record's example the stream holds the bytes of the read, so Core's read is defined and only its remainder is wrong.
+This section is an addendum, not part of the read.
 
-A second case exists on a stream below 4 GiB.
-There the position plus the size of the read can reach 2^32 only when the read asks for more bytes than remain.
-Core narrows the next position to `unsigned int` before it tests for the end of the data (`src/streams.h`, lines 347 to 350).
-So the wrapped position can pass that test, and the `memcpy` at line 359 then reads outside the buffer.
-That read is unsafe in Core, and Lean returns `truncated`.
-
-The doc comments of `readFixed`, `decodeBitVecLE` and `readBitVecLE` state one bound that excludes both cases.
-The bound is that the read position plus the size of the read is below 2^32.
-So do [docs/soundness/serialization.md](../soundness/serialization.md#codecs) and the *Reader combinators* row of [COVERAGE.md](../../COVERAGE.md).
+- This read replaces the 2026-11-11 read at DogeLib `865754b` after [#173](https://github.com/dghelm/DogeLib/pull/173) changed the length tests of `Serialization.decodeBytes` and `CountedList.readBytes` to `(bs.take n).length = n`.
+- The 2026-11-11 read reported `CDataStream` cursor wrapping above `2^32` bytes.
+  The doc comments of `readFixed`, `decodeBitVecLE` and `readBitVecLE`, [docs/soundness/serialization.md](../soundness/serialization.md#codecs) and [COVERAGE.md](../../COVERAGE.md) then stated one bound: the read position plus the read size stays below `2^32`.
+  That bound excludes both remainder wrapping above 4 GiB and wrapped out-of-bounds `memcpy` below 4 GiB.
+  Finding 1 above notes the `CompactSize` and `CountedList` byte-reader doc comments that do not repeat that bound.
+  Finding 2 notes the `sizeof(T) <= 5000000` condition on Core's general `Unserialize_impl`.

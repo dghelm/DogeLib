@@ -12,41 +12,37 @@ The [Script record](script.md#after-the-read) shows one finding whose stated mec
 ## Records
 
 Each record gives the reader, the date, the DogeLib and Core revisions, the scope, the findings, and what the read compared and did not compare.
-Line numbers in a record refer to those revisions.
+Each read covers its scope at the revision that it names, and line numbers in a record refer to those revisions.
+Every read compares against Dogecoin Core `e0a1c157791544e818c901bd9341896965afbf9d`.
 
-Each read covers its scope at the revision that it names.
-After the reads, [#173](https://github.com/dghelm/DogeLib/pull/173) and [#183](https://github.com/dghelm/DogeLib/pull/183) changed definitions in the scope of `sighash.md`, `readers.md`, `blockcheck.md` and `connect.md`.
-Each of the four records marks those definitions as stale at its top.
+Eight reads are by GPT-6 through Codex.
+Five of them (`script.md`, `auxpow.md`, `retarget.md`, `headerseq.md` and `crypto.md`) are of 2026-11-11, at DogeLib `865754b`.
+The block subsidy read (`subsidy.md`) is of 2026-11-13, at DogeLib `4cd73bc`, and it also reads Boost 1.70.0.
+The version-bits and `ContextualCheckBlock` read (`contextualbody.md`) is of 2026-11-13, at DogeLib `cc15d98`.
+The sequence locks read (`sequencelocks.md`) is of 2026-11-20, at DogeLib `58a30eb`.
+It reads a definition of the proposed revision `RelativeLockTime` against Core's code of a rule that never runs on mainnet.
 
-All reads except the coin set and `ConnectBlock` read (`connect.md`, GPT-5) are by GPT-6 through Codex, at Core `e0a1c157791544e818c901bd9341896965afbf9d`.
-The first seven are of 2026-11-11, at DogeLib `865754b`.
-The block subsidy read is of 2026-11-13, at DogeLib `4cd73bc`, and it also reads Boost 1.70.0.
-The block check read is of 2026-11-13, at DogeLib `6ca6373`.
-The version-bits and `ContextualCheckBlock` read is of 2026-11-13, at DogeLib `cc15d98`.
-The coin set and `ConnectBlock` read is of 2026-11-17, at DogeLib `8748567`, and its record names its reader as GPT-5 through Codex.
-The sequence locks read is of 2026-11-20, at DogeLib `58a30eb`. It reads a definition of the proposed revision `RelativeLockTime` against Core's code of a rule that never runs on mainnet:
+Four reads (`sighash.md`, `readers.md`, `blockcheck.md` and `connect.md`) are by Gemini 4 through Antigravity, of 2026-12-09, at DogeLib `91f3b63`.
+They replace earlier Codex reads after [#173](https://github.com/dghelm/DogeLib/pull/173) and [#183](https://github.com/dghelm/DogeLib/pull/183) changed definitions in those scopes:
 
 | Area | Record | Brief | Findings |
 | --- | --- | --- | --- |
 | Script evaluation and verification | [script.md](script.md) | [briefs/script.md](briefs/script.md) | 3 domain boundaries |
 | AuxPoW and header proof of work | [auxpow.md](auxpow.md) | [briefs/auxpow.md](briefs/auxpow.md) | 1 domain boundary |
 | Difficulty retarget, next work and chain work | [retarget.md](retarget.md) | [briefs/retarget.md](briefs/retarget.md) | None |
-| Transactions, serialization and legacy signature hashing | [sighash.md](sighash.md) | [briefs/sighash.md](briefs/sighash.md) | 1 domain boundary |
-| Bounded readers and base serialization | [readers.md](readers.md) | [briefs/readers.md](briefs/readers.md) | 1 domain boundary |
+| Transactions, serialization and legacy signature hashing | [sighash.md](sighash.md) | [briefs/sighash.md](briefs/sighash.md) | None |
+| Bounded readers and base serialization | [readers.md](readers.md) | [briefs/readers.md](briefs/readers.md) | 2 domain boundaries |
 | Contextual header validation and header sequences | [headerseq.md](headerseq.md) | [briefs/headerseq.md](briefs/headerseq.md) | None |
 | Cryptography: secp256k1 verification and hashes | [crypto.md](crypto.md) | [briefs/crypto.md](briefs/crypto.md) | 4 domain boundaries |
 | Block subsidy, with Boost's `mt19937` and `uniform_int` | [subsidy.md](subsidy.md) | [briefs/subsidy.md](briefs/subsidy.md) | None |
-| Block codec, `CheckTransaction`, legacy sigop count and `CheckBlock` | [blockcheck.md](blockcheck.md) | [briefs/blockcheck.md](briefs/blockcheck.md) | 1 documentation-only |
+| Block codec, `CheckTransaction`, legacy sigop count and `CheckBlock` | [blockcheck.md](blockcheck.md) | [briefs/blockcheck.md](briefs/blockcheck.md) | None |
 | Version bits and `ContextualCheckBlock` | [contextualbody.md](contextualbody.md) | [briefs/contextualbody.md](briefs/contextualbody.md) | 3 domain boundaries, 1 documentation-only |
-| Coin set, `CheckTxInputs`, sigop cost, `ConnectBlock` and block validation | [connect.md](connect.md) | [briefs/connect.md](briefs/connect.md) | 3 domain boundaries, 1 incorrect finding |
+| Coin set, `CheckTxInputs`, sigop cost, `ConnectBlock` and block validation | [connect.md](connect.md) | [briefs/connect.md](briefs/connect.md) | 3 domain boundaries |
 | Sequence locks of BIP 68, for the proposed revision `RelativeLockTime` | [sequencelocks.md](sequencelocks.md) | [briefs/sequencelocks.md](briefs/sequencelocks.md) | 1 documentation-only |
 
 No read found a consensus-divergent discrepancy.
-Each finding but four is a *domain boundary*: an input outside the domain on which a definition corresponds to Core.
-The block check read has one finding about documentation alone: a sentence on Core's `fChecked` member that claimed too much.
-The version-bits read has one such finding too, and so has the sequence locks read: its record corrects which sum of Core can overflow.
-The coin set read has one finding that is not correct, about the hash `BIP34Hash`, and its record says why.
-The AuxPoW and transaction records report the same boundary, Core's default-constructed transaction.
+Each finding but two is a *domain boundary*: an input outside the domain on which a definition or an adapter corresponds to Core.
+The version-bits read and the sequence locks read each have one finding about documentation alone.
 The section *After the read* of a record says where the repository states each boundary, and how that statement was checked.
 That section is an addendum, not part of the read.
 

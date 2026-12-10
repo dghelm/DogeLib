@@ -1,7 +1,7 @@
 # A package that depends on DogeLib as a downstream project does, from the working tree.
 # The structure adapts EthLib's tests/downstream at commit 200e5536f (CC0 1.0).
 name = "DogeLibDownstream"
-defaultTargets = ["Consumer", "consumer-known-answers"]
+defaultTargets = ["Consumer", "consumer-known-answers", "LightClient", "light-client-known-answers"]
 
 [[require]]
 name = "DogeLib"
@@ -16,4 +16,16 @@ leanOptions = { autoImplicit = false }
 [[lean_exe]]
 name = "consumer-known-answers"
 root = "KnownAnswers"
+leanOptions = { autoImplicit = false }
+
+# The light-client example of design record 0015, stage 5: three theorems about one mainnet
+# transaction and a header path above an anchor. `LightClient.Data` is a generated module.
+[[lean_lib]]
+name = "LightClient"
+leanOptions = { autoImplicit = false }
+
+# Runs the header path and the fold of the Merkle branch through the compiled specification.
+[[lean_exe]]
+name = "light-client-known-answers"
+root = "LightClientKnownAnswers"
 leanOptions = { autoImplicit = false }

@@ -350,3 +350,28 @@
 {"id": "v15-merkle-fold-index-string", "op": "merkle.root_from_branch", "leaf_hex": "0000000000000000000000000000000000000000000000000000000000000000", "branch_hex": [], "index": "1"}
 {"id": "v15-merkle-fold-extra", "op": "merkle.root_from_branch", "leaf_hex": "0000000000000000000000000000000000000000000000000000000000000000", "branch_hex": [], "index": 0, "position": 0}
 {"id": "v15-merkle-fold-empty-branch", "op": "merkle.root_from_branch", "leaf_hex": "1111111111111111111111111111111111111111111111111111111111111111", "branch_hex": [], "index": 4294967295}
+{"id": "v16-pmt-build-missing", "op": "merkle.partial_tree_build"}
+{"id": "v16-pmt-build-missing-mask", "op": "merkle.partial_tree_build", "txids_hex": ["0000000000000000000000000000000000000000000000000000000000000000"]}
+{"id": "v16-pmt-build-missing-txids", "op": "merkle.partial_tree_build", "mask": [true]}
+{"id": "v16-pmt-build-txids-string", "op": "merkle.partial_tree_build", "txids_hex": "0000000000000000000000000000000000000000000000000000000000000000", "mask": [true]}
+{"id": "v16-pmt-build-txid-short", "op": "merkle.partial_tree_build", "txids_hex": ["00"], "mask": [true]}
+{"id": "v16-pmt-build-txid-number", "op": "merkle.partial_tree_build", "txids_hex": [0], "mask": [true]}
+{"id": "v16-pmt-build-mask-string", "op": "merkle.partial_tree_build", "txids_hex": ["0000000000000000000000000000000000000000000000000000000000000000"], "mask": "1"}
+{"id": "v16-pmt-build-mask-number", "op": "merkle.partial_tree_build", "txids_hex": ["0000000000000000000000000000000000000000000000000000000000000000"], "mask": [1]}
+{"id": "v16-pmt-build-mask-null", "op": "merkle.partial_tree_build", "txids_hex": ["0000000000000000000000000000000000000000000000000000000000000000"], "mask": [null]}
+{"id": "v16-pmt-build-extra", "op": "merkle.partial_tree_build", "txids_hex": ["0000000000000000000000000000000000000000000000000000000000000000"], "mask": [true], "position": 0}
+{"id": "v16-pmt-build-empty", "op": "merkle.partial_tree_build", "txids_hex": [], "mask": []}
+{"id": "v16-pmt-build-short-mask", "op": "merkle.partial_tree_build", "txids_hex": ["1cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42", "0b55b03bde4e82068f869f4f7f9560fb987f14c15b45b19eff352957ea7a5101"], "mask": [true]}
+{"id": "v16-pmt-build-single", "op": "merkle.partial_tree_build", "txids_hex": ["1cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42"], "mask": [true]}
+{"id": "v16-pmt-build-long-mask", "op": "merkle.partial_tree_build", "txids_hex": ["1cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42"], "mask": [true, false, true]}
+{"id": "v16-pmt-build-two", "op": "merkle.partial_tree_build", "txids_hex": ["1cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42", "0b55b03bde4e82068f869f4f7f9560fb987f14c15b45b19eff352957ea7a5101"], "mask": [false, true]}
+{"id": "v16-pmt-extract-missing", "op": "merkle.partial_tree_extract"}
+{"id": "v16-pmt-extract-number", "op": "merkle.partial_tree_extract", "tree_hex": 0}
+{"id": "v16-pmt-extract-odd", "op": "merkle.partial_tree_extract", "tree_hex": "0"}
+{"id": "v16-pmt-extract-not-hex", "op": "merkle.partial_tree_extract", "tree_hex": "zz"}
+{"id": "v16-pmt-extract-extra", "op": "merkle.partial_tree_extract", "tree_hex": "01000000011cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e420101", "mode": "base"}
+{"id": "v16-pmt-extract-no-bytes", "op": "merkle.partial_tree_extract", "tree_hex": ""}
+{"id": "v16-pmt-extract-empty-tree", "op": "merkle.partial_tree_extract", "tree_hex": "000000000000"}
+{"id": "v16-pmt-extract-single", "op": "merkle.partial_tree_extract", "tree_hex": "01000000011cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e420101"}
+{"id": "v16-pmt-extract-two", "op": "merkle.partial_tree_extract", "tree_hex": "02000000021cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e420b55b03bde4e82068f869f4f7f9560fb987f14c15b45b19eff352957ea7a51010105"}
+{"id": "v16-pmt-extract-trailing", "op": "merkle.partial_tree_extract", "tree_hex": "01000000011cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42010100"}

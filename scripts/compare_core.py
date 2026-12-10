@@ -64,6 +64,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from oracle_hash_block import header_fields, header_records, header_fixtures, merkle_fixtures, hash_fixtures, sha1_fixtures
 from oracle_merkle_branch import branch_sets, GENERATED_SET as MERKLE_BRANCH_GENERATED_SET
+from oracle_partial_merkle_tree import pmt_sets
 
 from oracle_script import script_sets, corpus_records, evaluation, validate_eval, adapter_limit_cases, legacy_sets, harness_refused, refused_set, tx_spend_sets, locktime_sets, refusal_precedence_set
 
@@ -114,6 +115,8 @@ EXPECTED_OPERATION_COUNTS = {
     "header.read": 25865,
     "merkle.branch": 730,
     "merkle.compute": 550,
+    "merkle.partial_tree_build": 393,
+    "merkle.partial_tree_extract": 2146,
     "merkle.root_from_branch": 1815,
     "pubkey.verify": 602,
     "script.eval": 8882,
@@ -725,7 +728,7 @@ QUICK_SAMPLE = 8
 # The number of corpus records whose two-call composition --quick runs.
 QUICK_COMPOSITIONS = 32
 QUICK_SETS = (CHECK_QUICK_SET, *VALIDATE_QUICK_SETS, "subsidy boundaries and fixed schedule", "header sequence regtest 34", "header sequence state boundaries", "contextual boundaries", "header PoW fixtures", "full header readers", "header version boundaries", "pubkey Core signatures", "Script signature verdict", "fixtures", "compactsize", "sighash endpoints", "witness flags and stacks",
-              "work compact boundaries", "regtest legacy wrap case", "work missing skip traversal", "header field boundaries", "Merkle generated", "Merkle branch mutations",
+              "work compact boundaries", "regtest legacy wrap case", "work missing skip traversal", "header field boundaries", "Merkle generated", "Merkle branch mutations", "partial Merkle tree mutations",
               "RIPEMD-160 padding boundaries", "Hash160 padding boundaries", "SHA-1 padding boundaries", "Script reader truncations", "Script resource boundaries", "Script resource boundaries base",
               "Script legacy corpus base", "Script legacy corpus transaction", "Script harness refusal domain", "Script refusal precedence",
               "Script tx spends accept base", "Script tx spends unknown base",
@@ -808,6 +811,7 @@ def request_sets(wanted=None) -> tuple[list[tuple[str, list[dict]]], list[str]]:
         ("Merkle fixtures", lambda: [r for r, _ in merkle_fixtures()]),
         ("Merkle generated", set_merkle_generated),
         branch_sets,
+        pmt_sets,
         ("RIPEMD-160 and Hash160 fixtures", lambda: [r for r, _ in hash_fixtures()]),
         ("RIPEMD-160 padding boundaries", lambda: set_hash_boundaries("ripemd160")),
         ("Hash160 padding boundaries", lambda: set_hash_boundaries("hash160")),
@@ -997,6 +1001,14 @@ def compare(req: dict, ours: dict, core: dict, peer: str = "core") -> tuple[str,
         if not json_equal(ours, core):
             return code, f"first difference at {first_difference(ours, core)}"
         return None
+    if req["op"] == "merkle.partial_tree_extract" and "ok" in ours:
+        # Only Lean's diagnostic is excluded. All other fields remain contractual.
+        ok = dict(ours["ok"])
+        if "diagnostic" not in ok or (ok["diagnostic"] is not None and not isinstance(ok["diagnostic"], str)):
+            return "MISMATCH", "missing or malformed Lean diagnostic"
+        if (ok.pop("diagnostic") is None) != (ok.get("extracted") is True):
+            return "MISMATCH", "the Lean diagnostic disagrees with the field extracted"
+        ours = {**ours, "ok": ok}
     if req["op"] == "pubkey.verify":
         for resp in (ours, core):
             if "ok" in resp and (set(resp["ok"]) != {"valid"} or type(resp["ok"]["valid"]) is not bool):

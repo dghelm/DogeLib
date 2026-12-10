@@ -350,3 +350,28 @@
 {"id": "v15-merkle-fold-index-string", "error": {"kind": "request"}}
 {"id": "v15-merkle-fold-extra", "error": {"kind": "request"}}
 {"id": "v15-merkle-fold-empty-branch", "ok": {"root_hex": "1111111111111111111111111111111111111111111111111111111111111111", "root_display": "1111111111111111111111111111111111111111111111111111111111111111"}}
+{"id": "v16-pmt-build-missing", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-missing-mask", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-missing-txids", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-txids-string", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-txid-short", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-txid-number", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-mask-string", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-mask-number", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-mask-null", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-extra", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-empty", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-short-mask", "error": {"kind": "request"}}
+{"id": "v16-pmt-build-single", "ok": {"tree_hex": "01000000011cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e420101"}}
+{"id": "v16-pmt-build-long-mask", "ok": {"tree_hex": "01000000011cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e420101"}}
+{"id": "v16-pmt-build-two", "ok": {"tree_hex": "02000000021cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e420b55b03bde4e82068f869f4f7f9560fb987f14c15b45b19eff352957ea7a51010105"}}
+{"id": "v16-pmt-extract-missing", "error": {"kind": "request"}}
+{"id": "v16-pmt-extract-number", "error": {"kind": "request"}}
+{"id": "v16-pmt-extract-odd", "error": {"kind": "request"}}
+{"id": "v16-pmt-extract-not-hex", "error": {"kind": "request"}}
+{"id": "v16-pmt-extract-extra", "error": {"kind": "request"}}
+{"id": "v16-pmt-extract-no-bytes", "error": {"kind": "read", "reason": "truncated"}}
+{"id": "v16-pmt-extract-empty-tree", "ok": {"extracted": false, "matches": [], "diagnostic": "no_transactions"}}
+{"id": "v16-pmt-extract-single", "ok": {"extracted": true, "matches": [{"txid_hex": "1cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42", "index": 0}], "diagnostic": null, "root_hex": "1cd6ef71e6e0ff46ad2609d403dc3fee244417089aa4461245a4e4fe23a55e42", "root_display": "425ea523fee4a4451246a49a08174424ee3fdc03d40926ad46ffe0e671efd61c"}}
+{"id": "v16-pmt-extract-two", "ok": {"extracted": true, "matches": [{"txid_hex": "0b55b03bde4e82068f869f4f7f9560fb987f14c15b45b19eff352957ea7a5101", "index": 1}], "diagnostic": null, "root_hex": "4347036f8a3cbba13f41e94672cac98c781acc2f03ab8707c4463c19d3690a5f", "root_display": "5f0a69d3193c46c40787ab032fcc1a788cc9ca7246e9413fa1bb3c8a6f034743"}}
+{"id": "v16-pmt-extract-trailing", "error": {"kind": "trailing_bytes", "count": 1}}

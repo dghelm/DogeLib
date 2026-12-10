@@ -37,6 +37,7 @@
 #include "chainparams.h"
 #include "coins.h"
 #include "consensus/merkle.h"
+#include "merkleblock.h"
 #include "crypto/sha1.h"
 #include "dogecoin.h"
 #include "hash.h"
@@ -1000,6 +1001,66 @@ UniValue run(const UniValue& req)
 #else
         pushHash(ok, "root", ComputeMerkleRootFromBranch(leaf, branch, index));
 #endif
+    } else if (op == "merkle.partial_tree_build") {
+        checkArgs(req, op, {"txids_hex", "mask"});
+        const auto txids = argHashes(req, "txids_hex");
+        const auto& entries = arg(req, "mask");
+        if (!entries.isArray()) throw RequestError{"mask must be an array"};
+        std::vector<bool> mask;
+        mask.reserve(entries.size());
+        for (size_t i = 0; i < entries.size(); ++i) {
+            UniValue field(UniValue::VOBJ);
+            const auto entryKey = "mask[" + std::to_string(i) + "]";
+            field.pushKV(entryKey, entries[i]);
+            mask.push_back(argBool(field, entryKey));
+        }
+        // The domain of the builder (docs/oracle.md). Core's constructor reads
+        // vTxid[0] of an empty vector, and vMatch past its end for a short mask
+        // (src/merkleblock.cpp, lines 62 to 64 and 81 to 82), so the harness
+        // refuses those inputs before the call. The bound of 2^30 is the limit of
+        // the model (design record 0015, section 16.1).
+        if (txids.empty()) throw RequestError{"txids_hex must have at least one entry"};
+        if (static_cast<uint64_t>(txids.size()) > (uint64_t{1} << 30))
+            throw RequestError{"txids_hex must have at most 2^30 entries"};
+        if (mask.size() < txids.size()) throw RequestError{"mask must have an entry for each entry of txids_hex"};
+        CPartialMerkleTree tree(txids, mask);
+        CDataStream ds(SER_NETWORK, PROTOCOL_VERSION);
+        ds << tree;
+        ok.pushKV("tree_hex", HexStr(ds.begin(), ds.end()));
+    } else if (op == "merkle.partial_tree_extract") {
+        checkArgs(req, op, {"tree_hex"});
+        const auto bytes = argHex(req, "tree_hex");
+        CDataStream ds(bytes, SER_NETWORK, PROTOCOL_VERSION);
+        CPartialMerkleTree tree;
+        try { ds >> tree; } catch (const std::ios_base::failure& e) { throw SpecError{mapCoreFailure(e)}; }
+        requireEmpty(ds);
+        // Fresh vectors: ExtractMatches clears vMatch and appends to vnIndex
+        // (src/merkleblock.cpp, line 151).
+        std::vector<uint256> matched;
+        std::vector<unsigned int> indexes;
+        const uint256 root = tree.ExtractMatches(matched, indexes);
+        // Core returns the null hash for every failure, and its callers read no
+        // match after it. The response has what Core exposes: no root and no match.
+        const bool extracted = !root.IsNull();
+        ok.pushKV("extracted", extracted);
+        UniValue matches(UniValue::VARR);
+        if (extracted) {
+            for (size_t i = 0; i < matched.size(); ++i) {
+                UniValue match(UniValue::VOBJ);
+                match.pushKV("txid_hex", HexStr(matched[i].begin(), matched[i].end()));
+#ifdef CORE_PLANTED_PMT_FAULT
+                // The planted fault of design record 0015, stage 7: only a build with
+                // -DCORE_PLANTED_PMT_FAULT has it (docs/core-harness.md). Each position
+                // is one too high.
+                match.pushKV("index", static_cast<uint64_t>(indexes[i]) + 1);
+#else
+                match.pushKV("index", static_cast<uint64_t>(indexes[i]));
+#endif
+                matches.push_back(match);
+            }
+            pushHash(ok, "root", root);
+        }
+        ok.pushKV("matches", matches);
     } else if (op == "work.set_compact") {
         checkArgs(req, op, {"compact"});
         arith_uint256 value;
@@ -1482,6 +1543,11 @@ int main(int argc, char** argv)
         // A build with -DCORE_PLANTED_BRANCH_FAULT: merkle.root_from_branch has a
         // planted fault, so no comparison may count this build as Core.
         v.pushKV("planted", "branch-fault");
+#endif
+#ifdef CORE_PLANTED_PMT_FAULT
+        // A build with -DCORE_PLANTED_PMT_FAULT: merkle.partial_tree_extract has a
+        // planted fault, so no comparison may count this build as Core.
+        v.pushKV("planted", "pmt-fault");
 #endif
         std::cout << v.write() << std::endl;
         return 0;

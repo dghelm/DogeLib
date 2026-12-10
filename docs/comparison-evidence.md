@@ -10,7 +10,7 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
 
 [Comparator and self-test mechanics](core-harness.md#comparator-and-self-test-mechanics) describes how `scripts/compare_core.py` sends requests, compares projections and tests failure detection.
 
-A full comparison with Core `e0a1c157791544e818c901bd9341896965afbf9d` sends 392,330 stream requests.
+A full comparison with Core `e0a1c157791544e818c901bd9341896965afbf9d` sends 394,869 stream requests.
 The table `EXPECTED_OPERATION_COUNTS` of `scripts/compare_core.py` gives the number of requests for each operation.
 A full run fails with `REQUEST_COUNT` when the count of any operation differs from the table.
 So a change to a request set changes the table, and this section, in the same pull request:
@@ -37,6 +37,8 @@ So a change to a request set changes the table, and this section, in the same pu
 | `header.read` | 25,865 |
 | `merkle.branch` | 730 |
 | `merkle.compute` | 550 |
+| `merkle.partial_tree_build` | 393 |
+| `merkle.partial_tree_extract` | 2,146 |
 | `merkle.root_from_branch` | 1,815 |
 | `pubkey.verify` | 602 |
 | `script.eval` | 8,882 |
@@ -53,7 +55,7 @@ So a change to a request set changes the table, and this section, in the same pu
 | `work.get_compact` | 1,552 |
 | `work.next` | 1,353 |
 | `work.set_compact` | 5,140 |
-| Total | 392,330 |
+| Total | 394,869 |
 
 The four transaction-reader operations receive 263,929 of the requests.
 Most of them are proper prefixes and field changes of corpus transactions.
@@ -204,6 +206,29 @@ The hash and block comparison reports these sets separately:
   The fold gets each built branch with its position, with random high index bits and with a random index.
   It also gets the branch without its last hash and with one more hash.
   300 folds have a random leaf, a random branch of 0 to 40 hashes and a random 32-bit index.
+- 357 requests from the cases of `tests/block/partial-merkle-tree.json`, through `merkle.partial_tree_build` and `merkle.partial_tree_extract` (design record 0015, stage 7).
+  They hold the 168 masks of the rule of Core's `pmt_test1`: each tree is built, and the extractor accepts each built tree.
+  They hold `pmt_malleability`, a built tree that the extractor rejects, and the tree of a node's `gettxoutproof` result.
+  They hold the hand-written trees. Nine have one failure each, one flag byte too many among them. Three are accepted: the base tree, its padding with set bits, and a mask with more entries than leaves.
+  Two more built trees have 16,666 and 16,667 transaction IDs. The extractor accepts the first and rejects the second at the count test.
+- 310 mutations of nine built trees, with expected results that `scripts/oracle_partial_merkle_tree.py` derives without either program.
+  Each of the nine failures of the extractor has a case.
+  So has each failure of the reader.
+  They are a truncated tree, a count in a longer form than it needs, a count above `MAX_SIZE`, and bytes after the tree.
+  A built tree whose bits do not fill a byte also runs with its unused bits set.
+  Each built tree runs with one more flag byte, clear and set.
+  Two trees have a stored null hash as their root, which the model accepts and Core's caller reads as a failure.
+- 1,864 generated requests from `random.Random(20261211)`.
+  The lists have 1 to 40 random IDs, and twelve have 41 to 399. Some have two equal neighbours or two equal last pairs.
+  Each list runs with four masks, some longer than the list. Each built tree runs through the extractor, and then six times with one random change.
+  A change is another count, or a flipped bit of a hash or of a flag byte.
+  It can also be a dropped, added or copied hash, or a dropped or added flag byte.
+  200 requests hold random bytes after a small count.
+
+The comparison of `merkle.partial_tree_extract` reads what Core's `ExtractMatches` exposes.
+Core returns the null hash for every failure, so the two programs agree on one kind of failure with no match.
+The oracle's `diagnostic`, the name of the failure of the model, is not compared with Core.
+The fixtures and the mutations compare it with the derived expectation in the oracle test.
 - All committed RIPEMD-160 and Hash160 vectors, plus the 129 short and long NIST SHA-1 vectors and Core's ten SHA-1 vectors.
   These include million-byte inputs.
 - The final input of each of 100 NIST SHA-1 Monte Carlo checkpoints.

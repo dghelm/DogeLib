@@ -17,7 +17,7 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
 - Operations:
   - The oracle answers 38 pure and stateful operations over `dogelib-oracle/1` on standard input.
   - The proposal executable adds revision hooks for block validation and contextual body checks.
-  - The Core harness answers 37 operations through pinned Dogecoin Core C++ code on each request.
+  - The Core harness answers 39 operations through pinned Dogecoin Core C++ code on each request.
   - The comparator self-test wraps the oracle as a stand-in harness and injects response mutations.
 - Laws:
   - On supported inputs in the comparison domain, both programs agree on verdicts and digests.
@@ -136,6 +136,8 @@ Each row maps one harness operation to the Dogecoin Core code it calls and to it
 | `header.read` | `CPureBlockHeader` read from a `CDataStream` | D10, `CPureBlockHeader::SerializationOp`. D21, `CDataStream`. D40, `CPureBlockHeader::GetHash`. |
 | `merkle.branch` | `ComputeMerkleBranch`, with a `uint32_t` position (at most 2^31 internal-order leaves) | D42, `ComputeMerkleBranch` (lines 139 to 143) and `MerkleComputation`. |
 | `merkle.compute` | `ComputeMerkleRoot`, including its `mutated` output argument (at most 2^31 internal-order leaves) | D42, `ComputeMerkleRoot` and `MerkleComputation`, with at most 2^31 internal-order leaves. |
+| `merkle.partial_tree_build` | The constructor `CPartialMerkleTree(vTxid, vMatch)`, then its serialization. The harness refuses an empty list, a short mask and more than 2^30 IDs before the call | D120, the constructor (lines 134 to 146). D121, `SerializationOp` (lines 87 to 105). |
+| `merkle.partial_tree_extract` | A `CPartialMerkleTree` read from a `CDataStream` that it must use up, then `ExtractMatches` on new vectors. A null root gives `extracted` false and no match | D120, `ExtractMatches` (lines 150 to 181). D121, `SerializationOp`. |
 | `merkle.root_from_branch` | `ComputeMerkleRootFromBranch`, with a `uint32_t` index and internal-order hashes | D42, `ComputeMerkleRootFromBranch` (lines 145 to 156). |
 | `pubkey.verify` | `CPubKey::Verify`, with storage-order `uint256` digest bytes | D50 |
 | `script.eval` | `EvalScript` with the caller stack and flags, `BaseSignatureChecker` and `SIGVERSION_BASE` | D3, `EvalScript` with `SIGVERSION_BASE`. D25, `BaseSignatureChecker`. |
@@ -640,6 +642,30 @@ The comparison must end with a nonzero status.
 It prints `FAIL VERSION`, because the build is not Core, and `FAIL MISMATCH` lines for the set *Merkle branch mutations*.
 The recorded run had 119 disagreements among the 240 requests of that set.
 The fault of the other operation, and of each result field, is a mode of the comparator self-test below.
+
+### The planted build with a fault in the extraction
+
+This planted build is a harness with a known fault in `merkle.partial_tree_extract`.
+It shows that the comparison fails on a fault of that operation in the program itself (design record 0015, stage 7).
+No gate builds it, and CI does not run it.
+
+`scripts/planted_pmt_cxx.sh` is a compiler wrapper that adds the define `CORE_PLANTED_PMT_FAULT`.
+With the define, the operation reports each position of a match one too high.
+The `--version` output has `"planted": "pmt-fault"`.
+Build it as the planted branch-fault build, in a directory of its own:
+
+```bash
+cp -a build/core-harness build/core-harness-planted-pmt
+CXX="$PWD/scripts/planted_pmt_cxx.sh" scripts/build_core_harness.sh <dogecoin-git-clone> build/core-harness-planted-pmt
+python3 -I scripts/compare_core.py --quick .lake/build/bin/dogelib-oracle build/core-harness-planted-pmt/core-oracle
+```
+
+The comparison must end with a nonzero status.
+It prints `FAIL VERSION`, because the build is not Core. It also prints `FAIL MISMATCH` lines for the committed fixtures and for the set *partial Merkle tree mutations*.
+The recorded run had 43 disagreements among the 310 requests of that set, and 2 among the committed fixtures.
+Each is at the position of the first match.
+A run without `--quick` also had 137 disagreements among the 357 fixture requests of the partial Merkle tree, and 475 among its 1,864 generated requests.
+The fault of each result field of the two operations is a mode of the comparator self-test below.
 
 ## Comparator and self-test mechanics
 

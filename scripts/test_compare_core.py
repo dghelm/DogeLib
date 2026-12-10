@@ -94,7 +94,11 @@ MUTATIONS = {
         "header_nonce", "header_prev_block_hex", "header_prev_block_display", "header_merkle_root_hex",
         "header_merkle_root_display", "header_bytes", "header_hash_hex", "header_hash_display",
         "header_consumed", "header_rest", "header_truncated", "merkle_root_hex", "merkle_root_display", "merkle_mutated",
-        "merkle_branch_branch_hex", "merkle_root_from_branch_root_hex", "merkle_root_from_branch_root_display")},
+        "merkle_branch_branch_hex", "merkle_root_from_branch_root_hex", "merkle_root_from_branch_root_display",
+        "merkle_partial_tree_build_tree_hex", "merkle_partial_tree_extract_extracted",
+        "merkle_partial_tree_extract_root_hex", "merkle_partial_tree_extract_root_display",
+        "merkle_partial_tree_extract_matches")},
+    "merkle_partial_tree_extract_diagnostic": ("oracle", "MISMATCH"),
     **{name: ("core", "MISMATCH") for name in
        ("work_value", "work_negative", "work_overflow", "work_compact", "work_calculate_bits", "work_next_bits")},
     "wtxid": ("core", "MISMATCH"),
@@ -404,6 +408,32 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
                 key = mode.removeprefix("script_unsupported_")
                 value[key] = "changed" if key == "reason" else True if key == "opcode" else 0
         mutate_first(responses, eligible, alter)
+    elif mode.startswith("merkle_partial_tree_"):
+        # Design record 0015, stage 7: one planted fault for each result field of the two operations of the
+        # partial Merkle tree, and one for the Lean-only diagnostic of the oracle.
+        requests = [json.loads(line) for line in data.splitlines()]
+        if mode == "merkle_partial_tree_build_tree_hex":
+            op, field = "merkle.partial_tree_build", "tree_hex"
+        else:
+            op, field = "merkle.partial_tree_extract", mode.removeprefix("merkle_partial_tree_extract_")
+        ids = {r["id"] for r in requests if r["op"] == op}
+        def alter(r):
+            ok = r["ok"]
+            if field == "diagnostic":
+                # The oracle loses its Lean-only field.
+                del ok[field]
+            elif field == "extracted":
+                # A success becomes a failure with the root and the matches kept.
+                ok[field] = False
+            elif field == "matches":
+                # The last match is lost.
+                ok[field] = ok[field][:-1]
+            else:
+                # A tree or a root gets another first byte.
+                ok[field] = ("01" if ok[field][:2] != "01" else "00") + ok[field][2:]
+        mutate_first(responses, lambda r: r["id"] in ids and bool(r.get("ok", {}).get("matches" if field in
+                     ("extracted", "matches", "root_hex", "root_display") else "tree_hex" if field == "tree_hex"
+                     else "extracted")), alter)
     elif mode in ("merkle_branch_branch_hex", "merkle_root_from_branch_root_hex", "merkle_root_from_branch_root_display"):
         # Design record 0015, stage 4, exit condition 2: one planted fault for each result field of the
         # two branch operations.

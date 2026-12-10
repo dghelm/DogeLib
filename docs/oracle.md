@@ -6,7 +6,7 @@ The oracle supports only this format.
 
 The oracle models Core's serialization, byte-string hashes, scrypt, pure and full headers, AuxPoW, contextual headers, header sequences and work arithmetic.
 It also models legacy signature hashes, public-key verification, Script calls, transaction and block checks, block subsidy, version bits and mainnet block validation.
-The [operations table](#operations) lists all 38 operations of `dogelib-oracle/1`, and [the proposal executable](#the-proposal-executable) adds revision hooks for proposed changes.
+The [operations table](#operations) lists all 40 operations of `dogelib-oracle/1`, and [the proposal executable](#the-proposal-executable) adds revision hooks for proposed changes.
 It reads transactions in base mode or with witness data allowed.
 The witness operations model a serialization format only.
 Segregated witness is not active on Dogecoin at the pin.
@@ -148,6 +148,8 @@ The `read` and `trailing_bytes` kinds report serialization errors of the specifi
 | `header.read` | `bytes_hex` | `header`, `consumed`, `rest_hex` | `Codec.decode` for `Block.PureBlockHeader` |
 | `merkle.branch` | `leaves_hex`, `position` | `branch_hex` | `Block.merkleBranch` |
 | `merkle.compute` | `leaves_hex` | `root_hex`, `root_display`, `mutated` | `Block.computeMerkleRoot` |
+| `merkle.partial_tree_build` | `txids_hex`, `mask` | `tree_hex` | `Block.PartialMerkleTree.build`, then `encode` |
+| `merkle.partial_tree_extract` | `tree_hex` | `extracted`, `matches`, `root_hex` and `root_display` when extracted, and Lean-only `diagnostic`, [as below](#partial-merkle-trees) | `Block.PartialMerkleTree.decodeComplete`, then `extractMatches` |
 | `merkle.root_from_branch` | `leaf_hex`, `branch_hex`, `index` | `root_hex`, `root_display` | `Block.merkleRootFromBranch` |
 | `oracle.version` | none | `format`: `"dogelib-oracle/1"` | none |
 | `pubkey.verify` | `pubkey_hex`, `sig_hex`, `digest_hex` | `valid` (boolean) | `Script.coreVerify` |
@@ -352,6 +354,44 @@ Neither operation rejects a well-formed request, and neither compares its result
 A result of `merkle.root_from_branch` that equals a Merkle root does not show that the leaf is in a list with that root ([soundness of a Merkle branch](soundness/headers.md#soundness-of-a-merkle-branch)).
 The hash, header and Merkle operations do not check transaction or block validity.
 [Transaction and block checks](#transaction-and-block-checks) and [block validation](#block-validation) describe the operations that do.
+
+### Partial Merkle trees
+
+`merkle.partial_tree_build` builds a partial Merkle tree ([design record 0015](design/0015-light-client-proofs.md), stage 7).
+It takes `txids_hex`, an array of hashes of exactly 32 bytes in internal order, and `mask`, an array of booleans.
+It returns `tree_hex`, the serialization of the tree: the 32-bit count, the hashes and the flag bytes.
+Three inputs are outside the domain of the builder, and each is a request error:
+
+- `txids_hex` is empty.
+- `txids_hex` has more than 2^30 entries. This bound is a limit of the model ([the partial Merkle tree](soundness/headers.md#the-partial-merkle-tree)).
+- `mask` has fewer entries than `txids_hex`.
+
+A `mask` with more entries than `txids_hex` is accepted, and the builder reads one entry for each ID.
+The builder does not test whether the extractor accepts its tree.
+
+`merkle.partial_tree_extract` reads `tree_hex` as one serialized tree and runs the extractor on it.
+A failure of the reader is the error `{"kind": "read", "reason": …}`, and bytes after the tree are the error `{"kind": "trailing_bytes", "count": …}`.
+Otherwise the result has these fields:
+
+- `extracted`: true when the extraction gives a root that is not the null hash.
+- `root_hex` and `root_display`: the root, only when `extracted` is true.
+- `matches`: an array of objects with `txid_hex` and `index`, in the order of the walk. It is empty when `extracted` is false.
+- `diagnostic`: Lean-only, and a comparison with Core does not read it. It is null when `extracted` is true.
+  Otherwise it names the failure of the model: `no_transactions`, `too_many_transactions`, `too_many_hashes`, `too_few_bits`, `bits_exhausted`, `hashes_exhausted`, `equal_children`, `unused_bits` or `unused_hashes`.
+
+The fields other than `diagnostic` follow what Core's `ExtractMatches` exposes.
+Core returns the null hash for every failure, so its caller sees one kind of failure and no match.
+The model can also succeed with a root that is the null hash, which Core's caller cannot tell from a failure.
+The operation then reports `extracted` as false, with the `diagnostic` `null_root`.
+
+So the two programs give the same fields for such a tree, and the comparison does not show the success of the model.
+A tree whose root is a stored hash can have a null root.
+Such a root is the one leaf of a count of 1, or a root whose flag bit is clear.
+The comparison holds one tree of each form.
+For any other tree, a null root needs an input whose double SHA-256 is the null hash.
+
+A result with `extracted` true does not show that a match is a transaction of a block.
+The count of the tree is the claim of its sender.
 
 ### Work arguments
 

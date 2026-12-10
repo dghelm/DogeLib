@@ -155,12 +155,10 @@ Adoption of the record establishes no result.
 
 ### Unscheduled
 
-One other candidate is unscheduled, and it needs an approved scope before work starts:
-
-- **The group law for the verifier's arithmetic.** A Lean proof that DogeLib's point arithmetic, such as `Point.add` and `Point.mulAdd`, implements the group law of secp256k1 ([design record 0005](docs/design/0005-signature-verifier.md), section 4.3).
-  Such a proof says nothing about Core's C code.
-  Agreement of `Point.mulAdd` with Core's `secp256k1_ecmult` stays a matter of source review.
-  The proof needs Mathlib, so it needs an optional package with Mathlib. That package is a separate proposal.
+No candidate is unscheduled.
+The proof of the group law for the verifier's arithmetic is implemented in the optional package `CurveProofs` ([the section above](#the-optional-package-of-verifier-arithmetic-proofs)).
+That proof says nothing about Core's C code.
+Agreement of Core's `secp256k1_ecmult` with the group element stays a matter of source review.
 
 ## Milestones
 

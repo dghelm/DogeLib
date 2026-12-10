@@ -112,8 +112,13 @@ Its section 12 gives the stages and their exit conditions.
 
 Stages 1 and 2, the Merkle branch and its soundness, are implemented ([Merkle branch](docs/coverage/blocks.md#merkle-branch)).
 Stage 3, the header path and its work, is implemented ([header path above an entry](docs/coverage/blocks.md#header-path-above-an-entry)).
+Stage 4, the Core comparison of the branch builder and the fold, and stage 6, the depth from a coinbase branch, are implemented ([Merkle branch](docs/coverage/blocks.md#merkle-branch)).
+
 Stage 5, the downstream example and the client document, is implemented ([a light client](docs/consuming.md#a-light-client)).
 Stage 7, the partial Merkle tree, is implemented: the codec, the builder and the extractor, their four theorems and the comparison with Core ([partial Merkle tree](docs/coverage/blocks.md#partial-merkle-tree)).
+Stage 8, inclusion in a validated block, is implemented: `validateBlock_branch_input` ([a Merkle branch to a validated block](docs/soundness/blocks.md#validateblock_branch_input-a-merkle-branch-to-a-validated-block)).
+
+So each of the eight stages of the record is implemented.
 Adoption of the record establishes no result.
 
 ### The optional package of verifier arithmetic proofs

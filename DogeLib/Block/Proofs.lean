@@ -26,6 +26,7 @@ public import DogeLib.Block.Proofs.SigOpCost
 public import DogeLib.Block.Proofs.Subsidy
 public import DogeLib.Block.Proofs.Validate
 public import DogeLib.Block.Proofs.ValidateChain
+public import DogeLib.Block.Proofs.ValidatedBranch
 public import DogeLib.Block.Proofs.VersionBits
 public import DogeLib.Block.Proofs.VersionGate
 

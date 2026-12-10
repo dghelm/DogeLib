@@ -586,6 +586,71 @@ The header of the real genesis block has version 1.
 
 By `#print axioms` with Lean `v4.36.0`, `validateChainStep_ok_iff`, `validateChain_ok_steps`, `validateChainStep_inputs_checked`, `validateChain_genesis_inactive` and `validateChain_ok_inactive` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
+## `validateBlock_branch_input`: a Merkle branch to a validated block
+
+`Block.Proofs.ValidatedBranch` is stage 8 of [design record 0015](../design/0015-light-client-proofs.md) (section 9).
+It joins two results: the soundness of a Merkle branch, and the facts of the inputs of an accepted block.
+It is for a party that validates blocks and also holds a branch for one transaction.
+
+`InputsChecked verify ctx s b index tx` names the four facts of `validateBlock_inputs_checked` for the transaction `tx` at the position `index` of the block `b`.
+`inputsChecked_iff` unfolds it:
+
+1. The value of the outputs of `tx` is at most the value of the coins that its inputs spend.
+2. Each input has a coin under its `prevout` in `coinsBefore s ctx.height b.transactions index`, the coin set before that position.
+3. A coinbase coin has its maturity at the height of the context.
+4. `verifyLegacySpend` accepted the input on the `scriptPubKey` of the coin, with `connectScriptFlags` of that height and the verifier `verify`.
+
+`validateBlock_branch_input` has these hypotheses:
+
+- `validateBlock` accepted the block `b` on the coin set `s`, with `fCheckMerkleRoot` true.
+- The hash of `b` is not the mainnet genesis hash.
+- The fold of the ID of `t` along a branch with an index is `hashMerkleRoot` of the header of `b`.
+
+It concludes one of four statements:
+
+1. The branch has the depth of the transaction list, and `t` is the transaction of `b` at `realPosition`.
+   If `t` is not a coinbase, `InputsChecked` holds for `t` at that position.
+2. `BranchCollision` holds.
+3. The branch is shorter than the depth, and `EncodesInnerNode` holds.
+4. The branch is longer than the depth, and `LeafEncodesBranchStep` holds.
+
+The proof is a composition.
+`validateBlock_ok_iff` gives an accepted `checkBlock` with the Merkle check.
+`checkBlock_branch_sound` gives the four statements ([soundness of a Merkle branch](headers.md#soundness-of-a-merkle-branch)).
+In the first, `validateBlock_inputs_checked` at that position gives the facts.
+
+The position is part of statement 1, because the coin set of `InputsChecked` is the set before that position.
+It is `realPosition`, which can differ from the index.
+With `fCheckMerkleRoot` false, `checkBlock` does not compare the root, and the theorem has no such form.
+
+The companions change one part each:
+
+- `validateBlock_branch_input_of_length_ne_64`: for a transaction whose base serialization is not 64 bytes, statement 3 is not a case.
+- `validateBlock_branch_input_exact`: let the index be below `2 ^ branch.length`, and let `branchCopyStep` be false.
+  Then the position of statement 1 is the index itself.
+- `validateChainStep_branch_input`: the same four statements for a block that `validateChainStep` accepted on a state.
+  The context is the context of `chainContext` on the index of the state, at the height of the entry of the tip plus one.
+  The coin set is the coin set of the state.
+- `validateChain_branch_input`: the same for the block at position `i` of a list that `validateChain` accepted.
+  The state is the state after the first `i` blocks.
+
+The two chain theorems have the base form only, without the two variants.
+
+The theorems do not give these facts:
+
+- **A chain.** They are about a block that one party validated, on a coin set and a context that the party supplied.
+  No theorem says that the coin set is the coin set of a chain.
+  For `validateBlock`, no theorem says that the view is the chain of the block.
+  For `validateChain`, the first state is supplied. Only a chain from `ChainState.empty` has every entry from a step of the chain.
+- **Anything for a light client by itself.** The client did not run `validateBlock`, and a branch is no evidence that another party did.
+- **Fewer alternatives.** No alternative of `branch_sound` goes away. `BranchCollision` stays as a named collision, and `LeafEncodesBranchStep` stays in every form.
+- **A later state.** The facts of the inputs are at the height of the context, with the flags of that height and the verifier of the call.
+  They say nothing about a later spend of an output of the transaction.
+- **Core's acceptance.** `validateBlock` is not `AcceptBlock`, as [the five steps](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps) state.
+
+The theorems add no executable definition and no fixture.
+By `#print axioms` with Lean `v4.36.0`, `inputsChecked_iff`, `validateBlock_inputsChecked`, `validateBlock_branch_input`, `validateBlock_branch_input_of_length_ne_64`, `validateBlock_branch_input_exact`, `validateChainStep_branch_input` and `validateChain_branch_input` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
 ## `validateBlock_restrict`: a block on the coins that it names
 
 `validateBlock_restrict` (in `DogeLib.Block.Proofs.Restrict`) is the theorem target of design record 0011, section 3.3 and decision 2.

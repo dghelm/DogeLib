@@ -256,6 +256,18 @@ A client has two more obligations with a tree:
 
 [The partial Merkle tree](soundness/headers.md#the-partial-merkle-tree) states the theorems and their limits.
 
+### A party that validates blocks
+
+Stage 8 of the record is for a party that validates blocks and holds a branch for one transaction.
+`validateBlock_branch_input` takes a block that `validateBlock` accepted, and a branch for `t` that folds to the root of its header.
+It concludes that `t` is a transaction of the block, apart from the alternatives of `branch_sound`.
+For such a `t` that is not a coinbase, each input spent a present coin, and `verifyLegacySpend` accepted it.
+`validateChain_branch_input` states the same for a block of an accepted chain.
+
+The result is about a block that the party validated on a coin set that it supplied.
+It gives a light client nothing by itself, because the client did not run `validateBlock`.
+[A Merkle branch to a validated block](soundness/blocks.md#validateblock_branch_input-a-merkle-branch-to-a-validated-block) states the theorems and their limits.
+
 ### The example
 
 The library `LightClient` of [`tests/downstream`](../tests/downstream/) is a worked example on mainnet data.

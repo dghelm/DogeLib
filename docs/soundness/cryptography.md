@@ -290,6 +290,11 @@ So the arithmetic agreement below keeps its text.
 The curve, the order of the group and the verification equation are stages 2 to 4 of the record, which the maintainer authorized on 2026-12-10.
 The square root is stage 5, which needs a further maintainer decision.
 A reader of the Jacobian theorems also trusts Mathlib's definition of the curve, of its points and of their addition.
+
+By `#print axioms` with Lean `v4.36.0` and Mathlib `fc4f59e`, each theorem of the package that this section names depends on `propext`, `Classical.choice` and `Quot.sound`.
+For stage 0 they are `Fin.inverse_val`, `Fp.modulus_prime`, `Fn.modulus_prime`, and `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn`.
+For stage 1 they are `Jacobian.double_spec`, `Jacobian.add_spec`, `Jacobian.toPoint_mulBits` and `Jacobian.toPoint_mulAdd`.
+None depends on another axiom.
 No theorem states that SEC 1 signing produces a signature that this verifier accepts.
 
 There is no unforgeability or constant-time claim.

@@ -15,9 +15,9 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
   - The block-validation layer owns the `dogelib-coins/1` snapshot record layout and manifest fields.
   - The caller owns request streams, network choices, `u32` and `u64` inputs, and data files.
 - Operations:
-  - The oracle answers 36 pure and stateful operations over `dogelib-oracle/1` on standard input.
+  - The oracle answers 38 pure and stateful operations over `dogelib-oracle/1` on standard input.
   - The proposal executable adds revision hooks for block validation and contextual body checks.
-  - The Core harness answers 35 operations through pinned Dogecoin Core C++ code on each request.
+  - The Core harness answers 37 operations through pinned Dogecoin Core C++ code on each request.
   - The comparator self-test wraps the oracle as a stand-in harness and injects response mutations.
 - Laws:
   - On supported inputs in the comparison domain, both programs agree on verdicts and digests.
@@ -134,7 +134,9 @@ Each row maps one harness operation to the Dogecoin Core code it calls and to it
 | `header.encode` | `CPureBlockHeader` written to a `CDataStream` | D10, `CPureBlockHeader::SerializationOp`. D21, `CDataStream`. D40, `CPureBlockHeader::GetHash`. |
 | `header.hash` | `CPureBlockHeader::GetHash` | D10, `CPureBlockHeader::SerializationOp`. D21, `CDataStream`. D40, `CPureBlockHeader::GetHash`. |
 | `header.read` | `CPureBlockHeader` read from a `CDataStream` | D10, `CPureBlockHeader::SerializationOp`. D21, `CDataStream`. D40, `CPureBlockHeader::GetHash`. |
+| `merkle.branch` | `ComputeMerkleBranch`, with a `uint32_t` position (at most 2^31 internal-order leaves) | D42, `ComputeMerkleBranch` (lines 139 to 143) and `MerkleComputation`. |
 | `merkle.compute` | `ComputeMerkleRoot`, including its `mutated` output argument (at most 2^31 internal-order leaves) | D42, `ComputeMerkleRoot` and `MerkleComputation`, with at most 2^31 internal-order leaves. |
+| `merkle.root_from_branch` | `ComputeMerkleRootFromBranch`, with a `uint32_t` index and internal-order hashes | D42, `ComputeMerkleRootFromBranch` (lines 145 to 156). |
 | `pubkey.verify` | `CPubKey::Verify`, with storage-order `uint256` digest bytes | D50 |
 | `script.eval` | `EvalScript` with the caller stack and flags, `BaseSignatureChecker` and `SIGVERSION_BASE` | D3, `EvalScript` with `SIGVERSION_BASE`. D25, `BaseSignatureChecker`. |
 | `script.read_op` | `CScript::GetOp` on the exact script bytes, with iterator `begin() + cursor` | D24 |
@@ -616,6 +618,28 @@ With the define, the map that carries the coin set returns each entry without it
 `CCoinsViewDB` reads its entries from LevelDB, so a request with `coins_db` does not meet the fault.
 The `--version` output has `"planted": "set-fault"`, and a replay at the pin or at upstream refuses the build ([triage](campaign.md#triage-of-a-block-failure)).
 The other programs of the build directory are the same as without the option.
+
+### The planted branch-fault build
+
+The planted branch-fault build is a harness with a known fault in `merkle.root_from_branch`.
+It shows that the full comparison fails on a fault of that operation in the program itself (design record 0015, stage 4, exit condition 2).
+No gate builds it, and CI does not run it.
+
+`scripts/planted_branch_cxx.sh` is a compiler wrapper that adds the define `CORE_PLANTED_BRANCH_FAULT`.
+With the define, the operation folds with the low bit of the index inverted, so the first step takes the other side.
+The `--version` output has `"planted": "branch-fault"`.
+Build it in a directory of its own, from a copy of a finished build, so that the Core libraries are not built again:
+
+```bash
+cp -a build/core-harness build/core-harness-planted-branch
+CXX="$PWD/scripts/planted_branch_cxx.sh" scripts/build_core_harness.sh <dogecoin-git-clone> build/core-harness-planted-branch
+python3 -I scripts/compare_core.py --quick .lake/build/bin/dogelib-oracle build/core-harness-planted-branch/core-oracle
+```
+
+The comparison must end with a nonzero status.
+It prints `FAIL VERSION`, because the build is not Core, and `FAIL MISMATCH` lines for the set *Merkle branch mutations*.
+The recorded run had 119 disagreements among the 240 requests of that set.
+The fault of the other operation, and of each result field, is a mode of the comparator self-test below.
 
 ## Comparator and self-test mechanics
 

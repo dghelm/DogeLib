@@ -30,6 +30,7 @@ import threading
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from oracle_hash_block import header_fixtures, merkle_fixtures, hash_fixtures, sha1_fixtures
+from oracle_merkle_branch import branch_fixtures, branch_mutations
 
 from oracle_script import adapter_limit_cases
 from oracle_header_pow import fixture_cases, header_pow_sets, CODES, key, EXPECTATIONS
@@ -208,6 +209,7 @@ def check_witness_corpus(oracle: str) -> int:
 def check_hash_block_fixtures(oracle: str) -> int:
     failures = 0
     for name, cases in (("header fixtures", header_fixtures()), ("Merkle fixtures", merkle_fixtures()),
+                        ("Merkle branch fixtures", branch_fixtures()), ("Merkle branch mutations", branch_mutations()),
                         ("hash fixtures", hash_fixtures()), ("SHA-1 fixtures", sha1_fixtures())):
         requests = [{**req, "id": i} for i, (req, _) in enumerate(cases)]
         responses = run_requests(oracle, name, requests)

@@ -5,6 +5,7 @@ public import DogeLib.Block.Check
 public import DogeLib.Block.ContextualBody
 public import DogeLib.Block.Header
 public import DogeLib.Block.Merkle
+public import DogeLib.Block.MerkleBranch
 public import DogeLib.Block.ContextualCheck
 public import DogeLib.Block.HeaderSequence
 public import DogeLib.Block.Subsidy
@@ -15,6 +16,7 @@ public import DogeLib.Work.Exports.Oracle
 # Block oracle operations
 
 The adapter exposes the pure header codec, block hash and transaction Merkle computation.
+`merkle.branch` and `merkle.root_from_branch` expose the builder and the fold of a Merkle branch (D42, lines 139 to 156).
 SOURCES.md D10, D40 and D42 name the pinned Core functions.
 `docs/oracle.md` defines the JSON contract and the Merkle leaf bound.
 The full-header operations also expose the AuxPoW and header proof-of-work checks.
@@ -74,18 +76,53 @@ def hashHeader : Operation where
   run fields := do
     return Json.mkObj (hashFields "hash" (← argHeader fields).getHash)
 
+/-- Argument `key` as an array of hashes of exactly 32 bytes each, in internal order. -/
+def argHashes (fields : Args) (key : String) : Except Failure (List Hash256) := do
+  let .arr entries ← arg fields key | throw (.request s!"{key} must be an array")
+  entries.toList.zipIdx.mapM fun (entry, index) => do
+    let entryKey := s!"{key}[{index}]"
+    argHash (Std.TreeMap.Raw.ofList [(entryKey, entry)]) entryKey
+
+/-- Argument `leaves_hex`: at most 2^31 leaves in internal order, the caller bound of `merkle.compute`. -/
+def argLeaves (fields : Args) : Except Failure (List Hash256) := do
+  let .arr entries ← arg fields "leaves_hex" | throw (.request "leaves_hex must be an array")
+  unless entries.size ≤ 2 ^ 31 do throw (.request "leaves_hex must have at most 2^31 entries")
+  argHashes fields "leaves_hex"
+
 /-- Compute a Merkle root and mutation flag for at most 2^31 internal-order leaves. -/
 def computeMerkle : Operation where
   name := "merkle.compute"
   args := ["leaves_hex"]
   run fields := do
-    let .arr entries ← arg fields "leaves_hex" | throw (.request "leaves_hex must be an array")
-    unless entries.size ≤ 2 ^ 31 do throw (.request "leaves_hex must have at most 2^31 entries")
-    let leaves ← entries.toList.zipIdx.mapM fun (entry, index) => do
-      let key := s!"leaves_hex[{index}]"
-      argHash (Std.TreeMap.Raw.ofList [(key, entry)]) key
+    let leaves ← argLeaves fields
     let result := computeMerkleRoot leaves
     return Json.mkObj (hashFields "root" result.root ++ [("mutated", .bool result.mutated)])
+
+/--
+Build the Merkle branch of one position of at most 2^31 internal-order leaves, with `merkleBranch`.
+A position at or above the number of leaves gives the empty branch.
+-/
+def merkleBranchOp : Operation where
+  name := "merkle.branch"
+  args := ["leaves_hex", "position"]
+  run fields := do
+    let leaves ← argLeaves fields
+    let position ← argU32 fields "position"
+    return Json.mkObj [("branch_hex",
+      .arr ((merkleBranch leaves position).map (fun h => Json.str (hexOf h.val))).toArray)]
+
+/--
+Fold a leaf along a Merkle branch with `merkleRootFromBranch`, and give the result in both byte orders.
+The operation never rejects a well-formed request, and it compares the result with no root.
+-/
+def merkleRootFromBranchOp : Operation where
+  name := "merkle.root_from_branch"
+  args := ["leaf_hex", "branch_hex", "index"]
+  run fields := do
+    let leaf ← argHash fields "leaf_hex"
+    let branch ← argHashes fields "branch_hex"
+    let index ← argU32 fields "index"
+    return Json.mkObj (hashFields "root" (merkleRootFromBranch leaf branch index))
 
 /-- The explicit transaction mode of a full-header or payload reader. -/
 def argMode (fields : Args) : Except Failure TxReadMode := do
@@ -525,6 +562,7 @@ def blockCheck : Operation where
 
 /-- The block, Merkle, header proof-of-work, subsidy and check operations of the oracle. -/
 def operations : List Operation := [readHeader, encodeHeader, hashHeader, computeMerkle,
+  merkleBranchOp, merkleRootFromBranchOp,
   scryptHash, readBlockHeader, checkAuxPow, checkPow, checkHeaderVersion, contextualCheck,
   contextualCheckBody, versionBitsStateOp, headerSequence, blockSubsidy, txCheck, blockCheck]
 

@@ -6,7 +6,7 @@ The oracle supports only this format.
 
 The oracle models Core's serialization, byte-string hashes, scrypt, pure and full headers, AuxPoW, contextual headers, header sequences and work arithmetic.
 It also models legacy signature hashes, public-key verification, Script calls, transaction and block checks, block subsidy, version bits and mainnet block validation.
-The [operations table](#operations) lists all 36 operations of `dogelib-oracle/1`, and [the proposal executable](#the-proposal-executable) adds revision hooks for proposed changes.
+The [operations table](#operations) lists all 38 operations of `dogelib-oracle/1`, and [the proposal executable](#the-proposal-executable) adds revision hooks for proposed changes.
 It reads transactions in base mode or with witness data allowed.
 The witness operations model a serialization format only.
 Segregated witness is not active on Dogecoin at the pin.
@@ -146,7 +146,9 @@ The `read` and `trailing_bytes` kinds report serialization errors of the specifi
 | `header.encode` | `header` | `bytes_hex` | `Codec.encode` for `Block.PureBlockHeader` |
 | `header.hash` | `header` | `hash_hex`, `hash_display` | `Block.PureBlockHeader.getHash` |
 | `header.read` | `bytes_hex` | `header`, `consumed`, `rest_hex` | `Codec.decode` for `Block.PureBlockHeader` |
+| `merkle.branch` | `leaves_hex`, `position` | `branch_hex` | `Block.merkleBranch` |
 | `merkle.compute` | `leaves_hex` | `root_hex`, `root_display`, `mutated` | `Block.computeMerkleRoot` |
+| `merkle.root_from_branch` | `leaf_hex`, `branch_hex`, `index` | `root_hex`, `root_display` | `Block.merkleRootFromBranch` |
 | `oracle.version` | none | `format`: `"dogelib-oracle/1"` | none |
 | `pubkey.verify` | `pubkey_hex`, `sig_hex`, `digest_hex` | `valid` (boolean) | `Script.coreVerify` |
 | `script.eval` | `bytes_hex`, `flags` (`u32`), `stack_hex`, optional `checker` | Evaluation result, [as below](#script-arguments-and-results) | `Script.evalScript`, Core's `EvalScript` in `SIGVERSION_BASE` |
@@ -332,6 +334,22 @@ The array must have at most 2^31 entries.
 A larger array is a request error before Merkle computation.
 This caller bound avoids counter wrap in Core's final sweep ([D42, `MerkleComputation`](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/consensus/merkle.cpp)).
 The Lean specification `computeMerkleRoot` has no such bound.
+
+`merkle.branch` builds the Merkle branch of one position ([design record 0015](design/0015-light-client-proofs.md), stage 4).
+It takes `leaves_hex`, with the rules and the bound of `merkle.compute`, and `position`, an integer from 0 to 2^32 − 1.
+It returns `branch_hex`, an array of hashes in internal order, from the leaf level up.
+The array has one hash for each level below the root.
+A position at or above the number of leaves gives the empty array, and so does a list of fewer than two leaves.
+
+`merkle.root_from_branch` folds a leaf along a branch.
+It takes `leaf_hex`, one hash of exactly 32 bytes, `branch_hex`, an array of such hashes, and `index`, an integer from 0 to 2^32 − 1.
+All hashes are in internal order.
+It returns the result as `root_hex` and `root_display`.
+Step `k` puts the branch hash on the left when bit `k` of the index is set.
+The fold reads one bit of the index for each branch hash, and a step past bit 31 reads 0.
+
+Neither operation rejects a well-formed request, and neither compares its result with a root.
+A result of `merkle.root_from_branch` that equals a Merkle root does not show that the leaf is in a list with that root ([soundness of a Merkle branch](soundness/headers.md#soundness-of-a-merkle-branch)).
 The hash, header and Merkle operations do not check transaction or block validity.
 [Transaction and block checks](#transaction-and-block-checks) and [block validation](#block-validation) describe the operations that do.
 

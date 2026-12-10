@@ -10,7 +10,7 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
 
 [Comparator and self-test mechanics](core-harness.md#comparator-and-self-test-mechanics) describes how `scripts/compare_core.py` sends requests, compares projections and tests failure detection.
 
-A full comparison with Core `e0a1c157791544e818c901bd9341896965afbf9d` sends 389,785 stream requests.
+A full comparison with Core `e0a1c157791544e818c901bd9341896965afbf9d` sends 392,330 stream requests.
 The table `EXPECTED_OPERATION_COUNTS` of `scripts/compare_core.py` gives the number of requests for each operation.
 A full run fails with `REQUEST_COUNT` when the count of any operation differs from the table.
 So a change to a request set changes the table, and this section, in the same pull request:
@@ -35,7 +35,9 @@ So a change to a request set changes the table, and this section, in the same pu
 | `header.encode` | 349 |
 | `header.hash` | 347 |
 | `header.read` | 25,865 |
+| `merkle.branch` | 730 |
 | `merkle.compute` | 550 |
+| `merkle.root_from_branch` | 1,815 |
 | `pubkey.verify` | 602 |
 | `script.eval` | 8,882 |
 | `script.read_op` | 1,233 |
@@ -51,7 +53,7 @@ So a change to a request set changes the table, and this section, in the same pu
 | `work.get_compact` | 1,552 |
 | `work.next` | 1,353 |
 | `work.set_compact` | 5,140 |
-| Total | 389,785 |
+| Total | 392,330 |
 
 The four transaction-reader operations receive 263,929 of the requests.
 Most of them are proper prefixes and field changes of corpus transactions.
@@ -193,6 +195,15 @@ The hash and block comparison reports these sets separately:
 - Raw header field boundaries, including signed version bits and the AuxPoW flag.
 - The 34 committed Merkle cases and three mainnet transaction-ID lists.
 - Generated leaf lists of sizes 0 through 64, with aligned duplicates, complete-subtree duplicates and final-subtree extension.
+- The 221 positions of the 17 lists of `tests/block/merkle-branch.json`, each through `merkle.branch` and `merkle.root_from_branch`.
+- 240 mutations of Merkle branches with expected results that `scripts/oracle_merkle_branch.py` derives without either program.
+  They are an index with bits above the branch, each copy position of the 17 lists, and the builder outside the list.
+  They also hold a branch that is shorter and one that is longer than the depth, on [made transactions](../tests/block/README.md#merkle-branches) of 64 bytes.
+- 1,859 generated branch requests from `random.Random(20261209)`.
+  The lists have 0 to 70 random leaves, and five have 100 to 300.
+  The fold gets each built branch with its position, with random high index bits and with a random index.
+  It also gets the branch without its last hash and with one more hash.
+  300 folds have a random leaf, a random branch of 0 to 40 hashes and a random 32-bit index.
 - All committed RIPEMD-160 and Hash160 vectors, plus the 129 short and long NIST SHA-1 vectors and Core's ten SHA-1 vectors.
   These include million-byte inputs.
 - The final input of each of 100 NIST SHA-1 Monte Carlo checkpoints.
@@ -204,6 +215,9 @@ The hash and block comparison reports these sets separately:
 The fixture helper reads committed expectations and fixed header offsets independently of the executables.
 The comparison checks complete results, including both byte orders, fields, consumption, remainder, truncation errors and mutation flags.
 The Merkle caller bound is explicit, but the comparison uses only small lists.
+The branch requests have at most 300 leaves and at most 40 branch hashes.
+The fixture set holds four requests of the two branch operations with a result.
+Their 28 request-error fixtures run through the oracle alone, in `scripts/test_oracle.py`.
 
 Agreement covers the requests in the stream and nothing more.
 

@@ -269,6 +269,22 @@ uint256 argHash(const UniValue& req, const std::string& key)
     return result;
 }
 
+// An array of internal-order hashes, each of exactly 32 bytes.
+std::vector<uint256> argHashes(const UniValue& req, const std::string& key)
+{
+    const auto& entries = arg(req, key);
+    if (!entries.isArray()) throw RequestError{key + " must be an array"};
+    std::vector<uint256> hashes;
+    hashes.reserve(entries.size());
+    for (size_t i = 0; i < entries.size(); ++i) {
+        UniValue field(UniValue::VOBJ);
+        const auto entryKey = key + "[" + std::to_string(i) + "]";
+        field.pushKV(entryKey, entries[i]);
+        hashes.push_back(argHash(field, entryKey));
+    }
+    return hashes;
+}
+
 UniValue headerJson(const CPureBlockHeader& h)
 {
     UniValue result(UniValue::VOBJ);
@@ -960,6 +976,30 @@ UniValue run(const UniValue& req)
         const auto root = ComputeMerkleRoot(leaves, &mutated);
         pushHash(ok, "root", root);
         ok.pushKV("mutated", mutated);
+    } else if (op == "merkle.branch") {
+        checkArgs(req, op, {"leaves_hex", "position"});
+        const auto& entries = arg(req, "leaves_hex");
+        if (!entries.isArray()) throw RequestError{"leaves_hex must be an array"};
+        if (static_cast<uint64_t>(entries.size()) > (uint64_t{1} << 31))
+            throw RequestError{"leaves_hex must have at most 2^31 entries"};
+        const auto leaves = argHashes(req, "leaves_hex");
+        const uint32_t position = argU32(req, "position");
+        UniValue branch(UniValue::VARR);
+        for (const auto& h : ComputeMerkleBranch(leaves, position)) branch.push_back(HexStr(h.begin(), h.end()));
+        ok.pushKV("branch_hex", branch);
+    } else if (op == "merkle.root_from_branch") {
+        checkArgs(req, op, {"leaf_hex", "branch_hex", "index"});
+        const auto leaf = argHash(req, "leaf_hex");
+        const auto branch = argHashes(req, "branch_hex");
+        const uint32_t index = argU32(req, "index");
+#ifdef CORE_PLANTED_BRANCH_FAULT
+        // The planted fault of design record 0015, stage 4, exit condition 2: only a
+        // build with -DCORE_PLANTED_BRANCH_FAULT has it (docs/core-harness.md). The
+        // index loses its low bit, so the first step takes the other side.
+        pushHash(ok, "root", ComputeMerkleRootFromBranch(leaf, branch, index ^ 1));
+#else
+        pushHash(ok, "root", ComputeMerkleRootFromBranch(leaf, branch, index));
+#endif
     } else if (op == "work.set_compact") {
         checkArgs(req, op, {"compact"});
         arith_uint256 value;
@@ -1437,6 +1477,11 @@ int main(int argc, char** argv)
         // scripts/build_core_harness.sh --planted-set-fault: the map carrier has a
         // planted fault, so no replay may count this build as Core.
         v.pushKV("planted", "set-fault");
+#endif
+#ifdef CORE_PLANTED_BRANCH_FAULT
+        // A build with -DCORE_PLANTED_BRANCH_FAULT: merkle.root_from_branch has a
+        // planted fault, so no comparison may count this build as Core.
+        v.pushKV("planted", "branch-fault");
 #endif
         std::cout << v.write() << std::endl;
         return 0;

@@ -124,12 +124,19 @@ Most proofs would be adapted from EthLib at the pinned commit.
 It is not a proof of libsecp256k1's C code.
 
 The maintainer adopted it on 2026-12-10, with all 14 decisions of its section 14.
-Adoption authorizes stage 0 only, and the maintainer decides on stage 1 from the measurements of stage 0.
+Adoption authorized stage 0 only.
+On 2026-12-10 the maintainer authorized stages 1 to 4 from the measurements of stage 0 (decision 13), with one pull request for each stage.
+Stage 5, the square root, still needs a maintainer decision.
 
 Stage 0, the feasibility stage, is implemented.
 It has the package `CurveProofs/`, its gates, and the proofs of the inverse and of the primality of `p` and `n` ([coverage](docs/coverage/cryptography.md#secp256k1-fields-and-curve)).
 Its pull request has the measurements against the stop rule.
-Stage 1 is not authorized: by decision 13 the maintainer decides it from those measurements.
+Stage 1, the Jacobian formulas, is implemented: `Jacobian.double_spec`, `add_spec`, `toPoint_mulBits` and `toPoint_mulAdd` ([coverage](docs/coverage/cryptography.md#jacobian-arithmetic-and-modular-inverse)).
+Stages 2 to 4 are not started.
+
+The maintainer also decided on 2026-12-10 that `main` stays without branch protection.
+So the required check of decision 8 is a merge rule, not a setting of the repository.
+Every CI job, `curve-proofs` included, passes before a pull request merges.
 Adoption of the record establishes no result.
 
 ### Unscheduled

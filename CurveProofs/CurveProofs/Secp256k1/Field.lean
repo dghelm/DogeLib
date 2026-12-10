@@ -29,6 +29,7 @@ This file adapts `EthLib/Cryptography/Proofs/Secp256k1/Field.lean` from EthLib, 
 The adaptation changes the namespace and the imports.
 It leaves out the five theorems of the square root: `modulus_mod_four`, `sqrt_mul_self`, `sqrt_isSome`, `sqrt_eq_none_iff` and `eq_or_eq_neg_of_mul_self`.
 The statements and the proofs that it keeps are unchanged.
+Twelve declarations that had no doc comment have one here.
 `inv_zero` and `inv_mul_cancel` of `Fp` and of `Fn` are new.
 -/
 
@@ -184,6 +185,7 @@ private theorem prime_2051152820214556658971147005939324027288041647015361031801
     · exact prime_255515944373312847190720520512484175977)
     (by decide) (by decide)
 
+/-- `p`, the modulus of `Fp`, is prime. The proof is a Pratt certificate that the kernel evaluates. -/
 theorem modulus_prime : Nat.Prime modulus :=
   Pratt.prime_of_lucas modulus 3 256 [(2, 1), (3, 1), (7, 1), (13441, 1), (205115282021455665897114700593932402728804164701536103180137503955397371, 1)] (by decide) (by decide)
     (by
@@ -197,6 +199,7 @@ theorem modulus_prime : Nat.Prime modulus :=
     · exact prime_205115282021455665897114700593932402728804164701536103180137503955397371)
     (by decide) (by decide)
 
+/-- The primality of the modulus of `Fp` as an instance, so that `ZMod modulus` is a field. -/
 instance : Fact (Nat.Prime modulus) := ⟨modulus_prime⟩
 
 /-- `Fp` is `ZMod modulus` as a ring.
@@ -204,12 +207,16 @@ instance : Fact (Nat.Prime modulus) := ⟨modulus_prime⟩
 The map is the identity, so it carries every operation over, and the algebra of `ZMod` applies. -/
 def toZMod : Fp ≃+* ZMod modulus := RingEquiv.refl _
 
+/-- `toZMod 0 = 0`. -/
 @[simp] theorem toZMod_zero : toZMod 0 = 0 := rfl
 
+/-- `toZMod 1 = 1`. -/
 @[simp] theorem toZMod_one : toZMod 1 = 1 := rfl
 
+/-- `toZMod` keeps a negation. -/
 @[simp] theorem toZMod_neg (a : Fp) : toZMod (-a) = -toZMod a := rfl
 
+/-- `toZMod` keeps a difference. -/
 @[simp] theorem toZMod_sub (a b : Fp) : toZMod (a - b) = toZMod a - toZMod b := rfl
 
 /-- `pow` computes `a^e`, for an exponent below `2^256`. -/
@@ -357,6 +364,7 @@ private theorem prime_341948486974166000522343609283189 : Nat.Prime 341948486974
     · exact prime_29047611873442575647497758179)
     (by decide) (by decide)
 
+/-- `n`, the modulus of `Fn`, is prime. The proof is a Pratt certificate that the kernel evaluates. -/
 theorem modulus_prime : Nat.Prime modulus :=
   Pratt.prime_of_lucas modulus 7 256 [(2, 6), (3, 1), (149, 1), (631, 1), (107361793816595537, 1), (174723607534414371449, 1), (341948486974166000522343609283189, 1)] (by decide) (by decide)
     (by
@@ -372,6 +380,7 @@ theorem modulus_prime : Nat.Prime modulus :=
     · exact prime_341948486974166000522343609283189)
     (by decide) (by decide)
 
+/-- The primality of the modulus of `Fn` as an instance, so that `ZMod modulus` is a field. -/
 instance : Fact (Nat.Prime modulus) := ⟨modulus_prime⟩
 
 /-- `Fn` is `ZMod modulus` as a ring.
@@ -379,12 +388,16 @@ instance : Fact (Nat.Prime modulus) := ⟨modulus_prime⟩
 The map is the identity, so it carries every operation over, and the algebra of `ZMod` applies. -/
 def toZMod : Fn ≃+* ZMod modulus := RingEquiv.refl _
 
+/-- `toZMod 0 = 0`. -/
 @[simp] theorem toZMod_zero : toZMod 0 = 0 := rfl
 
+/-- `toZMod 1 = 1`. -/
 @[simp] theorem toZMod_one : toZMod 1 = 1 := rfl
 
+/-- `toZMod` keeps a negation. -/
 @[simp] theorem toZMod_neg (a : Fn) : toZMod (-a) = -toZMod a := rfl
 
+/-- `toZMod` keeps a difference. -/
 @[simp] theorem toZMod_sub (a b : Fn) : toZMod (a - b) = toZMod a - toZMod b := rfl
 
 /-- `pow` computes `a^e`, for an exponent below `2^256`. -/

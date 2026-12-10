@@ -21,6 +21,11 @@ import children
 from oracle_script import refused_set
 
 
+# The per-request timeout of the planted modes that do not test a timeout. Each program takes well
+# under a second, so the margin keeps a slow start on a loaded machine from changing the class.
+PLANTED_TIMEOUT = 10
+
+
 def check(condition, detail='campaign self-test check failed'):
     """Keep self-test checks active when Python optimizes bytecode."""
     if not condition:
@@ -131,6 +136,8 @@ def main():
         for mode in (*campaign.CLASSES, 'malformed', 'id', 'count', 'nonutf8-stdout', 'nonutf8-stderr'):
             local = copy.deepcopy(options)
             local.output = str(tmp / mode)
+            if mode != 'timeout':
+                local.timeout = PLANTED_TIMEOUT
             chosen = copy.deepcopy(cases)
             if mode == 'digest':
                 digest = campaign.selected_cases(['signed-digests'], options.seed)[0]['request']
@@ -174,7 +181,8 @@ def main():
             replay = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/campaign.py'), 'replay',
                                      str(record_path), local.oracle, local.harness], capture_output=True, text=True)
             check(replay.returncode == 0, replay.stderr + replay.stdout)
-            check(json.loads(replay.stdout)['reproduced'] is True, 'check failed at line 143')
+            check(json.loads(replay.stdout)['reproduced'] is True,
+                  f'{mode}: the replay did not reproduce: {replay.stdout}{replay.stderr}')
             if mode == 'crash':
                 blocked = tmp / 'non-executable'
                 blocked.write_text('not executable\n')
@@ -196,11 +204,13 @@ def main():
                 clean = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/campaign.py'), 'replay',
                                         str(record_path), args.oracle, args.harness], capture_output=True, text=True)
                 check(clean.returncode == 1, clean.stderr + clean.stdout)
-                check(json.loads(clean.stdout)['reproduced'] is False, 'check failed at line 162')
+                check(json.loads(clean.stdout)['reproduced'] is False,
+                      f'{mode}: the replay with the clean programs reproduced: {clean.stdout}{clean.stderr}')
             print(f'ok {mode}: saved case 3, replay {expected}')
             checks += 1
         batch = copy.deepcopy(options)
         batch.output = str(tmp / 'batch-only')
+        batch.timeout = PLANTED_TIMEOUT
         batch.harness = wrapper(tmp / 'batch-only-core', 'batch-only', args.harness)
         summary = campaign.run_campaign(batch, copy.deepcopy(cases))
         check(summary['batch_counts']['crash'] == 1 and len(summary['saved']) == 1, 'check failed at line 169')
@@ -218,6 +228,7 @@ def main():
         from unittest.mock import patch
         interrupted = copy.deepcopy(options)
         interrupted.output = str(tmp / 'interrupted-isolation')
+        interrupted.timeout = PLANTED_TIMEOUT
         clock = [0]
         original_execute = campaign.execute
 

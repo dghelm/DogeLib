@@ -70,8 +70,9 @@ A proof that unfolds a DogeLib definition needs the definition's body to be expo
 `CurveProofs/` is a third Lake package in the repository, for the arithmetic of the signature verifier ([design record 0016](design/0016-verifier-arithmetic-proofs.md)).
 It requires DogeLib from the working tree and Mathlib at the revision of `Refinement/`, and not Aeneas.
 Its theorems state that the Lean arithmetic of `Ecdsa.verify` computes the group law of secp256k1, in Mathlib's group of the curve.
-`Ecdsa.verify_iff` states that `Ecdsa.verify` accepts exactly when the equation of SEC 1 holds in that group.
-They are not a proof of libsecp256k1's C code, and they add Mathlib's definitions of the curve to what a reader trusts.
+`Ecdsa.verify_iff` states when `Ecdsa.verify` accepts. R and S must be in range, and the key a point of the curve other than infinity. The equation of SEC 1 must hold in that group.
+
+The theorems are not a proof of libsecp256k1's C code, and they add Mathlib's definitions of the curve to what a reader trusts.
 
 The package is optional, and a build of the root package does not check it.
 Build it in a DogeLib checkout of the pinned commit, after the root package:

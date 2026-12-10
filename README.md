@@ -47,8 +47,9 @@ Some headline results, each with its main hypothesis:
   Suppose that `connectChain` accepts a linked chain from the mainnet genesis block and the empty set. Then `chain_issuance_bound` bounds the value of the final coin set by the sum of the subsidies ([blocks](docs/soundness/blocks.md#connect_spends_available-each-input-spends-a-present-coin)).
 - **A block on the coins that it names**: take a restriction of a coin set that keeps every ID that the block names. `validateBlock_restrict` gives the same error, or the same coin changes, on the set and on the restriction ([blocks](docs/soundness/blocks.md#validateblock_restrict-a-block-on-the-coins-that-it-names)).
 - **One Merkle root**: `transactions_eq_of_merkleRoot_eq` takes two lists that start with a coinbase and have one root and no mutation flag. They are equal, or the theorem names a collision or a coinbase at an inner node ([headers](docs/soundness/headers.md#transaction-lists-with-one-merkle-root)).
-- **Light clients**: the theorems of design record 0015 keep three conclusions apart. After a successful call of `processNewBlockHeaders`, `process_path_checked` states the checks of each header of a path above an entry of a block index.
-  `branch_sound` states that a transaction whose Merkle branch folds to the root of a list is in the list, or names one of three alternatives.
+- **Light clients**: the theorems of design record 0015 keep three conclusions apart. `process_path_checked` takes a path of new, distinct headers that link from an entry of a well-formed block index (`LinearSetting`).
+  After a successful call of `processNewBlockHeaders`, it states the checks of each header of the path.
+  `branch_sound` takes a nonempty list. A transaction whose Merkle branch folds to the root of the list is in the list, or the theorem names one of three alternatives.
   `extractMatches_branch` reduces each match of a partial Merkle tree to such a branch. No theorem states that a path is the chain that a client trusts ([docs/consuming.md](docs/consuming.md#a-light-client)).
 - **Script**: `multisigRecovery_sound_coreVerifier` proves that an accepted spend of the multisig-with-recovery template meets one of its two branches, under the hypotheses of `MultisigRecoverySpend`. The malleability theorems state three changes to a `scriptSig` that keep a spend accepted ([script](docs/soundness/script.md#script-worked-property-malleability-of-a-scriptsig)).
 - **Rust refinement**: `decode_refines` relates the Aeneas model of a Rust CompactSize reader to `decodeBounded` ([B6](SOUNDNESS.md#b6-extraction-and-the-rust-toolchain)).
@@ -56,8 +57,9 @@ Some headline results, each with its main hypothesis:
 ### The optional package `CurveProofs`
 
 `CurveProofs/` is a separate Lake package with Mathlib, for the arithmetic of the signature verifier ([design record 0016](docs/design/0016-verifier-arithmetic-proofs.md)).
-It proves that `Point.mulAdd`, `Fn.inv` and the Jacobian formulas compute the group law of secp256k1, in Mathlib's group of the curve.
-`Ecdsa.verify_iff` then states that `Ecdsa.verify` accepts exactly when the equation of SEC 1 holds in that group.
+For points on the curve, it proves that `Point.mulAdd`, `Fn.inv` and the Jacobian formulas compute the group law of secp256k1, in Mathlib's group.
+`Ecdsa.verify_iff` then states when `Ecdsa.verify` accepts. R and S must be in range, and the key a point of the curve other than infinity. The equation of SEC 1 must hold in that group.
+
 The package is not a proof of libsecp256k1's C code. That Core's `secp256k1_ecmult` computes the same group element stays a source-review claim ([the verifier](docs/soundness/cryptography.md#secp256k1-public-key-parser-and-cores-verifier)).
 
 The root package does not require it, so a build of DogeLib does not check these theorems.

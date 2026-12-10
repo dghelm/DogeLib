@@ -1,7 +1,7 @@
 # Brief of the coin set, CheckTxInputs and ConnectBlock read
 
-This text is the prompt that produced [the record](../connect.md).
-It is exact, except that placeholders replace the DogeLib and Core clone paths and the DogeLib revision.
+This text is the prompt template from the 2026-11-17 read, with placeholders replacing the clone paths and the DogeLib revision.
+The 2026-12-09 rerun in [connect.md](../connect.md) supplied those paths at DogeLib `91f3b63`, replaced `<DogeLib revision>` with `91f3b63`, and replaced `2026-11-17` with `2026-12-09`.
 
 ````markdown
 # Model read: the coin set, CheckTxInputs and ConnectBlock against Dogecoin Core

@@ -1,87 +1,63 @@
 # Model read: Transactions, serialization and legacy signature hashing
 
-- Reader: Codex, based on GPT-6 (exact model version unavailable), an independent model reviewer, not a human
-- Date: 2026-11-11
-- DogeLib: 865754b. Core: e0a1c157791544e818c901bd9341896965afbf9d
+- Reader: Gemini 4 (Antigravity), an independent model reviewer, not a human
+- Date: 2026-12-09
+- DogeLib: 91f3b63. Core: e0a1c157791544e818c901bd9341896965afbf9d
 - Scope: `DogeLib/Transaction/{Types,Serialization,Witness,Txid,LegacySighash,LegacySighashReference}.lean`, against the Core transaction, serialization and signature-hash code that the [brief](briefs/sighash.md) names. Both working trees matched the requested revisions and were clean.
-
-**Stale for `legacySignatureHash`.** After this read, [#173](https://github.com/dghelm/DogeLib/pull/173) made `legacySignatureHash` hash `legacyPreimageBytes`, a packed writer.
-`toList_legacyPreimageBytes` proves that the packed preimage has the bytes of `legacyPreimage`.
-No new read covers the new definition.
 
 ## Result
 
-One domain boundary of an operation needs documentation.
-Core's default transaction has a cached zero hash, which Lean's computation from the fields does not reproduce.
-The read found no consensus-divergent discrepancy in the documented domains of serialization and the legacy signature hash.
-Confidence is high from source inspection, without an executable comparison of Lean and Core.
+The read found no consensus-divergent discrepancy, domain-boundary discrepancy or documentation discrepancy inside the declared domains.
+The packed preimage writer `legacyPreimageBytes` and `legacySignatureHash` agree byte for byte with `legacyPreimage` and with Core's `SignatureHash` in `SIGVERSION_BASE`.
+Confidence is high from line-by-line source inspection, without execution of Lean or Core.
 
 ## Findings
 
-1. **The cached hash of the default transaction differs from its computed transaction ID.**
-
-   **Lean:** `DogeLib/Transaction/Txid.lean:36–37`, `DogeLib/Transaction/Witness.lean:206–208`.
-   **Core:** `src/primitives/transaction.cpp:78–81`, `src/primitives/transaction.h:329–331`, `src/primitives/transaction.cpp:70–75`.
-
-   Core's `CTransaction()` initializes its cached hash to zero.
-   Consequently, both `GetHash()` and `GetWitnessHash()` return zero for that object.
-   Lean always computes the digest from the fields.
-
-   Concrete case: version 1, empty inputs and outputs, lock time 0.
-   The base bytes are `01000000000000000000`.
-   Their double SHA-256 is `43ec7a579f5561a42a7e9637ad4156672735a658be2752181801f723ba3316d2` in wire order, not zero.
-
-   Lean correctly models `ComputeHash`.
-   The missing boundary concerns equivalence with the cached `GetHash` and `GetWitnessHash`.
-   Deserialization and conversion from `CMutableTransaction` compute the cache, so they avoid this exception.
-
-   **Severity:** domain-boundary. **Confidence:** high.
-   Python `hashlib` independently confirmed the digest.
-   The reader did not execute Core's constructor.
-   A test at the level of the constructor is necessary, because wire deserialization computes the cache.
+None.
 
 ## Checked and agreeing
 
-Core paths below are relative to its `src/` directory.
+Core paths below are relative to `src/`.
 Lean paths are relative to `DogeLib/Transaction/`.
 
 | Core construct (file:lines) | Lean definition (file:line) | Notes |
 | --- | --- | --- |
-| `transaction.h:26–40` | `Types.lean:51`, `Types.lean:59` | Outpoint fields and null value. |
-| `transaction.h:69–72,113–115` | `Types.lean:71`, `Serialization.lean:71` | Input field order. Witness excluded from standalone input serialization. |
-| `transaction.h:139–160` | `Types.lean:81`, `LegacySighash.lean:246` | Signed amount bits and null output. |
-| `transaction.h:296–299` | `Types.lean:92` | Version and locktime widths. Signed version preserves bits. |
-| `serialize.h:66–107,175–190` | `Serialization.lean:95–116` | Fixed widths, little-endian integers, unchanged hash bytes. |
-| `serialize.h:220–274` | `Serialization.lean:143–172` | CompactSize canonicality, inclusive `MAX_SIZE`, truncation before canonicality before size rejection. |
-| `serialize.h:570–697` | `Serialization.lean:147–197` | Counts, elements and first field error. List and slice readers compared. |
-| `transaction.h:211–242` | `Serialization.lean:168` | Base mode reads no optional-data flag, including empty `vin`. |
-| `transaction.h:219–230` | `Witness.lean:111` | Empty initial inputs, zero flags, replacement inputs and outputs. |
-| `transaction.h:231–242` | `Witness.lean:133`, `Witness.lean:152` | Stack reads precede unknown-flag rejection, which precedes locktime. |
-| `script/script.h:647–660`, `transaction.h:371–379` | `Witness.lean:58`, `Witness.lean:93` | Empty stack differs from a stack containing an empty item. |
-| `transaction.h:246–272` | `Witness.lean:196` | Extended encoding only for nonempty witness stacks. Empty sections normalize to base encoding. |
-| `transaction.cpp:60–75`, `hash.h:21–30,149–169` | `Txid.lean:36`, `Witness.lean:206` | Base txid and witness hash construction, subject to finding 1. |
-| `script/interpreter.cpp:1064–1068` | `LegacySighash.lean:88–94` | ANYONECANPAY and low-five-bit mode selection. |
-| `script/script.h:502–552` | `LegacySighash.lean:109–137` | Direct pushes, PUSHDATA lengths and failed-read cursor positions. |
-| `script/interpreter.cpp:1072–1090` | `LegacySighash.lean:222–238` | Separator removal respects push boundaries. Malformed `4c05aa` serializes as `034c05`. |
-| `script/interpreter.cpp:1095–1112` | `LegacySighash.lean:253–274` | Selected script, other scripts blank, conditional sequence zeroing, ANYONECANPAY. |
-| `script/interpreter.cpp:1117–1141` | `LegacySighash.lean:283–309` | NONE, SINGLE null outputs, count truncation and `nIn + 1` wrapping. |
-| `script/interpreter.cpp:1225–1245` | `LegacySighash.lean:317–341` | Input-bound check first, SINGLE bug value, full 32-bit hash-type suffix, double SHA-256. |
-| `script/script.h:570–596` | `LegacySighashReference.lean:54–127` | Boundary-only pattern deletion, repeated matches, malformed suffix retention. |
-| `test/sighash_tests.cpp:28–87` | `LegacySighashReference.lean:147–225` | Transaction transformation within documented size bounds. Malformed-script differences from production are documented. |
+| `primitives/transaction.h:26–41` | `Types.lean:51–60` | Outpoint fields, wire widths and null constant (`0xffffffff` index with zero hash). |
+| `primitives/transaction.h:69–72,112–116` | `Types.lean:71–78`, `Serialization.lean:71,103,129,151,183` | Input field order (`prevout`, `scriptSig`, `nSequence`). Witness excluded from standalone input serialization. |
+| `primitives/transaction.h:139–161` | `Types.lean:81–90`, `Serialization.lean:77,107,133,155,187`, `LegacySighash.lean:257` | Two's-complement `int64_t` amount bits preserved. Null output uses `-1` (`0xffffffffffffffff`) and empty script. |
+| `primitives/transaction.h:296–299` | `Types.lean:92–105` | Signed 32-bit `nVersion` bits and unsigned 32-bit `nLockTime`. |
+| `serialize.h:66–108,170–192`, `uint256.h:97–107` | `Serialization.lean:95–138` | Little-endian fixed-width integers and unchanged 32-byte hash order in list and packed codecs. |
+| `serialize.h:26,220–274,569–698` | `Serialization.lean:143–197` | Canonical CompactSize, inclusive `MAX_SIZE = 0x02000000`, count rejection before element reads, and first-error order in list and slice readers. |
+| `primitives/transaction.h:15,210–243` | `Serialization.lean:168–172,193–197,214–227` | Base mode (`SERIALIZE_TRANSACTION_NO_WITNESS`) reads no flags byte even when `vin` is empty. Prefix and complete readers match in list and slice forms. |
+| `primitives/transaction.h:219–230` | `Witness.lean:111–129` | Empty initial `vin` reads one flags byte. Zero flags produce empty `vin` and `vout` without reading an output count. Nonzero flags read replacement `vin` and `vout`. |
+| `primitives/transaction.h:231–242` | `Witness.lean:133–136,152–170` | Witness stack reads run when bit 0 is set and precede `unknownOptionalData` (`flags & 0xfe != 0`), which precedes `nLockTime`. |
+| `script/script.h:647–660`, `primitives/transaction.h:371–379` | `Witness.lean:49–66,93–94` | Empty stack (`[]`) differs from a stack with one empty item (`[[]]`). `hasWitness` tests whether any stack is nonempty. |
+| `primitives/transaction.h:245–272` | `Witness.lean:196–200` | Extended writer emits marker `0x00`, flags `0x01`, `vin`, `vout`, per-input stacks without an outer stack count, and `nLockTime` only when `hasWitness` holds. |
+| `primitives/transaction.cpp:60–81`, `primitives/transaction.h:323,329–331`, `hash.h:21–31,130–170` | `Txid.lean:30–46`, `Witness.lean:207–209` | Double SHA-256 of base or witness serialization. Default-constructed `CTransaction()` zero-cache exception is documented on `txid` and `wtxid`. |
+| `script/interpreter.h:22–28`, `script/interpreter.cpp:1064–1068` | `LegacySighash.lean:80–98` | `ANYONECANPAY` (`0x80`) and low-five-bit `NONE` (`2`) and `SINGLE` (`3`) tests, with all other low-five-bit values taking the `ALL` shape. |
+| `script/script.h:497–552`, `prevector.h:34` | `LegacySighash.lean:106–165` | Direct pushes, `OP_PUSHDATA1/2/4` little-endian lengths, and cursor stop positions on short length fields or short data, within the documented `< 2^31`-byte script bound. |
+| `script/interpreter.cpp:1072–1091` | `LegacySighash.lean:233–249` | `SerializeScriptCode` counts parsed `OP_CODESEPARATOR` opcodes and keeps `0xab` inside push data. On a trailing short push it writes the full count, then only the bytes up to the failed `GetOp` cursor. |
+| `script/interpreter.cpp:1095–1113,1131–1134` | `LegacySighash.lean:264–285,358–384` | Selected input uses `scriptCodeBytes` and keeps its sequence. Other inputs use empty script and zero sequence under `NONE` or `SINGLE`. `ANYONECANPAY` writes count `1` and input `nIn`. Non-`ANYONECANPAY` reduces input count modulo `2^32`. List and packed writers agree. |
+| `script/interpreter.cpp:1117–1123,1136–1139` | `LegacySighash.lean:294–303,386–400` | `NONE` writes count `0`. `SINGLE` writes `(nIn + 1) % 2^32` outputs with `TxOut.null` before `nIn`. `ALL` reduces output count modulo `2^32`. List and packed writers agree. |
+| `script/interpreter.cpp:1128–1142,1225–1245`, `uint256.cpp:30–56` | `LegacySighash.lean:309–348,402–417` | Input-index check precedes `SINGLE` output-index check. Both return `legacyOne` (`01` followed by 31 zero bytes in wire order). Otherwise `legacyPreimageBytes` appends `version`, inputs, outputs, `lockTime` and little-endian `hashType`, and `legacySignatureHash` applies double SHA-256. |
+| `script/script.h:570–596` | `LegacySighashReference.lean:54–127` | `FindAndDelete` removes nonempty matches at instruction boundaries and keeps `[pc2, end())` when `GetOp` stops. Both the `< 2^31`-byte script bound and the `int` count bound are documented. |
+| `test/sighash_tests.cpp:28–88` | `LegacySighashReference.lean:147–225` | Transformation reference agrees with `SignatureHashOld` within the documented `< 2^32` input and output bounds, and documents the short-push difference from `CTransactionSignatureSerializer`. |
 
 ## Not checked
 
-- No build ran. All automated repository gates, differential comparisons and executable tests of Lean against Core remain **not run**.
-- The read did not audit SHA-256 internals or proof bodies. It checked the composition of the double hash and the byte order of the digest.
-- Witness signature hashing, the interpreter's preparation of script code, contextual transaction validity and unrelated class methods were outside the declared domains.
-- The read did not test allocation failures, C++ undefined behaviour or execution on impractically large objects. It did not treat the documented restrictions of the generic decoders and of sizes as findings.
+- `DogeLib/Transaction/Check.lean` and `DogeLib/Transaction/SigOps.lean`, which are outside the six modules of the brief and are covered in [blockcheck.md](blockcheck.md).
+- `Proofs/` and `Exports/`, which the brief excluded. The three termination lemmas in `LegacySighash.lean` and the four length lemmas in `LegacySighashReference.lean` were checked only as termination and subtype obligations of those definitions.
+- SHA-256 compression internals. Only double-SHA-256 composition and digest byte order were compared.
+- The `SIGVERSION_WITNESS_V0` branch of `SignatureHash`, `TransactionSignatureChecker::CheckSig` and the interpreter's preparation of `scriptCode`, which the module explicitly excludes.
+- `CDataStream` cursor wrapping across `2^32` bytes, which belongs to the stream and reader layer ([readers.md](readers.md)), and C++ allocation failures.
+- No build, test or differential comparison ran.
 
 ## After the read
 
-A check against Core at the pin, by the model that prepared this record, confirmed the finding from the source.
-Core's implicit copy constructor copies the cache, so the boundary is the default transaction and every copy of it.
-The doc comments of `Transaction.txid` and `WitnessTransaction.wtxid` state the boundary.
-So do [docs/soundness/transactions.md](../soundness/transactions.md#transactions) and the *Transaction ID* and *Witness hash* rows of [COVERAGE.md](../../COVERAGE.md).
+This section is an addendum, not part of the read.
 
-The row for `script/script.h:502–552` agrees only for a script of fewer than 2^31 bytes.
-The [Script record](script.md#after-the-read) gives the reason.
+- This read replaces the 2026-11-11 read at DogeLib `865754b` after [#173](https://github.com/dghelm/DogeLib/pull/173) added the packed preimage writer `legacyPreimageBytes` and defined `legacySignatureHash` over it.
+- The 2026-11-11 read reported one domain boundary on Core's default constructor `CTransaction()`.
+  That constructor initializes its cached hash to zero, and Core's copy constructor copies the cache, so `GetHash()` and `GetWitnessHash()` return zero on those objects.
+  The doc comments of `Transaction.txid` and `WitnessTransaction.wtxid`, [docs/soundness/transactions.md](../soundness/transactions.md#transactions) and [COVERAGE.md](../../COVERAGE.md) now state that boundary.
+- The doc comment of `readOp` (`LegacySighash.lean:123–128`) now also states the `< 2^31`-byte script bound from `prevector`'s `int32_t` iterator difference ([script.md](script.md#after-the-read)).

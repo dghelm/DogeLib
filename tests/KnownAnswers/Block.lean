@@ -1,4 +1,5 @@
 import DogeLib.Block
+import DogeLib.Block.Proofs.MerkleCoinbaseDepth
 import KnownAnswers.Serialization
 import KnownAnswers.Work
 
@@ -537,11 +538,57 @@ def checkMerkleBranchAlternatives : IO Nat := do
       (match Transaction.checkTransaction tx true with | .ok () => true | .error _ => false))
   IO.println s!"Merkle branch alternatives: {failures} failures"
   return failures
+/-- The bytes of the block at `height` in a `dogelib-blocks/1` file: records of a 4-byte height, a 4-byte length and the block. -/
+partial def blockRecord (bs : List UInt8) (height : Nat) : Option (List UInt8) :=
+  match bs with
+  | h0 :: h1 :: h2 :: h3 :: l0 :: l1 :: l2 :: l3 :: rest =>
+    let le (a b c d : UInt8) : Nat := a.toNat + 256 * (b.toNat + 256 * (c.toNat + 256 * d.toNat))
+    let length := le l0 l1 l2 l3
+    if le h0 h1 h2 h3 == height then some (rest.take length) else blockRecord (rest.drop length) height
+  | _ => none
+
+/--
+`MerkleCoinbasePattern` is false on real blocks (design record 0015, stage 6).
+
+The check reads committed mainnet blocks of `tests/block/mainnet-blocks/rule-changes`, whose README records the provenance.
+`merkleCoinbasePatternCheck` computes the digest of each input of the tree over the transactions of a block.
+It is `true` exactly when `MerkleCoinbasePattern` holds (`merkleCoinbasePatternCheck_iff`).
+So the result `false` shows, through the compiled code (B1), that the alternative is false on that nonempty list.
+
+The expected numbers of transactions are those of the manifest.
+The expected numbers of digests come from the level sizes by hand.
+Five transactions have the levels 5, 3 and 2 below the root, so 5 + 25 + 9 + 4 = 43 digests.
+85 transactions have the levels 85, 43, 22, 11, 6, 3 and 2, so 85 + 7225 + 1849 + 484 + 121 + 36 + 9 + 4 = 9813 digests.
+-/
+def checkMerkleCoinbasePattern : IO Nat := do
+  let data ← IO.FS.readBinFile "tests/block/mainnet-blocks/rule-changes/blocks.bin"
+  let bytes := data.toList
+  let mut failures := 0
+  for (height, count, digests) in [(1034383, 5, 43), (145000, 85, 9813)] do
+    let some raw := blockRecord bytes height
+      | throw (IO.userError s!"coinbase pattern: no block at height {height}")
+    let block ← match Block.read .allowWitness raw with
+      | .ok (b, []) => pure b
+      | _ => throw (IO.userError s!"coinbase pattern: block {height} does not decode")
+    let txs := block.transactions
+    failures := failures + (← require s!"coinbase pattern, block {height}: {count} transactions"
+      (txs.length == count))
+    failures := failures + (← require s!"coinbase pattern, block {height}: the root is the root of the header"
+      ((blockMerkleRoot txs).root == block.header.pure.hashMerkleRoot))
+    failures := failures + (← require s!"coinbase pattern, block {height}: the first transaction is a coinbase"
+      ((txs.head?.map (·.isCoinBase)) == some true))
+    failures := failures + (← require s!"coinbase pattern, block {height}: {digests} input digests"
+      ((merkleInputDigests txs).length == digests))
+    failures := failures + (← require s!"coinbase pattern, block {height}: MerkleCoinbasePattern is false"
+      (!merkleCoinbasePatternCheck txs))
+  IO.println s!"Merkle coinbase pattern: 2 blocks, {failures} failures"
+  return failures
 end KnownAnswers.Block
 
 /-- Named checks for Block known answers, in alphabetical order. -/
 def KnownAnswers.Block.checks : List (String × IO Nat) := [
   ("blocks", KnownAnswers.Block.check),
   ("merkleBranchAlternatives", KnownAnswers.Block.checkMerkleBranchAlternatives),
+  ("merkleCoinbasePattern", KnownAnswers.Block.checkMerkleCoinbasePattern),
   ("merkleInnerTransaction", KnownAnswers.Block.checkMerkleInnerTransaction)
 ]

@@ -58,7 +58,7 @@ Statement 4 stays, because its 64 bytes belong to a transaction of the list, whi
 
 ## The argument
 
-`branchFold_cases` compares the fold with the tree from the root down.
+`branchFold_cases_position` compares the fold with the tree from the root down.
 One step of the fold and one node of the tree have the same digest.
 So their 64-byte inputs are equal, or they are a collision of two named inputs (`merklePair_eq_or_collision`).
 If the branch and the tree end together, the leaf of the fold is a leaf of the tree.
@@ -235,11 +235,12 @@ Then one of these holds:
 - There is a `Sha256dCollisionIn S`.
 - `bs` has at most `d` hashes, and `leaf` is the node of level `d - bs.length` at the real position of the index.
   If `branchCopyStep` is `false`, that position is the index modulo `2 ^ bs.length`.
-- `bs` has more than `d` hashes, and a leaf of `xs` is `merklePair` of the two hashes of one step.
+- `bs` has more than `d` hashes, and a leaf of `xs` is `merklePair` of the two hashes of step `bs.length - d - 1`.
+  That leaf is at the real position of the index without its low `bs.length - d` bits.
 
 The theorem assumes nothing about the hash function.
 -/
-theorem branchFold_cases {S : List UInt8 → Prop} (xs : List Hash256) (d : Nat)
+theorem branchFold_cases_position {S : List UInt8 → Prop} (xs : List Hash256) (d : Nat)
     (hd : merkleLevels d xs = [merkleRoot xs])
     (hlt : ∀ j, j < d → 2 ≤ (merkleLevels j xs).length) (hS : LevelPairsIn S xs) :
     ∀ (bs : List Hash256) (leaf : Hash256) (index : UInt32),
@@ -252,7 +253,8 @@ theorem branchFold_cases {S : List UInt8 → Prop} (xs : List Hash256) (d : Nat)
           (branchCopyStep leaf bs index = false →
             realPosition (merkleLevels k xs).length bs.length index.toNat =
               index.toNat % 2 ^ bs.length)) ∨
-        (d < bs.length ∧ ∃ x ∈ xs, ∃ s ∈ branchSteps leaf bs index, x = merklePair s.1 s.2) := by
+        (d < bs.length ∧ ∃ j s, j + d + 1 = bs.length ∧ (branchSteps leaf bs index)[j]? = some s ∧
+          xs[realPosition xs.length d (index.toNat / 2 ^ (j + 1))]? = some (merklePair s.1 s.2)) := by
   intro bs
   induction bs with
   | nil =>
@@ -266,12 +268,15 @@ theorem branchFold_cases {S : List UInt8 → Prop} (xs : List Hash256) (d : Nat)
     have hs0 : S ((branchStep leaf b index).1.val ++ (branchStep leaf b index).2.val) :=
       hsteps _ (by simp [branchSteps])
     rcases ih _ _ (fun s hs => hsteps s (by simp [branchSteps, hs])) h with
-      hc | ⟨k', hk', hget, hcopy⟩ | ⟨hlen, x, hx, s, hs, hxs⟩
+      hc | ⟨k', hk', hget, hcopy⟩ | ⟨hlen, j, s, hj, hs, hpos⟩
     · exact Or.inl hc
     · cases k' with
       | zero =>
-        refine Or.inr (Or.inr ⟨by simp only [List.length_cons]; omega, _,
-          List.mem_of_getElem? hget, _, by simp [branchSteps], rfl⟩)
+        refine Or.inr (Or.inr ⟨by simp only [List.length_cons]; omega, 0, branchStep leaf b index,
+          by simp only [List.length_cons]; omega, by simp [branchSteps], ?_⟩)
+        have hd' : bs.length = d := by omega
+        rw [toNat_shiftRight_one', hd'] at hget
+        simpa [merkleLevels] using hget
       | succ k =>
         rw [merkleLevels_succ] at hget hcopy
         generalize hL : merkleLevels k xs = L at hget hcopy
@@ -341,8 +346,35 @@ theorem branchFold_cases {S : List UInt8 → Prop} (xs : List Hash256) (d : Nat)
             have := hcopy hno.2
             rw [hm]; omega
         · exact Or.inl hc
-    · exact Or.inr (Or.inr ⟨by simp only [List.length_cons]; omega, x, hx, s,
-        by simp [branchSteps, hs], hxs⟩)
+    · refine Or.inr (Or.inr ⟨by simp only [List.length_cons]; omega, j + 1, s,
+        by simp only [List.length_cons]; omega, by simpa [branchSteps] using hs, ?_⟩)
+      rw [toNat_shiftRight_one', Nat.div_div_eq_div_mul, ← Nat.pow_succ'] at hpos
+      exact hpos
+
+/--
+The comparison of a fold with a tree, over hash lists, without the position of the leaf in its third case.
+It has the hypotheses and the first two cases of `branchFold_cases_position`.
+In its third case `bs` has more than `d` hashes, and a leaf of `xs` is `merklePair` of the two hashes of one step.
+-/
+theorem branchFold_cases {S : List UInt8 → Prop} (xs : List Hash256) (d : Nat)
+    (hd : merkleLevels d xs = [merkleRoot xs])
+    (hlt : ∀ j, j < d → 2 ≤ (merkleLevels j xs).length) (hS : LevelPairsIn S xs)
+    (bs : List Hash256) (leaf : Hash256) (index : UInt32)
+    (hsteps : ∀ s ∈ branchSteps leaf bs index, S (s.1.val ++ s.2.val))
+    (h : merkleRootFromBranch leaf bs index = merkleRoot xs) :
+    Sha256dCollisionIn S ∨
+      (∃ k, k + bs.length = d ∧
+        (merkleLevels k xs)[realPosition (merkleLevels k xs).length bs.length index.toNat]? =
+          some leaf ∧
+        (branchCopyStep leaf bs index = false →
+          realPosition (merkleLevels k xs).length bs.length index.toNat =
+            index.toNat % 2 ^ bs.length)) ∨
+      (d < bs.length ∧ ∃ x ∈ xs, ∃ s ∈ branchSteps leaf bs index, x = merklePair s.1 s.2) := by
+  rcases branchFold_cases_position xs d hd hlt hS bs leaf index hsteps h with
+    hc | hk | ⟨hlen, j, s, _, hs, hpos⟩
+  · exact Or.inl hc
+  · exact Or.inr (Or.inl hk)
+  · exact Or.inr (Or.inr ⟨hlen, _, List.mem_of_getElem? hpos, s, List.mem_of_getElem? hs, rfl⟩)
 
 /-! ## Transactions at the leaves -/
 

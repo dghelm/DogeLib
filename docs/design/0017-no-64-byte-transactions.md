@@ -1,8 +1,8 @@
 # No transactions of 64 bytes as a proposed revision
 
-**Status:** Proposed on 2026-12-11.
-The maintainer has not adopted this record.
-Section 13 lists the decisions that adoption needs.
+**Status:** Adopted on 2026-12-11, with the decisions that section 13 records.
+This record is frozen.
+Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-11
 **Companions:** [Design record 0007](0007-proposed-revisions.md), [design record 0010](0010-block-validity.md), [design record 0011](0011-mainnet-ranges.md), [design record 0012](0012-relative-lock-time.md), [design record 0015](0015-light-client-proofs.md), [sources](../../SOURCES.md), [coverage](../../COVERAGE.md), [soundness](../../SOUNDNESS.md), [the soundness of headers](../soundness/headers.md) and [DogeLib in practice](../in-practice.md).
@@ -543,7 +543,7 @@ Each recorded run has `--baseline`: the response without the `revised` objects m
 Each run gets a record under `tests/proposals/impact/runs/`, as the gate *Impact run records* requires.
 
 **Counts that the record can state today.**
-A scan outside the repository gave two counts:
+A scan that is not yet in the repository gave two counts:
 
 - Heights 0 to 155,000 hold 8,779,328 transactions. None has 64 bytes, and none has a size from 60 to 70 bytes.
 - The eight ranges A, B, C, D, E1, E2, F and H and the 17 rule-change blocks hold 335,694 transactions. None has 64 bytes.
@@ -641,28 +641,28 @@ The gate of the recorded runs goes under `not_run`, with the reason that the run
 
 ## 13. Decisions
 
-**Decision maker:** Maintainer.
-Each row is a proposal until the maintainer decides.
+**Date:** 2026-12-11. **Decision maker:** Maintainer.
+The maintainer adopted each proposal as its status states.
 
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Form of this scope | A design record of its own, 0017, with one rule. | An amendment of design record 0012 or 0015. | Proposed |
-| 2 | Name | `DogeLib.Proposals.No64ByteTransactions`. | `TransactionSizeNot64`. A name with "ConsensusCleanup", which names the whole of P5. | Proposed |
-| 3 | Deciding source | The sentence of P5 for the rule. The reference implementation for the level of the test. The pin for the baseline and the serialization (section 2.3). | The reference implementation decides in every detail, with a registered identifier. | Proposed |
-| 4 | Proposal documents | P5 and P6 by the commit of `bitcoin/bips` that last changed each file. The reference implementation is background and gets no identifier, because its pull request is open. | An identifier for the pull request at its head commit. | Proposed |
-| 5 | Scope of the rules of P5 | The size rule alone. Another rule of P5 is another proposal with its own name. | One proposal for every rule of P5. | Proposed |
-| 6 | Activation | One fixed height on mainnet through `Activation`, with no default. No notion of an applicable block (section 5). | A signalling model first. | Proposed |
-| 7 | The extension | E5: a test of each transaction of the block, the coinbase included, in `validateBlockWithActive` between the four checks and `ConnectBlock` (section 6.2). | E2 widened to the coinbase inside `connectBlockWith`. It gives `connectChainWith` the rule. It does not test a block with the genesis hash, and it is not the level of the reference implementation. | Proposed |
-| 8 | The order of the test | After the whole body check. A block that fails finality and the size test reports finality. | The size test inside the finality loop, as the reference implementation has it. That needs a copy of `contextualCheckBlockBody`. | Proposed |
-| 9 | Result types of E5 | The rejections and reasons of the revision, as E4 has them, so that `BlockRevision` keeps its type parameters. | Two more type parameters for results at the level of `validateBlock`. Every use of `BlockRevision` then changes. | Proposed |
-| 10 | The reject reason | The rule and the index, with no reason, score or code of Core. | The reason `bad-txns-size` of the reference implementation, with its score. | Proposed |
-| 11 | Compatibility claim | Block-level `SoftFork` with the identity projection, one strictness witness and one use witness, and the exact form `no64ByteTransactions_eq`. | The restriction and the witnesses alone. | Proposed |
-| 12 | The Merkle corollaries | The rule removes statement 4 of `branch_sound`. The length test of the client stays as a hypothesis, and the record says why (section 9.4). | A corollary without the length hypothesis. Statement 3 makes that statement false, so the record does not propose it. | Proposed |
-| 13 | Baseline lemmas | `encode_length`, `encode_length_eq_64_iff` and `not_leafEncodesBranchStep_of_length_ne_64` in the baseline proof library. They have no content of the proposal. | All targets in the proposal library. | Proposed |
-| 14 | Evidence | Known answers from P6 and by hand, made blocks in the proposal executable, and no comparison with Core (section 10). | A patched Core build as a second implementation. | Proposed |
-| 15 | Ranges | `genesis-10000` and the short range in CI, and the nine ranges S, A, B, C, D, E1, E2, F and H as recorded runs. | A run of heights 0 to 145,000, which takes more than a day and adds no range of another kind. | Proposed |
-| 16 | The counts | The two counts of section 10.3 are samples until the candidate script reproduces them. The script decides on a difference. | The counts as results of this record. | Proposed |
-| 17 | Order of stages | The extension and the rule, then the block-level soft fork with the corollaries, then the executable with the runs in CI, then the recorded runs. | One lane for the Lean stages. | Proposed |
+| 1 | Form of this scope | A design record of its own, 0017, with one rule. | An amendment of design record 0012 or 0015. | Adopted |
+| 2 | Name | `DogeLib.Proposals.No64ByteTransactions`. | `TransactionSizeNot64`. A name with "ConsensusCleanup", which names the whole of P5. | Adopted |
+| 3 | Deciding source | The sentence of P5 for the rule. The reference implementation for the level of the test. The pin for the baseline and the serialization (section 2.3). | The reference implementation decides in every detail, with a registered identifier. | Adopted |
+| 4 | Proposal documents | P5 and P6 by the commit of `bitcoin/bips` that last changed each file. The reference implementation is background and gets no identifier, because its pull request is open. | An identifier for the pull request at its head commit. | Adopted |
+| 5 | Scope of the rules of P5 | The size rule alone. Another rule of P5 is another proposal with its own name. | One proposal for every rule of P5. | Adopted |
+| 6 | Activation | One fixed height on mainnet through `Activation`, with no default. No notion of an applicable block (section 5). | A signalling model first. | Adopted |
+| 7 | The extension | E5: a test of each transaction of the block, the coinbase included, in `validateBlockWithActive` between the four checks and `ConnectBlock` (section 6.2). | E2 widened to the coinbase inside `connectBlockWith`. It gives `connectChainWith` the rule. It does not test a block with the genesis hash, and it is not the level of the reference implementation. | Adopted |
+| 8 | The order of the test | After the whole body check. A block that fails finality and the size test reports finality. | The size test inside the finality loop, as the reference implementation has it. That needs a copy of `contextualCheckBlockBody`. | Adopted |
+| 9 | Result types of E5 | The rejections and reasons of the revision, as E4 has them, so that `BlockRevision` keeps its type parameters. | Two more type parameters for results at the level of `validateBlock`. Every use of `BlockRevision` then changes. | Adopted |
+| 10 | The reject reason | The rule and the index, with no reason, score or code of Core. | The reason `bad-txns-size` of the reference implementation, with its score. | Adopted |
+| 11 | Compatibility claim | Block-level `SoftFork` with the identity projection, one strictness witness and one use witness, and the exact form `no64ByteTransactions_eq`. | The restriction and the witnesses alone. | Adopted |
+| 12 | The Merkle corollaries | The rule removes statement 4 of `branch_sound`. The length test of the client stays as a hypothesis, and the record says why (section 9.4). | A corollary without the length hypothesis. Statement 3 makes that statement false, so the record does not propose it. | Adopted |
+| 13 | Baseline lemmas | `encode_length`, `encode_length_eq_64_iff` and `not_leafEncodesBranchStep_of_length_ne_64` in the baseline proof library. They have no content of the proposal. | All targets in the proposal library. | Adopted |
+| 14 | Evidence | Known answers from P6 and by hand, made blocks in the proposal executable, and no comparison with Core (section 10). | A patched Core build as a second implementation. | Adopted |
+| 15 | Ranges | `genesis-10000` and the short range in CI, and the nine ranges S, A, B, C, D, E1, E2, F and H as recorded runs. | A run of heights 0 to 145,000, which takes more than a day and adds no range of another kind. | Adopted |
+| 16 | The counts | The two counts of section 10.3 are samples until the candidate script reproduces them. The script decides on a difference. | The counts as results of this record. | Adopted |
+| 17 | Order of stages | The extension and the rule, then the block-level soft fork with the corollaries, then the executable with the runs in CI, then the recorded runs. | One lane for the Lean stages. | Adopted |
 
 ## 14. Remaining risks
 
@@ -676,7 +676,7 @@ Each row is a proposal until the maintainer decides.
 | The kernel cannot evaluate `validateBlock` on the real block of the use witness in acceptable time. | The block has one transaction and no signature check, and the witness has `fCheckPOW` false. If it is still too slow, the lane uses a made block, and the pull request says so. |
 | The soft-fork theorem holds for a revision that rejects everything. | The use witness, `size64_test_iff` and `no64ByteTransactions_eq`, which gives the result of the revision on every block. |
 | The Lean rule and the candidate script share a misreading of the size. | The script computes the size from the bytes of the block, without DogeLib code. P6 gives 13 cases from another project. |
-| The counts of the private scan are read as results. | Section 10.3 and decision 16. No other document states a count before the script reproduces it. |
+| The counts of a scan that is not yet in the repository are read as results. | Section 10.3 and decision 16. No other document states a count before the script reproduces it. |
 | An empty report is read as proof that activation changes nothing. | Section 10.3. The ranges are a sample above height 145,000, and unconfirmed transactions are outside every count. |
 | A Dogecoin implementation of the rule later differs from the revision, in its order or its reason. | Sections 2.3 and 6.2 record the two choices. Another rule gets another name (design record 0007, section 5). |
 | The record is read as support for activation. | Sections 1 and 12. The record names the proposal and its source, and it takes no position. |

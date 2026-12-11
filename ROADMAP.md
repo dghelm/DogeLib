@@ -162,15 +162,15 @@ Adoption of the record establishes no result.
 
 ### No transactions of 64 bytes
 
-[Design record 0017](docs/design/0017-no-64-byte-transactions.md) proposes a revision of the block rules: no transaction whose base serialization has exactly 64 bytes, from an activation height.
+[Design record 0017](docs/design/0017-no-64-byte-transactions.md) defines a proposed revision of the block rules: no transaction whose base serialization has exactly 64 bytes, from an activation height.
 BIP 54 states the same rule for Bitcoin.
 The record states one extension of the block level of a proposed revision, the theorem targets and the evidence.
 It also states what the rule gives a client that checks a Merkle branch.
 The rule removes statement 4 of `branch_sound`, and the client keeps the length test on its own transaction.
 
-The record is a proposal.
-The maintainer has not adopted it, and no stage starts before adoption.
-The record establishes no result.
+The maintainer adopted the record on 2026-12-11, with all 17 decisions of its section 13.
+No stage of the record is implemented.
+Adoption of the record establishes no result.
 
 ### Unscheduled
 

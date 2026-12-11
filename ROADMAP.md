@@ -160,6 +160,18 @@ So the required check of decision 8 is a merge rule, not a setting of the reposi
 Every CI job, `curve-proofs` included, passes before a pull request merges.
 Adoption of the record establishes no result.
 
+### No transactions of 64 bytes
+
+[Design record 0017](docs/design/0017-no-64-byte-transactions.md) proposes a revision of the block rules: no transaction whose base serialization has exactly 64 bytes, from an activation height.
+BIP 54 states the same rule for Bitcoin.
+The record states one extension of the block level of a proposed revision, the theorem targets and the evidence.
+It also states what the rule gives a client that checks a Merkle branch.
+The rule removes statement 4 of `branch_sound`, and the client keeps the length test on its own transaction.
+
+The record is a proposal.
+The maintainer has not adopted it, and no stage starts before adoption.
+The record establishes no result.
+
 ### Unscheduled
 
 No candidate is unscheduled.

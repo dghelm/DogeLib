@@ -4,6 +4,7 @@ public import DogeLib.Proposals.Framework.Activation
 public import DogeLib.Proposals.Framework.Block
 public import DogeLib.Proposals.Framework.Compatibility
 public import DogeLib.Proposals.Framework.Script
+public import DogeLib.Proposals.No64ByteTransactions
 public import DogeLib.Proposals.RelativeLockTime
 
 /-!
@@ -18,9 +19,10 @@ No module of the `DogeLib`, `Proofs` or `Exports` libraries imports this library
 
 - `DogeLib.Proposals.Framework.Script` holds the Script loop with the instruction step as a parameter, and the restriction relation.
 - `DogeLib.Proposals.Framework.Activation` holds the activation model.
-- `DogeLib.Proposals.Framework.Block` holds `connectBlockWith` and `validateBlockWith`: block connection and block validation with the parts that a revision changes as parameters (design record 0011, section 10.1, and design record 0012, section 6.3).
+- `DogeLib.Proposals.Framework.Block` holds `connectBlockWith` and `validateBlockWith`: block connection and block validation with the parts that a revision changes as parameters (design record 0011, section 10.1, design record 0012, section 6.3, and design record 0017, section 6.2).
 - `DogeLib.Proposals.Framework.Compatibility` holds the compatibility classes and the legacy projection.
 - `DogeLib.Proposals.RelativeLockTime` is the revision of design record 0012: the rules of BIP 68, BIP 112 and BIP 113, which discussion 3509 of `dogecoin/dogecoin` proposed for Dogecoin.
+- `DogeLib.Proposals.No64ByteTransactions` is the revision of design record 0017: no transaction of a block has a base serialization of exactly 64 bytes. BIP 54 states that rule for Bitcoin.
 
 A proposal lives under `DogeLib.Proposals.<Name>`, and this root imports it.
 The library states a proposal. It does not argue for or against its activation.

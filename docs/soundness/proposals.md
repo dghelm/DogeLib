@@ -1,11 +1,11 @@
 # Soundness: Proposed Revisions
 
-This file states what the proposal-framework, block-level, example, and `RelativeLockTime` proofs establish, under which hypotheses, and what remains unproved.
+This file states what the proposal-framework, block-level, example, `RelativeLockTime` and `No64ByteTransactions` proofs establish, under which hypotheses, and what remains unproved.
 See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and [docs/coverage/proposals.md](../coverage/proposals.md) for proposal coverage.
 
-- **Scope**: Script and block proposal frameworks, the public proposal `RelativeLockTime` (BIP 68, BIP 112, and BIP 113), and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime`.
-- **Specification modules**: `DogeLib.Proposals.Framework.*` and `DogeLib.Proposals.RelativeLockTime`. The examples are `ProposalExamples.ExampleVersionVerify` and `ProposalExamples.ExampleFaultyLocktime`, in the test-only `ProposalExamples` library under `tests/`.
-- **Proof modules**: `DogeLib.Proposals.Framework.Proofs` and `DogeLib.Proposals.RelativeLockTime.Proofs` (under `DogeLib.Proposals.Proofs`), and `ProposalExamples.ExampleVersionVerify.Proofs` and `ProposalExamples.ExampleFaultyLocktime.Proofs` (under `ProposalExamples.Proofs`).
+- **Scope**: Script and block proposal frameworks, the public proposal `RelativeLockTime` (BIP 68, BIP 112, and BIP 113), the public proposal `No64ByteTransactions` (one rule of BIP 54, partial), and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime`.
+- **Specification modules**: `DogeLib.Proposals.Framework.*`, `DogeLib.Proposals.RelativeLockTime` and `DogeLib.Proposals.No64ByteTransactions`. The examples are `ProposalExamples.ExampleVersionVerify` and `ProposalExamples.ExampleFaultyLocktime`, in the test-only `ProposalExamples` library under `tests/`.
+- **Proof modules**: `DogeLib.Proposals.Framework.Proofs`, `DogeLib.Proposals.RelativeLockTime.Proofs` and `DogeLib.Proposals.No64ByteTransactions.Proofs` (under `DogeLib.Proposals.Proofs`), and `ProposalExamples.ExampleVersionVerify.Proofs` and `ProposalExamples.ExampleFaultyLocktime.Proofs` (under `ProposalExamples.Proofs`).
 - **Checks of the examples**: The production declaration check does not load `ProposalExamples`. The test declaration check (`lake exe check-decls --scope ProposalExamples ...`, [AGENTS.md](../../AGENTS.md#checks)) checks the axioms of every declaration of the examples. The kernel replay replays each module of `ProposalExamples` in a second run (`scripts/replay.sh tests/ProposalExamples`), on each push to `main` and every week.
 - **Key boundaries**: The proposal theorems are claims about Script, one block, or the connection of a list of blocks (`connectChainWith_restricts`), all on supplied state.
   None is a network-level soft-fork, fork-choice, or liveness proof.
@@ -82,7 +82,7 @@ By `#print axioms` with Lean `v4.36.0`:
 Each takes a `BlockRevision` and a value of `active`.
 `connectBlockWith` and `validateBlockWithActive` take `active` as an argument. `validateBlockWith` takes an `Activation` and reads it at the height of the block.
 
-A `BlockRevision` has four parts, and each takes `active` ([design record 0012](../design/0012-relative-lock-time.md), section 6.3):
+A `BlockRevision` has five parts, and each takes `active` ([design record 0012](../design/0012-relative-lock-time.md), section 6.3, and [design record 0017](../design/0017-no-64-byte-transactions.md), section 6.2):
 
 | Part | Baseline value |
 | --- | --- |
@@ -90,8 +90,11 @@ A `BlockRevision` has four parts, and each takes `active` ([design record 0012](
 | `scriptFlags`, the script flags of a block at a height (extension E1) | `connectScriptFlags` |
 | `txTest`, a test of one transaction that is not a coinbase, after the lookup of its inputs (extension E2) | Accepts every transaction |
 | `lockTimeArgs`, the two lock-time arguments of `contextualCheckBlockBody` (extension E3) | `csvActive` and the median time past of the context |
+| `blockTxTest`, a test of each transaction of a block, the coinbase included, without coins (extension E5) | Accepts every transaction |
 
-A revision of Script sets `spend` alone, and the three other parts have their baseline values.
+A revision of Script sets `spend` alone, and the four other parts have their baseline values.
+`validateBlockWithActive` runs `blockTxTest` on each transaction of the block, after the four checks before `ConnectBlock` and before `connectBlockWith`.
+`connectBlockWith` and `connectChainWith` do not read that part.
 The count of signature operations, the amounts, the coin set and the header checks are the baseline's.
 `connectBlockWith` keeps the result `csvActive` of `connectBlock` for a context whose `csvActive` is true.
 That field is the version-bits state of the pin, and no revision reads it as its activation.
@@ -383,3 +386,46 @@ The revision adds no axiom and no trust assumption.
 By `#print axioms` with Lean `v4.36.0`, each theorem named in this subsection depends on `propext`, `Classical.choice` and `Quot.sound` alone.
 
 The comparison of the rule with Core's own code uses a harness input that no theorem supports ([the forced CSV state](oracle-and-harness.md#per-operation-oracle-and-harness-boundaries)).
+
+## Proposed revisions: `No64ByteTransactions`
+
+`DogeLib.Proposals.No64ByteTransactions` is a proposed revision with one rule ([design record 0017](../design/0017-no-64-byte-transactions.md)).
+With `active` true, no transaction of a block has a base serialization of exactly 64 bytes.
+BIP 54 states the rule for Bitcoin (SOURCES.md, P5).
+DogeLib takes no position on the activation of this rule.
+
+The library has stage 1 of the record, so the proposal is partial.
+It has no block-level `SoftFork` statement and no witness.
+A restriction theorem alone also holds for a revision that rejects every block.
+
+Core at the pin has no code of the rule (D106, lines 535 and 536, and [the reading of that code](headers.md#transaction-lists-with-one-merkle-root)).
+So no comparison with Core supports a verdict of the revision, and its rejection has no reject reason of Core.
+The definition follows the sentence of BIP 54, and the module documentation lists each difference from BIP 54 and from its reference implementation.
+
+Each block-level theorem holds for every verifier, pair of embeddings, pair of flags, context, coin set and block:
+
+- `no64ByteTransactions_inactive_eq`: with `active` false, the revision equals the embedded result of `validateBlock`.
+  `no64ByteTransactions_activation` states the same where an activation is inactive at the height of the block.
+- `no64ByteTransactions_restricts`: if the revision accepts a block, `validateBlock` accepts it, with the same coin set and the same changes.
+- `no64ByteTransactions_enforced`: if the active revision accepts a block, no transaction of the block has a base serialization of 64 bytes.
+  The coinbase is a transaction of the block, and a block with the hash of the mainnet genesis block gets the test too.
+
+The rule-level theorems state which transactions the rule concerns:
+
+- `blockTxTest_eq_ok_iff`: the test accepts exactly when `active` is false or the transaction does not have 64 bytes.
+- `Transaction.encode_length_eq_64_iff`, in the baseline proof library: take a transaction with at least one input and at least one output. It has 64 bytes exactly when it has one input, one output, and scripts whose lengths have the sum 4.
+- `coinbase_size64`: a coinbase of 64 bytes that `checkTransaction` accepts has a `scriptSig` of 2, 3 or 4 bytes.
+
+| Hypothesis | Used by | Where a node enforces it |
+| --- | --- | --- |
+| The transaction has at least one input and one output. | `Transaction.encode_length_eq_64_iff`, `size64_iff_shape` | Core's `CheckTransaction` (D106, lines 530 to 533), which `CheckBlock` runs on each transaction. Without it, a transaction with no input and six outputs has 64 bytes too. |
+| `checkTransaction` accepts the coinbase. | `coinbase_size64` | The same call of `CheckBlock`. |
+
+The theorems do not establish these statements:
+
+- That a client needs no length test for a Merkle branch. `no64ByteTransactions_enforced` is about the transactions of an accepted block. Statement 3 of `branch_sound` is about the transaction that the client holds, and no rule about the block makes it false ([the soundness of a Merkle branch](headers.md#soundness-of-a-merkle-branch)). No corollary for a branch is in the library yet.
+- That any software enforces the rule. The hypothesis that the revised rules accepted a block is not established by Core at the pin.
+- That Core's serializer writes the bytes of `Codec.encode`. The comparisons of `tx.decode_base` with Core support that on their requests.
+- A property of the network, of fork choice, of convergence or of liveness.
+
+The theorems add no axiom and no trust assumption.

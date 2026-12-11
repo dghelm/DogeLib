@@ -1,5 +1,6 @@
 import KnownAnswers.Proposals.ExampleFaultyLocktime
 import KnownAnswers.Proposals.ExampleVersionVerify
+import KnownAnswers.Proposals.No64ByteTransactions
 import KnownAnswers.Proposals.RelativeLockTime
 import KnownAnswers.Proposals.RelativeLockTimeOpcode
 import KnownAnswers.Proposals.RelativeLockTimeSequence
@@ -10,6 +11,7 @@ import KnownAnswers.Proposals.RelativeLockTimeSequence
 def KnownAnswers.Proposals.checks : List (String × IO Nat) := [
   ("exampleFaultyLocktime", KnownAnswers.Proposals.ExampleFaultyLocktime.check),
   ("exampleVersionVerify", KnownAnswers.Proposals.ExampleVersionVerify.check),
+  ("no64ByteTransactions", KnownAnswers.Proposals.No64ByteTransactions.check),
   ("relativeLockTime", KnownAnswers.Proposals.RelativeLockTime.check),
   ("relativeLockTimeOpcode", KnownAnswers.Proposals.RelativeLockTimeOpcode.check),
   ("relativeLockTimeSequence", KnownAnswers.Proposals.RelativeLockTimeSequence.check)

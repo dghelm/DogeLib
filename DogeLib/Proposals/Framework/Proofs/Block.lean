@@ -88,6 +88,70 @@ variable {ε υ ρ μ ρ' μ' : Type}
 
 /-! ## Outcomes -/
 
+/-- `andThen` is an acceptance exactly when the first outcome is an acceptance and the continuation gives that acceptance. -/
+theorem BlockOutcome.andThen_eq_ok {α : Type} {o : BlockOutcome ρ μ Unit} {next : Unit → BlockOutcome ρ μ α} {a : α} :
+    o.andThen next = .ok a ↔ o = .ok () ∧ next () = .ok a := by
+  cases o <;> simp [BlockOutcome.andThen]
+
+/--
+`blockTxTestsFrom` accepts exactly when the test accepts each transaction of the list at its index.
+The transaction at position `i` of the list has the index `index + i`.
+-/
+theorem blockTxTestsFrom_eq_ok_iff {test : BlockTxTest ρ μ} : ∀ {index : Nat} {txs : List Transaction},
+    blockTxTestsFrom test index txs = .ok () ↔ ∀ i tx, txs[i]? = some tx → test (index + i) tx = .ok ()
+  | _, [] => by simp [blockTxTestsFrom]
+  | index, tx :: rest => by
+    unfold blockTxTestsFrom
+    constructor
+    · intro h i t hi
+      cases ht : test index tx with
+      | rejected e => simp [ht] at h
+      | unsupported u => simp [ht] at h
+      | ok u =>
+        cases u
+        simp only [ht] at h
+        cases i with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hi
+          rw [← hi]
+          exact ht
+        | succ i =>
+          have e : index + (i + 1) = index + 1 + i := by omega
+          rw [e]
+          exact blockTxTestsFrom_eq_ok_iff.mp h i t (by simpa using hi)
+    · intro h
+      have h0 := h 0 tx (by simp)
+      rw [Nat.add_zero] at h0
+      simp only [h0]
+      exact blockTxTestsFrom_eq_ok_iff.mpr fun i t hi => by
+        have e : index + 1 + i = index + (i + 1) := by omega
+        rw [e]
+        exact h (i + 1) t (by simpa using hi)
+
+/--
+Two tests that agree on each transaction of a list, at its index, give one result of `blockTxTestsFrom`.
+-/
+theorem blockTxTestsFrom_congr {test₁ test₂ : BlockTxTest ρ μ} : ∀ {index : Nat} {txs : List Transaction},
+    (∀ i tx, txs[i]? = some tx → test₁ (index + i) tx = test₂ (index + i) tx) →
+    blockTxTestsFrom test₁ index txs = blockTxTestsFrom test₂ index txs
+  | _, [], _ => rfl
+  | index, tx :: rest, h => by
+    unfold blockTxTestsFrom
+    have h0 := h 0 tx (by simp)
+    rw [Nat.add_zero] at h0
+    have ih : blockTxTestsFrom test₁ (index + 1) rest = blockTxTestsFrom test₂ (index + 1) rest :=
+      blockTxTestsFrom_congr fun i t hi => by
+        have e : index + 1 + i = index + (i + 1) := by omega
+        rw [e]
+        exact h (i + 1) t (by simpa using hi)
+    rw [h0, ih]
+
+/-- The tests of extension E5 with the baseline revision accept every block: the baseline value of the field accepts every transaction. -/
+theorem blockTxTests_baseline (embed : ScriptError → ε) (embedU : Unsupported → υ) (verify : SignatureVerifier)
+    (active : Bool) (ctx : ValidateContext) (b : Block) :
+    blockTxTests (BlockRevision.baseline embed embedU verify : BlockRevision ε υ ρ μ) active ctx b = .ok () :=
+  blockTxTestsFrom_eq_ok_iff.mpr fun _ _ _ => rfl
+
 /-- An outcome whose `rejection?` is `some e` is the rejection `e`. -/
 theorem BlockOutcome.eq_rejected_of_rejection? {α : Type} {o : BlockOutcome ρ μ α} {e : ρ}
     (h : o.rejection? = some e) : o = .rejected e := by
@@ -1002,12 +1066,13 @@ theorem validateBlockWithActive_congr (V : ValidateEmbedding ρ μ ρ' μ') (E :
     {rev₁ rev₂ : BlockRevision ε υ ρ μ} {act₁ act₂ : Bool} (fCheckPOW fCheckMerkleRoot : Bool)
     {ctx : ValidateContext} {s : CoinSet} {b : Block}
     (hbody : contextualHeaderPassed ctx b → contextualBodyWith rev₁ act₁ ctx b = contextualBodyWith rev₂ act₂ ctx b)
+    (htests : blockTxTests rev₁ act₁ ctx b = blockTxTests rev₂ act₂ ctx b)
     (h : connectBlockWith E rev₁ act₁ true (connectContextOf ctx b) s b =
       connectBlockWith E rev₂ act₂ true (connectContextOf ctx b) s b) :
     validateBlockWithActive V E rev₁ act₁ fCheckPOW fCheckMerkleRoot ctx s b =
       validateBlockWithActive V E rev₂ act₂ fCheckPOW fCheckMerkleRoot ctx s b := by
   unfold validateBlockWithActive
-  rw [h, checksBeforeConnect_congr_body hbody]
+  rw [h, htests, checksBeforeConnect_congr_body hbody]
 
 /-- If `checksBeforeConnect` accepts a block, its contextual header check passed (`contextualHeaderPassed`). -/
 theorem contextualHeaderPassed_of_checks_ok {fCheckPOW fCheckMerkleRoot : Bool} {ctx : ValidateContext}
@@ -1038,12 +1103,13 @@ theorem validateBlockWithActive_congr_of_passed (V : ValidateEmbedding ρ μ ρ'
     {rev₁ rev₂ : BlockRevision ε υ ρ μ} {act₁ act₂ : Bool} (fCheckPOW fCheckMerkleRoot : Bool)
     {ctx : ValidateContext} {s : CoinSet} {b : Block}
     (hbody : contextualHeaderPassed ctx b → contextualBodyWith rev₁ act₁ ctx b = contextualBodyWith rev₂ act₂ ctx b)
+    (htests : blockTxTests rev₁ act₁ ctx b = blockTxTests rev₂ act₂ ctx b)
     (h : contextualHeaderPassed ctx b → connectBlockWith E rev₁ act₁ true (connectContextOf ctx b) s b =
       connectBlockWith E rev₂ act₂ true (connectContextOf ctx b) s b) :
     validateBlockWithActive V E rev₁ act₁ fCheckPOW fCheckMerkleRoot ctx s b =
       validateBlockWithActive V E rev₂ act₂ fCheckPOW fCheckMerkleRoot ctx s b := by
   unfold validateBlockWithActive
-  rw [checksBeforeConnect_congr_body hbody]
+  rw [htests, checksBeforeConnect_congr_body hbody]
   generalize hc : checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev₂.lockTimeArgs act₂ ctx b) b = c
   cases c with
   | error e => simp only [ValidateEmbedding.afterChecks]
@@ -1072,8 +1138,8 @@ theorem validateBlockWithActive_ofBaseline (V : ValidateEmbedding ρ μ ρ' μ')
       V.ofBaseline E embed embedU (validateBlock verify fCheckPOW fCheckMerkleRoot ctx s b) := by
   rw [validateBlock_eq_checks]
   unfold validateBlockWithActive
-  rw [connectBlockWith_ofBaseline]
-  simp only [BlockRevision.baseline]
+  rw [connectBlockWith_ofBaseline, blockTxTests_baseline]
+  simp only [BlockRevision.baseline, BlockOutcome.andThen]
   cases hc : checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (baselineLockTimeArgs ctx) b with
   | error e =>
     cases e
@@ -1112,6 +1178,7 @@ theorem validateBlockWithActive_ok_of {ε₁ υ₁ ρ₁ μ₁ ρ₁' μ₁' ε�
       rev₂.txTest active ctx.height index tx coins = .ok ())
     (hchecks : checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev₁.lockTimeArgs active ctx b) b = .ok () →
       checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev₂.lockTimeArgs active ctx b) b = .ok ())
+    (hblock : blockTxTests rev₁ active ctx b = .ok () → blockTxTests rev₂ active ctx b = .ok ())
     (h : validateBlockWithActive V₁ E₁ rev₁ active fCheckPOW fCheckMerkleRoot ctx s b = .ok r) :
     validateBlockWithActive V₂ E₂ rev₂ active fCheckPOW fCheckMerkleRoot ctx s b = .ok r := by
   unfold validateBlockWithActive at h ⊢
@@ -1124,6 +1191,8 @@ theorem validateBlockWithActive_ok_of {ε₁ υ₁ ρ₁ μ₁ ρ₁' μ₁' ε�
     rw [hc] at h
     rw [hchecks hc]
     simp only [ValidateEmbedding.afterChecks, BlockOutcome.map_eq_ok] at h ⊢
+    obtain ⟨ht, h⟩ := BlockOutcome.andThen_eq_ok.mp h
+    rw [hblock ht]
     exact connectBlockWith_ok_of (ctx := connectContextOf ctx b) hacc hp2sh htest h
 
 /--
@@ -1154,6 +1223,30 @@ theorem connectBlockWith_ok_genesis_of_csvActive {E : ConnectEmbedding ε υ ρ 
         simp only [h30, Bool.false_eq_true, ↓reduceIte, hcsv] at h
         exact absurd h (E.ofError_ne_ok _ _)
 
+/--
+Take a revision whose test of extension E5 is the baseline value, at the value `active` and the height of the context.
+Then the tests accept every block.
+-/
+theorem blockTxTests_of_accept {rev : BlockRevision ε υ ρ μ} {active : Bool} {ctx : ValidateContext}
+    (h : rev.blockTxTest active ctx.height = BlockTxTest.accept) (b : Block) : blockTxTests rev active ctx b = .ok () := by
+  unfold blockTxTests
+  rw [h]
+  exact blockTxTestsFrom_eq_ok_iff.mpr fun _ _ _ => rfl
+
+/--
+When the tests of extension E5 accept a block, `validateBlockWithActive` is the outcome of the four checks and then of `connectBlockWith`.
+A proof about a concrete block uses it, so that the kernel does not evaluate the tests.
+-/
+theorem validateBlockWithActive_of_tests_ok (V : ValidateEmbedding ρ μ ρ' μ') (E : ConnectEmbedding ε υ ρ μ)
+    {rev : BlockRevision ε υ ρ μ} {active : Bool} (fCheckPOW fCheckMerkleRoot : Bool) {ctx : ValidateContext}
+    (s : CoinSet) {b : Block} (htests : blockTxTests rev active ctx b = .ok ()) :
+    validateBlockWithActive V E rev active fCheckPOW fCheckMerkleRoot ctx s b =
+      V.afterChecks (checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev.lockTimeArgs active ctx b) b) fun _ =>
+        connectBlockWith E rev active true (connectContextOf ctx b) s b := by
+  unfold validateBlockWithActive
+  rw [htests]
+  rfl
+
 /-- If `validateBlockWithActive` accepts a block, its `connectBlockWith` call accepts the block with the same result. -/
 theorem validateBlockWithActive_ok_connect {V : ValidateEmbedding ρ μ ρ' μ'} {E : ConnectEmbedding ε υ ρ μ}
     {rev : BlockRevision ε υ ρ μ} {active fCheckPOW fCheckMerkleRoot : Bool} {ctx : ValidateContext} {s : CoinSet}
@@ -1168,7 +1261,32 @@ theorem validateBlockWithActive_ok_connect {V : ValidateEmbedding ρ μ ρ' μ'}
   | ok u =>
     cases u
     rw [hc] at h
-    simpa only [ValidateEmbedding.afterChecks, BlockOutcome.map_eq_ok] using h
+    simp only [ValidateEmbedding.afterChecks, BlockOutcome.map_eq_ok] at h
+    exact (BlockOutcome.andThen_eq_ok.mp h).2
+
+/--
+The target `validateBlockWithActive_ok_e5` of design record 0017, section 9.1.
+Let `validateBlockWithActive` accept a block.
+Then the test of extension E5 accepts each transaction of the block, at its index and at the height of the context.
+For every pair of embeddings, revision, value of `active`, pair of flags, context and coin set.
+-/
+theorem validateBlockWithActive_ok_e5 {V : ValidateEmbedding ρ μ ρ' μ'} {E : ConnectEmbedding ε υ ρ μ}
+    {rev : BlockRevision ε υ ρ μ} {active fCheckPOW fCheckMerkleRoot : Bool} {ctx : ValidateContext} {s : CoinSet}
+    {b : Block} {r : ConnectResult}
+    (h : validateBlockWithActive V E rev active fCheckPOW fCheckMerkleRoot ctx s b = .ok r) :
+    ∀ index tx, b.transactions[index]? = some tx → rev.blockTxTest active ctx.height index tx = .ok () := by
+  unfold validateBlockWithActive at h
+  cases hc : checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev.lockTimeArgs active ctx b) b with
+  | error e =>
+    rw [hc] at h
+    exact absurd h (V.ofError_ne_ok _ _)
+  | ok u =>
+    cases u
+    rw [hc] at h
+    simp only [ValidateEmbedding.afterChecks, BlockOutcome.map_eq_ok] at h
+    intro index tx hi
+    have := blockTxTestsFrom_eq_ok_iff.mp (BlockOutcome.andThen_eq_ok.mp h).1 index tx hi
+    simpa using this
 
 /-! ## The targets of design record 0011, section 10.1, with the extensions of design record 0012 -/
 
@@ -1213,12 +1331,14 @@ structure BlockRevision.InactiveBaseline (rev : BlockRevision ε υ ρ μ) (embe
   txTest : ∀ height index tx coins, rev.txTest false height index tx coins = .ok ()
   /-- The lock-time arguments with `active` false are those of the context. -/
   lockTimeArgs : ∀ ctx b, rev.lockTimeArgs false ctx b = baselineLockTimeArgs ctx
+  /-- The test of each transaction of a block (extension E5 of design record 0017) with `active` false accepts every transaction. -/
+  blockTxTest : ∀ height index tx, rev.blockTxTest false height index tx = .ok ()
 
 /-- The baseline revision has the inactive equality. -/
 theorem BlockRevision.baseline_inactiveBaseline (embed : ScriptError → ε) (embedU : Unsupported → υ)
     (verify : SignatureVerifier) :
     (BlockRevision.baseline embed embedU verify : BlockRevision ε υ ρ μ).InactiveBaseline embed embedU verify :=
-  ⟨fun _ _ _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
+  ⟨fun _ _ _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
 
 /--
 Take a revision with the inactive equality (`BlockRevision.InactiveBaseline`).
@@ -1250,6 +1370,8 @@ theorem validateBlockWithActive_inactive (V : ValidateEmbedding ρ μ ρ' μ') (
   apply validateBlockWithActive_congr
   · intro _
     simp only [contextualBodyWith, hin.lockTimeArgs, BlockRevision.baseline]
+  · rw [blockTxTests_baseline]
+    exact blockTxTestsFrom_eq_ok_iff.mpr fun _ _ _ => hin.blockTxTest _ _ _
   · rw [connectBlockWith_inactive E hin, connectBlockWith_ofBaseline]
 
 /--
@@ -1345,7 +1467,7 @@ theorem validateBlockWithActive_restricts {V : ValidateEmbedding ρ μ ρ' μ'} 
     validateBlockWithActive_ok_of (rev₂ := .baseline id id verify)
       (fun ictx spk hacc => by
         simp [BlockRevision.baseline, baselineSpendCheck, hspend ictx spk hacc, VerifyOutcome.ofBaseline])
-      hp2sh (fun _ _ _ _ => rfl) (checksBeforeConnect_ok_of_cutoff hcut) h
+      hp2sh (fun _ _ _ _ => rfl) (checksBeforeConnect_ok_of_cutoff hcut) (fun _ => blockTxTests_baseline ..) h
   have h3 := validateBlockWithActive_ofBaseline ValidateEmbedding.baseline ConnectEmbedding.baseline id id verify
     active fCheckPOW fCheckMerkleRoot ctx s b
   rw [h2] at h3
@@ -1516,6 +1638,8 @@ theorem validateBlockWith_congr (V : ValidateEmbedding ρ μ ρ' μ') (E : Conne
     (htest : ∀ index tx coins, rev.txTest (a.isActive .mainnet ctx.height) ctx.height index tx coins = .ok ())
     (fCheckPOW fCheckMerkleRoot : Bool) {s : CoinSet} {b : Block}
     (hargs : rev.lockTimeArgs (a.isActive .mainnet ctx.height) ctx b = baselineLockTimeArgs ctx)
+    (hblock : ∀ index tx, b.transactions[index]? = some tx →
+      rev.blockTxTest (a.isActive .mainnet ctx.height) ctx.height index tx = .ok ())
     (hfree : BlockUntouched O verify ctx.height s b) :
     validateBlockWith V E rev a fCheckPOW fCheckMerkleRoot ctx s b =
       V.ofBaseline E embed embedU (validateBlock verify fCheckPOW fCheckMerkleRoot ctx s b) := by
@@ -1524,6 +1648,8 @@ theorem validateBlockWith_congr (V : ValidateEmbedding ρ μ ρ' μ') (E : Conne
   apply validateBlockWithActive_congr
   · intro _
     simp only [contextualBodyWith, hargs, BlockRevision.baseline]
+  · rw [blockTxTests_baseline]
+    exact blockTxTestsFrom_eq_ok_iff.mpr fun i tx hi => by simpa using hblock i tx hi
   · rw [connectBlockWith_congr E hspend hstep hflags htest true (ctx := connectContextOf ctx b) hfree,
       connectBlockWith_ofBaseline]
 

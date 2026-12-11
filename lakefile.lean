@@ -69,7 +69,7 @@ lean_lib «Proposals» where
 lean_lib «ProposalProofs» where
   requiresModuleSystem := true
   roots := #[`DogeLib.Proposals.Proofs, `DogeLib.Proposals.Framework.Proofs,
-    `DogeLib.Proposals.RelativeLockTime.Proofs]
+    `DogeLib.Proposals.No64ByteTransactions.Proofs, `DogeLib.Proposals.RelativeLockTime.Proofs]
   precompileModules := false
 
 /-- The operations of the proposal executable, rooted at

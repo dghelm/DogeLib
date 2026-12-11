@@ -251,6 +251,8 @@ That digest does not cover the replies.
 | P2 | BIP 112, [`bip-0112.mediawiki`](https://github.com/bitcoin/bips/blob/24e96e870fffaa257b465ce1f0370c14aac588e8/bip-0112.mediawiki) in `bitcoin/bips` | Commit `24e96e870fffaa257b465ce1f0370c14aac588e8`, the last change of the file | 2026-01-12 | `RelativeLockTime` |
 | P3 | BIP 113, [`bip-0113.mediawiki`](https://github.com/bitcoin/bips/blob/24e96e870fffaa257b465ce1f0370c14aac588e8/bip-0113.mediawiki) in `bitcoin/bips` | The same commit as P2, which is also the last change of this file | 2026-01-12 | `RelativeLockTime` |
 | P4 | [Discussion 3509 of `dogecoin/dogecoin`](https://github.com/dogecoin/dogecoin/discussions/3509), "Proposal: activate CSV with 1.15", by `patricklodder` | SHA-256 `f991a5409472fd30c565fc9a99b9974e638e39335918e51344ce78b553d79200` of the first post. The GitHub API returned that text on 2026-11-20, with no edit time | 2024-04-04 | `RelativeLockTime` |
+| P5 | BIP 54, [`bip-0054.md`](https://github.com/bitcoin/bips/blob/8d36efb3e056bce8ad90fa2e792645ac764e979e/bip-0054.md) in `bitcoin/bips` | Commit `8d36efb3e056bce8ad90fa2e792645ac764e979e`, the last change of the file | 2026-12-04 | `No64ByteTransactions` |
+| P6 | The test vectors of BIP 54 for the size rule, [`bip-0054/test_vectors/txsize.json`](https://github.com/bitcoin/bips/blob/fa608987ea064050535c72e8ddf16f0dcffc4dd4/bip-0054/test_vectors/txsize.json) in `bitcoin/bips` | Commit `fa608987ea064050535c72e8ddf16f0dcffc4dd4`, the last change of the file | 2026-03-16 | `No64ByteTransactions` |
 
 `RelativeLockTime` has the three rules.
 Its Lean definitions follow Core's code of each rule at the Dogecoin pin, which is Core's own implementation of the BIP (design record 0012, decision 3).
@@ -260,6 +262,14 @@ The rule of BIP 68 is in D114 (`CalculateSequenceLocks`, `EvaluateSequenceLocks`
 Core's unit cases of that rule are in D117 (`src/test/miner_tests.cpp`, lines 398 to 470). Their values depend on Core's test chain, so the known answers cite them for the form of a case alone.
 Core's records with the flag are in D28, D29 and D45, and D30 is the runner of the two transaction files.
 The BIPs explain the rules, and the module documentation of `DogeLib.Proposals.RelativeLockTime` lists each difference between a BIP and the pinned code.
+
+`No64ByteTransactions` has one rule of P5: a transaction whose base serialization has exactly 64 bytes is invalid ([design record 0017](docs/design/0017-no-64-byte-transactions.md)).
+Core at the Dogecoin pin has no code of the rule, so its Lean definition follows the sentence of P5 (design record 0017, decision 3).
+The baseline facts are in D106 (`CheckTransaction`, `src/validation.cpp`, lines 527 to 574) and in D110 (`ContextualCheckBlock`).
+The byte count of a base serialization is in D4 (`src/primitives/transaction.h`, lines 34 to 38, 111 to 116, 151 to 155 and 245 to 272) and in D1 (`GetSizeOfCompactSize` and `WriteCompactSize`, `src/serialize.h`, lines 209 to 241).
+
+P6 gives 13 cases, which `lake test` runs. They are Bitcoin transactions, under the licence CC0-1.0 of BIP 54.
+The module documentation of `DogeLib.Proposals.No64ByteTransactions` lists each difference from P5 and from the reference implementation that P5 names.
 
 ## Historical header fixture
 

@@ -94,7 +94,7 @@ theorem opcode_revisedValidate (version : UInt32) :
         (fun _ => connectBlockWith connectEmbedding witnessRevision true true
           (connectContextOf witnessContext (opcodeBlock version)) (opcodeArgs version).coins (opcodeBlock version)) := by
   rw [← witnessRevision_eq]
-  rfl
+  exact validateBlockWithActive_of_tests_ok _ _ _ _ _ (blockTxTests_of_accept rfl _)
 
 /-- The block `opcodeBlock version` is applicable, for every version: its view is not empty, and its header does not have the genesis hash. -/
 theorem opcode_applicable (version : UInt32) : applicable witnessContext (opcodeBlock version) = true :=

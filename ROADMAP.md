@@ -169,8 +169,14 @@ It also states what the rule gives a client that checks a Merkle branch.
 The rule removes statement 4 of `branch_sound`, and the client keeps the length test on its own transaction.
 
 The maintainer adopted the record on 2026-12-11, with all 17 decisions of its section 13.
-No stage of the record is implemented.
 Adoption of the record establishes no result.
+
+| Stage | Content | State |
+| --- | --- | --- |
+| 1 | Extension E5 of the block level, the rule, the rule-level theorems, and the inactive equality, the restriction and `no64ByteTransactions_enforced` | Implemented, except the optional target `coinbase_size64_bip34` ([coverage](docs/coverage/proposals.md#proposed-revision-no64bytetransactions-partial)) |
+| 2 | The block-level soft fork and the Merkle corollaries | Not started |
+| 3 | The proposal executable, the candidate script and the runs in CI | Not started |
+| 4 | The recorded runs and the counts | Not started |
 
 ### Unscheduled
 

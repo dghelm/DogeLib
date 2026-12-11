@@ -44,7 +44,7 @@ theorem block_inactive (V : ValidateEmbedding ρ μ ρ' μ') (E : ConnectEmbeddi
       V.ofBaseline E id id (validateBlock verify fCheckPOW fCheckMerkleRoot ctx s b) :=
   validateBlockWith_inactive V E (rev := blockRevision v verify)
     ⟨fun ictx spk f => revisedSpend_inactive_eq v ⟨ictx, spk, f, verify⟩, fun _ => rfl, fun _ _ _ _ => rfl,
-      fun _ _ => rfl⟩
+      fun _ _ => rfl, fun _ _ _ => rfl⟩
     fCheckPOW fCheckMerkleRoot hact s b
 
 /-- If `validateBlockWith` with the corrected variant accepts a block, `validateBlock` accepts it, with the same coin set and the same changes. For every activation. -/
@@ -69,6 +69,6 @@ theorem block_congr (V : ValidateEmbedding ρ μ ρ' μ') (E : ConnectEmbedding 
       (some (transactionChecker ictx.tx ictx.index verify)) f)
     (fun _ _ _ => rfl)
     (fun _ f script st i hi => lockStep_eq_of_not_nop4 v _ _ f script st i hi)
-    rfl (fun _ _ _ => rfl) fCheckPOW fCheckMerkleRoot rfl hfree
+    rfl (fun _ _ _ => rfl) fCheckPOW fCheckMerkleRoot rfl (fun _ _ _ => rfl) hfree
 
 end ProposalExamples.ExampleFaultyLocktime

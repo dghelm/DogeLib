@@ -10,6 +10,7 @@ public import DogeLib.Proposals.Framework.Compatibility
 The block level of a proposed revision: `connectBlock` and `validateBlock` with the parts that a revision changes as parameters.
 Design record 0011, section 10.1 and decision 11, sets the contract for a revision of Script.
 Design record 0012, section 6.3, adds the extensions E1 to E4 for a revision of a rule outside Script.
+Design record 0017, section 6.2, adds the extension E5 for a rule that reads every transaction of a block.
 
 `connectBlock` takes Core's signature verifier, and runs `verifyLegacySpend` on each input.
 A proposed revision of Script has its own spend check, with an argument `active`.
@@ -40,16 +41,24 @@ Each field takes `active : Bool` first.
 | `scriptFlags` | E1 | The script flags of a block at a height. | `connectScriptFlags` |
 | `txTest` | E2 | A test of one transaction that is not a coinbase, with the height, the index and the spent coins. | Accepts every transaction. |
 | `lockTimeArgs` | E3 | The two lock-time arguments of `contextualCheckBlockBody`: `csvActive` and the median time past. | Those of the context. |
+| `blockTxTest` | E5 | A test of each transaction of the block, the coinbase included, with the height and the index. It has no coins. | Accepts every transaction. |
 
-The last three fields have their baseline values as defaults, so a revision of Script sets `spend` alone.
+The last four fields have their baseline values as defaults, so a revision of Script sets `spend` alone.
 `BlockRevision.baseline` has the baseline value in every field, for both values of `active`.
-The types `ρ` and `μ` are the rejections and the unsupported reasons of `txTest`, which are those of the `ConnectBlock` outcome (extension E4).
+The types `ρ` and `μ` are the rejections and the unsupported reasons of `txTest` and of `blockTxTest`, which are those of the `ConnectBlock` outcome (extension E4).
 
 Everything else is the baseline: the count of signature operations, the amounts, the coin set and the other checks before `ConnectBlock`.
 
 `txTest` runs after the lookup of the inputs and before the count of signature operations, as `SequenceLocks` does in Core (SOURCES.md, D114, lines 1948 to 1959).
 The second script check removes the flags that are not mandatory from the value of `scriptFlags`, as the baseline does.
 The count of signature operations reads `SCRIPT_VERIFY_P2SH` from the value of `scriptFlags`.
+
+`validateBlockWithActive` runs `blockTxTest` on each transaction of the block, in the order of the block (`blockTxTestsFrom`).
+The tests run after the four checks of `checksBeforeConnect` pass and before `connectBlockWith`, and the first failure gives the result.
+`checksBeforeConnect` has no genesis case for its body check, so a block with the hash of the mainnet genesis block gets the tests too.
+`connectBlockWith` does not read the field.
+The place is that of `ContextualCheckBlock`, where the reference implementation of BIP 54 tests the size of each transaction (design record 0017, section 2.2).
+A result of a test goes into the outcome through the maps of `ValidateEmbedding` for a result of `connectBlockWith`.
 
 `connectBlockWith` keeps the result `csvActive` of `connectBlock` for a context whose `csvActive` is true.
 That field of the context is the version-bits state of the pin, which is never active on mainnet (`csv_never_lockedIn`).
@@ -161,6 +170,32 @@ abbrev TxTest (ρ μ : Type) : Type := Nat → Transaction → List Coin → Blo
 /-- The transaction test that accepts every transaction: the baseline value. -/
 def TxTest.accept {ρ μ : Type} : TxTest ρ μ := fun _ _ _ => .ok ()
 
+/-- The test of one transaction of a block, without coins: its index and the transaction. `BlockRevision.blockTxTest` gives it for a value of `active` and a height. -/
+abbrev BlockTxTest (ρ μ : Type) : Type := Nat → Transaction → BlockOutcome ρ μ Unit
+
+/-- The test that accepts every transaction of a block: the baseline value. -/
+def BlockTxTest.accept {ρ μ : Type} : BlockTxTest ρ μ := fun _ _ => .ok ()
+
+/--
+The test `test` on each transaction of a list, in order, where the first transaction has the index `index`.
+The result is the first rejection or unsupported result, or `ok` when every test accepts.
+-/
+def blockTxTestsFrom {ρ μ : Type} (test : BlockTxTest ρ μ) (index : Nat) : List Transaction → BlockOutcome ρ μ Unit
+  | [] => .ok ()
+  | tx :: rest =>
+    match test index tx with
+    | .rejected e => .rejected e
+    | .unsupported u => .unsupported u
+    | .ok () => blockTxTestsFrom test (index + 1) rest
+
+/-- An outcome without a value, and then `next` when it is an acceptance. A rejection or an unsupported result stays. -/
+def BlockOutcome.andThen {ρ μ α : Type} (o : BlockOutcome ρ μ Unit) (next : Unit → BlockOutcome ρ μ α) :
+    BlockOutcome ρ μ α :=
+  match o with
+  | .rejected e => .rejected e
+  | .unsupported u => .unsupported u
+  | .ok () => next ()
+
 /-- The lock-time arguments of the baseline: `csvActive` and the median time past of the context. -/
 def baselineLockTimeArgs (ctx : ValidateContext) : Bool × Int := (ctx.csvActive, ctx.prevMedianTimePast)
 
@@ -185,6 +220,12 @@ structure BlockRevision (ε υ ρ μ : Type) where
   The baseline value is the pair of the context.
   -/
   lockTimeArgs : Bool → ValidateContext → Block → Bool × Int := fun _ ctx _ => baselineLockTimeArgs ctx
+  /--
+  A test of each transaction of a block, the coinbase included (extension E5): the height of the block, the index of the transaction and the transaction.
+  `validateBlockWithActive` runs it between the four checks before `ConnectBlock` and `connectBlockWith`.
+  The baseline value accepts every transaction.
+  -/
+  blockTxTest : Bool → Nat → BlockTxTest ρ μ := fun _ _ => BlockTxTest.accept
 
 /-- The baseline spend check: `verifyLegacySpend` with the verifier `verify`, with its result mapped by `embed` and `embedU`. -/
 def baselineSpendCheck {ε υ : Type} (embed : ScriptError → ε) (embedU : Unsupported → υ) (verify : SignatureVerifier) :
@@ -372,9 +413,9 @@ structure ValidateEmbedding (ρ μ ρ' μ' : Type) where
   rejected : ValidateError → ρ'
   /-- A baseline error of the first four checks that is an adapter error. `ValidateEmbedding.ofError` applies it only when the error has no reject reason. -/
   unsupported : ValidateError → μ'
-  /-- A rejection of `connectBlockWith`. -/
+  /-- A rejection of `connectBlockWith`, or of a test of extension E5. -/
   connect : ρ → ρ'
-  /-- An unsupported result of `connectBlockWith`. -/
+  /-- An unsupported result of `connectBlockWith`, or of a test of extension E5. -/
   connectUnsupported : μ → μ'
 
 /-- A baseline error as an outcome: `rejected` when it has a reject reason of Core, and `unsupported` otherwise. -/
@@ -448,8 +489,17 @@ def ValidateEmbedding.afterChecks {ρ μ ρ' μ' α : Type} (V : ValidateEmbeddi
   | .ok () => (connect ()).map V.connect V.connectUnsupported
 
 /--
+The test of extension E5 on each transaction of the block `b`, for the revision `rev` and the value `active`.
+The index of the coinbase is 0.
+-/
+def blockTxTests {ε υ ρ μ : Type} (rev : BlockRevision ε υ ρ μ) (active : Bool) (ctx : ValidateContext) (b : Block) :
+    BlockOutcome ρ μ Unit :=
+  blockTxTestsFrom (rev.blockTxTest active ctx.height) 0 b.transactions
+
+/--
 `validateBlock` with the revision `rev` for the value `active`.
 The first four checks are `checksBeforeConnect` with the lock-time arguments of the revision: those of `validateBlock`, in the same order and with the same genesis case.
+Then the tests of extension E5 run on each transaction of the block (`blockTxTests`).
 Then `connectBlockWith` runs in place of `connectBlock`.
 `V` maps each failure into the outcome.
 -/
@@ -457,7 +507,7 @@ def validateBlockWithActive {ε υ ρ μ ρ' μ' : Type} (V : ValidateEmbedding 
     (rev : BlockRevision ε υ ρ μ) (active : Bool) (fCheckPOW fCheckMerkleRoot : Bool) (ctx : ValidateContext)
     (s : CoinSet) (b : Block) : BlockOutcome ρ' μ' ConnectResult :=
   V.afterChecks (checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev.lockTimeArgs active ctx b) b) fun _ =>
-    connectBlockWith E rev active true (connectContextOf ctx b) s b
+    (blockTxTests rev active ctx b).andThen fun _ => connectBlockWith E rev active true (connectContextOf ctx b) s b
 
 /--
 `validateBlockWithActive` for an activation.

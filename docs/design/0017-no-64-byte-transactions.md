@@ -51,7 +51,7 @@ The findings come from source inspection, without a Core run.
 | R2 | [primitives/transaction.h, lines 34–38, 111–116, 151–155 and 245–272](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/primitives/transaction.h#L245-L272) | The serialization of `COutPoint`, `CTxIn` and `CTxOut`, and `SerializeTransaction`. |
 | R3 | [serialize.h, lines 209–241](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/serialize.h#L209-L241) | `GetSizeOfCompactSize` and `WriteCompactSize`. |
 | R4 | [validation.cpp, lines 3121–3152](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/validation.cpp#L3121-L3152) | `ContextualCheckBlock`: the loop over every transaction of the block, and the height in the coinbase from `BIP34Height`. |
-| R5 | [script/script.h, lines 319–344 and 379–393](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/script/script.h#L319-L344) | `CScriptNum::serialize` and `CScript::push_int64`. |
+| R5 | [script/script.h, lines 319–350 and 379–393](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/script/script.h#L319-L350) | `CScriptNum::serialize`, with its added sign byte, and `CScript::push_int64`. |
 | R6 | [chainparams.cpp, lines 84–87](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/chainparams.cpp#L84-L87) | `BIP34Height`, `BIP65Height` and `BIP66Height` on mainnet. |
 | R7 | [validation.cpp, lines 2951–2962 and 2976–2986](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/validation.cpp#L2951-L2986) | `CheckBlock`: the Merkle root, the place of the coinbase and the call of `CheckTransaction` on each transaction. |
 | R8 | [policy/policy.cpp, lines 60–75](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/policy/policy.cpp#L60-L75) | `IsStandardTx`: the only test of the total size. |
@@ -368,7 +368,7 @@ Each one discharges the added hypothesis from the baseline value of the field.
 | `encode_length_eq_64_iff` | Let `tx` have at least one input and at least one output. Its base serialization has 64 bytes exactly when it has one input, one output, and scripts whose lengths have the sum 4. In the baseline proof library. |
 | `size64_test_iff` | The test of the revision accepts `tx` exactly when `active` is false or the base serialization of `tx` does not have 64 bytes. |
 | `coinbase_size64` | Let `checkTransaction` accept a coinbase of 64 bytes. Its `scriptSig` has 2, 3 or 4 bytes. |
-| `coinbase_size64_bip34` | Optional. Let `contextualCheckBlockBody` accept a block at a height `h` of at least 1,034,383, and let its coinbase have 64 bytes. Then `h` is below 2^23, the `scriptSig` is `coinbaseHeightPrefix h`, and the `scriptPubKey` is empty. |
+| `coinbase_size64_bip34` | Optional. Let `checkBlock` accept a block, so its first transaction is a coinbase that `checkTransaction` accepts. Let `contextualCheckBlockBody` accept the block at a height `h` of at least 1,034,383. Let that first transaction have 64 bytes. Then `h` is below 2^23. The coinbase has one input and one output, its `scriptSig` is `coinbaseHeightPrefix h`, and its `scriptPubKey` is empty. |
 
 The first two targets and the last two state section 3.2.
 
@@ -514,6 +514,16 @@ The lane commits each list before the run of its range.
 The lists of this revision are files of their own under `tests/proposals/no-64-byte-transactions/`.
 The committed lists of the earlier revisions and the records of their runs keep their bytes.
 
+The tools of the earlier runs read one path only.
+`scripts/impact_run.py` takes the list of a range from `impact_candidates.list_path` and `impact_candidates.load`, which give `tests/proposals/impact/<range>.json`.
+It reads the entry of the revision in the object `revisions` of that file.
+So stage 3 changes both scripts:
+
+- `impact_run.py` has `No64ByteTransactions` in `REVISIONS`, and so in the choices of `--revision`.
+- The path and the loader of `impact_candidates.py` take the revision. For `No64ByteTransactions` they give the file of the range in the new directory. For each earlier revision they give the path of today.
+- The file of the new directory has its own form, with the candidates and the counts of this section. The loader checks that form, and the run check of `impact_run.py` reads the candidates from it.
+- `impact_run.py` still refuses a list that git does not track, in the new directory too.
+
 `no64ByteTransactions_eq` shows that a block changes exactly when the baseline accepts it and it is a candidate.
 The recorded baseline runs accept every block of the ranges.
 So the expected changed blocks of a range are its candidates, all of them, and each change goes from accepted to rejected.
@@ -584,8 +594,9 @@ It adds P5 and P6 to SOURCES.md, and the rows to COVERAGE.md.
 
 1. The proposal executable answers for the revision, and the checks of section 10.2 pass.
 2. The candidate script and its self-test exist. The self-test builds blocks with transactions of 63, 64 and 65 bytes, with hand-derived counts. It fails on each planted fault.
-3. The script reproduces the count of the 17 rule-change blocks, or the pull request reports the difference.
-4. The lists of `genesis-10000` and of the short range are committed before their runs. Both runs are CI gates. Every changed block is a candidate, every candidate is a changed block, and every change goes from accepted to rejected.
+3. `impact_run.py` and `impact_candidates.py` have the changes of section 10.3. A self-test loads a tracked list of this revision from the new directory through the loader. It runs the run check on that list. It checks that the path of each earlier revision is the path of today. It also checks that no committed list under `tests/proposals/impact/` changes.
+4. The script reproduces the count of the 17 rule-change blocks, or the pull request reports the difference.
+5. The lists of `genesis-10000` and of the short range are committed before their runs. Both runs are CI gates. Every changed block is a candidate, every candidate is a changed block, and every change goes from accepted to rejected.
 
 ### Stage 4: the recorded runs and the counts
 

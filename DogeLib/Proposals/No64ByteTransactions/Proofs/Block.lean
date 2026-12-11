@@ -12,7 +12,7 @@ Rule-level and block-level theorems of design record 0017 for `blockRevision`.
 ## Rule level
 
 - `size64_iff`: `size64 tx` is true exactly when the base serialization of `tx` has 64 bytes.
-- `size64_iff_shape`: for a transaction with at least one input and one output, `size64` is true exactly when it has one input, one output, and scripts whose lengths have the sum 4. It is `Transaction.encode_length_eq_64_iff`.
+- `size64_iff_shape`: take a transaction with at least one input and one output. `size64` is true exactly when it has one input, one output, and scripts whose lengths have the sum 4. It is `Transaction.encode_length_eq_64_iff`.
 - `blockTxTest_eq_ok_iff`: the target `size64_test_iff` of section 9.2. The test accepts exactly when `active` is false or the transaction does not have 64 bytes.
 - `coinbase_size64`: the target of section 9.2. A coinbase of 64 bytes that `checkTransaction` accepts has one input and one output. Its `scriptSig` has 2, 3 or 4 bytes, and its `scriptPubKey` has the other bytes of the 4.
 

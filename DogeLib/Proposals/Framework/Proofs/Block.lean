@@ -18,7 +18,8 @@ None is a claim about a chain or about the network.
 Every theorem holds for every signature verifier, and none assumes a property of the verifier.
 `E` and `V` are the embeddings of `ConnectBlock` and `validateBlock` results, and every theorem holds for every embedding.
 
-A revision has four parts: its spend check, its script flags (E1), its transaction test (E2) and its lock-time arguments (E3).
+A revision has five parts.
+They are its spend check, its script flags (E1), its transaction test (E2), its lock-time arguments (E3) and its test of each transaction of a block (E5).
 `validateBlockWith` is `validateBlockWithActive` at the value of `active` that an activation gives, and most theorems have both forms.
 
 ## Agreement with the baseline
@@ -32,7 +33,7 @@ These theorems hold for every context. With `csvActive` true in the context, bot
 
 ## Inactive equality
 
-- `BlockRevision.InactiveBaseline`: with `active` false, each of the four parts of a revision has its baseline value.
+- `BlockRevision.InactiveBaseline`: with `active` false, each of the five parts of a revision has its baseline value.
 - `connectBlockWith_inactive`: for such a revision, `connectBlockWith` with `active` false equals the embedded result of `connectBlock`.
 - `validateBlockWithActive_inactive`, `validateBlockWith_inactive`: for such a revision, and an activation that is inactive at the height of the block, the revised validation equals the embedded result of `validateBlock`.
 - `validateBlockWith_inactive_of_lt` and `validateBlockWith_inactive_of_none`: the cases of a block below the activation height, and of no activation height.
@@ -54,8 +55,8 @@ Condition 4 can use the result of the contextual header check (`contextualHeader
 
 - `connectBlockWith_congr_revision`: two revisions whose spend checks, script flags and transaction tests agree on a block give one `connectBlockWith` outcome.
 - `connectBlockWith_congr_scripts`: the same from agreement of the script loops, for two revisions whose script flags can differ.
-- `validateBlockWithActive_congr`: `validateBlockWithActive` reads a revision through `contextualBodyWith` and `connectBlockWith` alone.
-- `validateBlockWithActive_congr_of_passed`: the same, where both hypotheses can use the result of the contextual header check.
+- `validateBlockWithActive_congr`: `validateBlockWithActive` reads a revision through `contextualBodyWith`, the tests of extension E5 (`blockTxTests`) and `connectBlockWith` alone.
+- `validateBlockWithActive_congr_of_passed`: the same, where the hypotheses on `contextualBodyWith` and `connectBlockWith` can use the result of the contextual header check.
 - `SpendUntouched O` and `BlockUntouched O`: no `scriptSig`, no spent `scriptPubKey` and no P2SH redeem script of the block holds an instruction with an opcode in `O`.
 - `verifyScriptWith_congr_p2sh`: `verifyScriptWith_congr` with the redeem-script hypothesis only for a pay-to-script-hash `scriptPubKey` and a push-only `scriptSig`.
 - `connectBlockWith_congr` and `validateBlockWith_congr`: take a revision whose spend check is `verifyScriptWith` with a step that equals the baseline step outside `O`, and whose other parts agree with the baseline on the block. On a block with `BlockUntouched O`, the outcome equals the embedded result of the baseline. The equality holds for both runs of each script check.
@@ -1057,9 +1058,11 @@ theorem checksBeforeConnect_ok_of_cutoff {fCheckPOW fCheckMerkleRoot : Bool} {ct
     rw [contextualCheckBlockBody_cutoff_mono (hcut rfl) hb]
 
 /--
-`validateBlockWithActive` reads the revision through `contextualBodyWith` and `connectBlockWith` alone.
+`validateBlockWithActive` reads the revision through `contextualBodyWith`, `blockTxTests` and `connectBlockWith` alone.
 Take two revisions and two values of `active`.
-Let `contextualBodyWith` give one result for both whenever the contextual header check passes, and let `connectBlockWith` give one result for both.
+Let `contextualBodyWith` give one result for both whenever the contextual header check passes.
+Let the tests of extension E5 on the block, `blockTxTests`, give one result for both.
+Let `connectBlockWith` give one result for both.
 Then `validateBlockWithActive` gives one result for both.
 -/
 theorem validateBlockWithActive_congr (V : ValidateEmbedding ρ μ ρ' μ') (E : ConnectEmbedding ε υ ρ μ)
@@ -1093,9 +1096,10 @@ theorem contextualHeaderPassed_of_checks_ok {fCheckPOW fCheckMerkleRoot : Bool} 
   rfl
 
 /--
-`validateBlockWithActive_congr`, where both hypotheses can use the result of the contextual header check.
+`validateBlockWithActive_congr`, where the hypotheses on `contextualBodyWith` and `connectBlockWith` can use the result of the contextual header check.
 Take two revisions and two values of `active`.
 Whenever that check passes (`contextualHeaderPassed`), let `contextualBodyWith` give one result for both, and let `connectBlockWith` give one result for both.
+Let the tests of extension E5 on the block, `blockTxTests`, give one result for both, without a use of the check.
 Then `validateBlockWithActive` gives one result for both.
 `connectBlockWith` runs only after the four checks pass.
 -/
@@ -1163,6 +1167,7 @@ theorem validateBlockWith_ofBaseline (V : ValidateEmbedding ρ μ ρ' μ') (E : 
 Acceptance moves from one revision to another, for `validateBlockWithActive`.
 Take the three conditions of `connectBlockWith_ok_of` at the height of the block.
 Let the four checks before `ConnectBlock` accept with the lock-time arguments of `rev₂` whenever they accept with those of `rev₁`.
+Let the tests of extension E5 on the block, `blockTxTests`, accept with `rev₂` whenever they accept with `rev₁`.
 If `validateBlockWithActive` accepts a block with `rev₁`, it accepts the block with `rev₂`, with the same coin set and the same changes.
 -/
 theorem validateBlockWithActive_ok_of {ε₁ υ₁ ρ₁ μ₁ ρ₁' μ₁' ε₂ υ₂ ρ₂ μ₂ ρ₂' μ₂' : Type}
@@ -1320,6 +1325,7 @@ theorem validateBlockWith_baseline (verify : SignatureVerifier) (a : Activation)
 The inactive equality of a revision: with `active` false, each part has its baseline value.
 The spend check equals the embedded result of `verifyLegacySpend`, for every input, script and flag set.
 The script flags, the transaction test and the lock-time arguments are those of the baseline (extensions E1 to E3 of design record 0012).
+The test of each transaction of a block accepts every transaction (extension E5 of design record 0017).
 -/
 structure BlockRevision.InactiveBaseline (rev : BlockRevision ε υ ρ μ) (embed : ScriptError → ε)
     (embedU : Unsupported → υ) (verify : SignatureVerifier) : Prop where
@@ -1617,10 +1623,11 @@ theorem connectBlockWith_congr (E : ConnectEmbedding ε υ ρ μ) {O : UInt8 →
   exact spend_eq_baseline_of_untouched hstep (hfree i tx hi hcb ictx htx c hc) f
 
 /--
-The target `validateBlockWith_congr` of design record 0011, section 10.1, and of design record 0012, section 9.1.
+The target `validateBlockWith_congr` of design record 0011, section 10.1, of design record 0012, section 9.1, and of design record 0017, section 9.1.
 Take a revision that redefines the instructions with an opcode in `O`, as in `connectBlockWith_congr`, for the value of `active` at the height of the block.
-Let its values of E1 to E3 agree with the baseline on the block.
+Let its values of E1 to E3 and of E5 agree with the baseline on the block.
 Its script flags at the height are `connectScriptFlags`, its transaction test accepts, and its lock-time arguments are those of the context.
+Its test of extension E5 accepts each transaction of the block, at the index of the transaction.
 
 Take a block with `BlockUntouched O` on the coin set, at the height of the block.
 Then `validateBlockWith` equals the embedded result of `validateBlock`.

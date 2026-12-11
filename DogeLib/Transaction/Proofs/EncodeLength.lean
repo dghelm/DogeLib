@@ -14,8 +14,8 @@ This module states that count for `Codec.encode` of a `Transaction`.
 - `compactSizeLength`: the number of bytes of the canonical CompactSize encoding of a number, as Core's `GetSizeOfCompactSize` gives it (D1, lines 209 to 215).
 - `CompactSize.encode_length`: `CompactSize.encode n` has `compactSizeLength n.toNat` bytes.
 - `Script.encodedLength`, `TxIn.encodedLength` and `TxOut.encodedLength`: the number of bytes of a script with its length prefix, of an input and of an output.
-- `Transaction.encode_length`: the target `encode_length` of the record. The base serialization has 8 bytes for the version and the lock time, the CompactSize of each count, and the bytes of each input and each output.
-- `Transaction.encode_length_eq_64_iff`: the target `encode_length_eq_64_iff` of the record. A transaction with at least one input and at least one output has a base serialization of 64 bytes exactly when it has one input, one output, and scripts whose lengths have the sum 4.
+- `Transaction.encode_length`: the target `encode_length` of the record. The base serialization has 8 bytes for the version and the lock time, and the CompactSize of each count. It also has the bytes of each input and each output.
+- `Transaction.encode_length_eq_64_iff`: the target `encode_length_eq_64_iff` of the record. Take a transaction with at least one input and at least one output. Its base serialization has 64 bytes exactly when it has one input, one output, and scripts whose lengths have the sum 4.
 
 The second hypothesis of the last theorem is needed.
 A transaction without inputs and with six outputs that have empty scripts has 64 bytes too.
@@ -140,8 +140,11 @@ theorem encodeElems_txOut_length : ∀ l : List TxOut,
 
 /--
 The target `encode_length` of design record 0017, section 9.2.
-For every transaction, the base serialization has this number of bytes:
-8 for the version and the lock time, the CompactSize of the number of inputs, the bytes of each input, the CompactSize of the number of outputs, and the bytes of each output.
+For every transaction, the base serialization has the sum of these numbers of bytes:
+
+- 8 for the version and the lock time.
+- The CompactSize of the number of inputs, and the bytes of each input.
+- The CompactSize of the number of outputs, and the bytes of each output.
 -/
 theorem Transaction.encode_length (tx : Transaction) :
     (Codec.encode tx).length =

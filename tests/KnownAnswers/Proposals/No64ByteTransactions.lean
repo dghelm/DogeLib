@@ -27,7 +27,9 @@ A transaction with one input and one output has 60 bytes and the bytes of its tw
 The expected sizes below come from that count, by hand:
 
 - A transaction that is not a coinbase, with each pair of script lengths of the sum 4: 64 bytes. With the sum 3 and the sum 5: 63 and 65 bytes.
+  `checkTransaction` accepts each one. It has one input whose outpoint is not null and one output of 0. Core's `CheckTransaction` has no test of a script length for such a transaction (D106, lines 527 to 574).
 - A coinbase with the pairs 2 and 2, 3 and 1, 4 and 0: 64 bytes, and `checkTransaction` accepts it. Core requires a coinbase `scriptSig` of 2 to 100 bytes (D106, lines 562 to 564).
+- A coinbase with the pairs 2 and 1, and 2 and 3: 63 and 65 bytes. `checkTransaction` accepts each one, because the `scriptSig` has 2 bytes.
 - A coinbase with the pair 1 and 3: 64 bytes, and `checkTransaction` rejects it with `bad-cb-length`.
 - A transaction without inputs and with six outputs that have empty scripts: 10 bytes and six times 9 bytes, which is 64. `checkTransaction` rejects it with `bad-txns-vin-empty` (D106, lines 530 and 531).
 
@@ -163,9 +165,13 @@ def check : IO Nat := do
     failures := failures + (← checkSize s!"spend {sig}+{spk}" tx 64)
     failures := failures + (← require s!"spend {sig}+{spk}: checkTransaction" (checkAccepts tx))
   for (sig, spk) in [(0, 3), (3, 0), (1, 2)] do
-    failures := failures + (← checkSize s!"spend {sig}+{spk}" (oneInOneOut somePrevout sig spk) 63)
+    let tx := oneInOneOut somePrevout sig spk
+    failures := failures + (← checkSize s!"spend {sig}+{spk}" tx 63)
+    failures := failures + (← require s!"spend {sig}+{spk}: checkTransaction" (checkAccepts tx))
   for (sig, spk) in [(0, 5), (5, 0), (2, 3)] do
-    failures := failures + (← checkSize s!"spend {sig}+{spk}" (oneInOneOut somePrevout sig spk) 65)
+    let tx := oneInOneOut somePrevout sig spk
+    failures := failures + (← checkSize s!"spend {sig}+{spk}" tx 65)
+    failures := failures + (← require s!"spend {sig}+{spk}: checkTransaction" (checkAccepts tx))
   -- A coinbase: the three pairs that `checkTransaction` accepts, and the pair that it rejects.
   for (sig, spk) in [(2, 2), (3, 1), (4, 0)] do
     let tx := oneInOneOut OutPoint.null sig spk
@@ -176,8 +182,11 @@ def check : IO Nat := do
   failures := failures + (← checkSize "coinbase 1+3" shortCoinbase 64)
   failures := failures + (← require "coinbase 1+3: bad-cb-length"
     (checkRejects shortCoinbase .coinbaseLength))
-  failures := failures + (← checkSize "coinbase 2+1" (oneInOneOut OutPoint.null 2 1) 63)
-  failures := failures + (← checkSize "coinbase 2+3" (oneInOneOut OutPoint.null 2 3) 65)
+  for ((sig, spk), expected) in [((2, 1), 63), ((2, 3), 65)] do
+    let tx := oneInOneOut OutPoint.null sig spk
+    failures := failures + (← checkSize s!"coinbase {sig}+{spk}" tx expected)
+    failures := failures + (← require s!"coinbase {sig}+{spk}: isCoinBase" tx.isCoinBase)
+    failures := failures + (← require s!"coinbase {sig}+{spk}: checkTransaction" (checkAccepts tx))
   -- No inputs and six outputs: 64 bytes, and `checkTransaction` rejects it.
   failures := failures + (← checkSize "six outputs" sixOutputs 64)
   failures := failures + (← require "six outputs: bad-txns-vin-empty"

@@ -35,7 +35,8 @@ theorem example_block_inactive (V : ValidateEmbedding ρ μ ρ' μ')
     validateBlockWith V E (blockRevision verify) a fCheckPOW fCheckMerkleRoot ctx s b =
       V.ofBaseline E Sum.inl Sum.inl (validateBlock verify fCheckPOW fCheckMerkleRoot ctx s b) :=
   validateBlockWith_inactive V E (rev := blockRevision verify)
-    ⟨fun ictx spk f => example_spend_inactive_eq ictx spk f verify, fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ => rfl⟩
+    ⟨fun ictx spk f => example_spend_inactive_eq ictx spk f verify, fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ => rfl,
+      fun _ _ _ => rfl⟩
     fCheckPOW fCheckMerkleRoot hact s b
 
 /-- If `validateBlockWith` with the example accepts a block, `validateBlock` accepts it, with the same coin set and the same changes. For every activation. -/
@@ -60,6 +61,6 @@ theorem example_block_congr (V : ValidateEmbedding ρ μ ρ' μ')
       (some (transactionChecker ictx.tx ictx.index verify)) f)
     (fun _ _ _ => rfl)
     (fun _ f script st i hi => exampleStep_eq_of_not_nop10 _ _ _ f script st i hi)
-    rfl (fun _ _ _ => rfl) fCheckPOW fCheckMerkleRoot rfl hfree
+    rfl (fun _ _ _ => rfl) fCheckPOW fCheckMerkleRoot rfl (fun _ _ _ => rfl) hfree
 
 end ProposalExamples.ExampleVersionVerify

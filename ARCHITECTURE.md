@@ -235,6 +235,11 @@ Its transaction test, the sequence locks of BIP 68, is in `DogeLib/Proposals/Rel
 Its theorems are under `DogeLib/Proposals/RelativeLockTime/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/RelativeLockTime.lean`, `RelativeLockTimeOpcode.lean`, and `RelativeLockTimeSequence.lean`.
 DogeLib takes no position on the activation of this proposal.
 
+`DogeLib.Proposals.No64ByteTransactions` is the proposed revision of [design record 0017](docs/design/0017-no-64-byte-transactions.md): no transaction of a block has a base serialization of exactly 64 bytes.
+Its theorems are under `DogeLib/Proposals/No64ByteTransactions/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/No64ByteTransactions.lean`.
+The library has stage 1 of the record: the rule, extension E5 of the block level and three block-level theorems.
+DogeLib takes no position on the activation of this proposal.
+
 ### Test-only framework examples
 
 The two examples of the framework live in the test-only `ProposalExamples` library under `tests/`, outside the production proposal libraries.

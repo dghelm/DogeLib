@@ -188,7 +188,7 @@ theorem txTest_eq_ok_iff {active : Bool} {view : List BlockIndex} {height index 
 theorem blockRevision_inactiveBaseline (verify : SignatureVerifier) (view : List BlockIndex) :
     (blockRevision verify view).InactiveBaseline id id verify :=
   ⟨fun _ _ _ => rfl, scriptFlags_inactive, fun height index tx coins => txTest_inactive (tx := tx) (.inl rfl) view height index coins,
-    lockTimeArgs_inactive⟩
+    lockTimeArgs_inactive, fun _ _ _ => rfl⟩
 
 /--
 The target `relativeLockTime_inactive_eq` of design record 0012, section 9.3.
@@ -299,6 +299,7 @@ theorem relativeLockTime_eq_of_not_applicable (V : ValidateEmbedding ConnectReje
   apply validateBlockWithActive_congr_of_passed
   · intro _
     simp only [contextualBodyWith, blockRevision, BlockRevision.baseline, lockTimeArgs_of_not_applicable happ]
+  · rfl
   · intro hpass
     exact connectBlockWith_genesis E _ _ _ _ true _ s (genesis_of_not_applicable happ hpass)
 
@@ -483,6 +484,7 @@ theorem relativeLockTime_eq_of_untouched (V : ValidateEmbedding ConnectRejection
     rw [← validateBlockWithActive_ofBaseline V E id id verify active]
     apply validateBlockWithActive_congr_of_passed
     · exact contextualBody_eq_of_cutoff_untouched verify _ active hcsv hfree
+    · rfl
     · intro hpass
       exact connectBlockWith_eq_of_untouched E verify _ active true (ctx := connectContextOf ctx b) hop
         (fun i tx hi hcb coins =>

@@ -68,7 +68,7 @@ theorem lock_revisedValidate :
         (fun _ => connectBlockWith connectEmbedding witnessRevision true true
           (connectContextOf witnessContext lockBlock) lockArgs.coins lockBlock) := by
   rw [← witnessRevision_eq]
-  rfl
+  exact validateBlockWithActive_of_tests_ok _ _ _ _ _ (blockTxTests_of_accept rfl _)
 
 /-- On `lockBlock`, the active revision passes `csvActive` true and the median time past 1,395,094,000. -/
 theorem lock_lockTimeArgs : lockTimeArgs true witnessContext lockBlock = (true, 1395094000) := by

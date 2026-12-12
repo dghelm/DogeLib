@@ -129,6 +129,14 @@ lean_exe «known-answers» where
   root := `KnownAnswers
   allowNonModules := true
 
+/-- Test-only comparison of `validateChain` with the adapter of `block.validate`
+on the same blocks and on made chain views (`docs/chain-adapter.md`).
+Outside the default targets. -/
+lean_exe «chain-adapter-compare» where
+  srcDir := "tests"
+  root := `ChainAdapter
+  allowNonModules := true
+
 /-- Generated transaction workloads for reader timing, outside the default targets. -/
 lean_exe «bench-transaction-reader» where
   srcDir := "scripts"

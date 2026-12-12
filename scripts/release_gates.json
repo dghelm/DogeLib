@@ -99,6 +99,7 @@
     "core-pass": "Reads about 180 GB of blocks from the maintainer's node.",
     "mainnet-range": "Needs the Core pass and the range fixtures from the maintainer's node.",
     "conformance-corpus-comparison": "Needs the Core harness, and the oracle takes about one hour for all ranges on one core. CI runs the short range and range D against the committed results.",
-    "rejection-search-coverage": "Needs the coverage build of scripts/build_core_harness.sh --coverage, a measurement tool outside CI (design record 0013, decision 13), and a fresh seed."
+    "rejection-search-coverage": "Needs the coverage build of scripts/build_core_harness.sh --coverage, a measurement tool outside CI (design record 0013, decision 13), and a fresh seed.",
+    "chain-adapter-comparison": "A feasibility test for a theorem that does not exist yet, outside CI. Run it on a contributor's machine (docs/chain-adapter.md)."
   }
 }

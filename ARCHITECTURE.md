@@ -50,8 +50,8 @@ The implementation never becomes the specification.
 
 Each library in the table uses the Lean module system (`requiresModuleSystem := true`), as EthLib does.
 `lakefile.lean` also defines the executable `dogelib-oracle` and the test driver `known-answers` with its library `KnownAnswersTests`.
-It defines the self-test library `CheckDeclsTest` of the declaration check and the timing executable `bench-transaction-reader`.
-The two test libraries, the test driver and the timing executable allow files outside the module system (`allowNonModules := true`).
+It defines the self-test library `CheckDeclsTest` of the declaration check, the timing executable `bench-transaction-reader` and the test executable `chain-adapter-compare` ([docs/chain-adapter.md](docs/chain-adapter.md)).
+The two test libraries, the test driver and these two executables allow files outside the module system (`allowNonModules := true`).
 Proofs live in their own library, so the specification builds and links without them.
 The oracle lives in `Exports`, so a Lean project that imports the specification gets no IO adapter.
 [docs/oracle.md](docs/oracle.md) defines its record format.

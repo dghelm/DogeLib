@@ -4,7 +4,8 @@
 Usage: python3 -I scripts/test_impact.py <proposal-test-oracle>
 
 `proposal-test-oracle` is the test build of the proposal executable, which also names the two
-examples of the framework. Check 4 runs both examples and `RelativeLockTime` through it.
+examples of the framework. Check 4 runs both examples and `RelativeLockTime` through it, and check 5
+runs `No64ByteTransactions`.
 
 It needs no Dogecoin Core and no download. The checks:
 
@@ -26,6 +27,11 @@ It needs no Dogecoin Core and no download. The checks:
    sequence lock that is one block short, and a lock time at the median time past. The candidate
    scan lists each block. The run check passes with that list, and fails with the empty list.
    With no activation height, case 1 passes.
+5. `No64ByteTransactions` (design record 0017, section 10.2), through the same path: a made block
+   with one spend of 64 bytes. scripts/size64_candidates.py lists the block, and the executable
+   changes it from accepted to rejected, with the rule and the position of the spend. The run
+   check passes with that list, and fails with the empty list. The same block with one byte more
+   in the spend is no candidate and no changed block.
 
 Every made block is a range request with a `blocks_file` and a `coins_file`, so the scan reads it
 through `listing`, the code path of the ranges.
@@ -41,6 +47,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import impact_candidates as cands
 import impact_run
 import replay_blocks
+import size64_candidates
 from oracle_block_check import transaction, txin, txout
 from oracle_block_validate import Base, Coins, coin_id, file_record, p2sh, push, snapshot_of, snapshot_request, spend
 
@@ -254,6 +261,54 @@ def proposal_run(directory: Path, proposal: str) -> None:
                 check(not passes, f"proposal run {name}: {what} ({error})")
 
 
+def size_run(directory: Path, proposal: str) -> None:
+    """A spend of 64 bytes in a made block, through the snapshot path of the proposal executable.
+
+    The spend has one input with an empty `scriptSig` and one output: 10 + 41 + 9 bytes and the
+    `scriptPubKey`. With a `scriptPubKey` of 4 bytes it has 64 bytes, and the rule rejects the block
+    at the position 1. With 5 bytes it has 65, and the rule does not apply."""
+    name = size64_candidates.REVISION
+
+    def planted(label, script):
+        coins = Coins()
+        tx = spend([coins.add(coin_id(1), 0, 1000)], [txout(1, script)])
+        check(len(tx) == 60 + len(script), f"size run {label}: the spend has {60 + len(script)} bytes")
+        request = made(directory, label, [tx], coins)
+        return request, size64_candidates.listing(label, Path(request["blocks_file"]), "range request")
+
+    request, listing = planted("size64", bytes([OP_1] * 4))
+    check([(c["height"], c["transactions"]) for c in listing["candidates"]] == [(HEIGHT, [1])] and
+          listing["counts"]["size64_transactions"] == 1, "size run size64: the scan lists the made block and the spend")
+    listed = cands.entry(listing, name)
+    for activation, candidates, passes, what in ((0, listed, True, "a listed change"),
+                                                 (0, {"candidates": []}, False, "the same change without the list fails"),
+                                                 (None, {"candidates": []}, True, "case 1 with no activation height")):
+        revision = {"name": name, "variant": None, "activation_height": activation}
+        answer, _ = replay_blocks.run(proposal, {**request, "id": "made", "revision": revision},
+                                      directory / "response.json", 600)
+        try:
+            report = impact_run.check_response(answer, request, revision, candidates, None,
+                                               impact_run.requested_blocks(request))
+            changed = report["changed"]
+            good = passes and len(changed) == (1 if activation is not None else 0)
+            if good and changed:
+                good = (changed[0]["rule"], changed[0]["step"], changed[0]["tx"]) == ("size64", "blockTxTest", 1)
+            check(good, f"size run size64: {what}: {changed}")
+        except impact_run.ImpactError as error:
+            check(not passes, f"size run size64: {what} ({error})")
+    request, listing = planted("size65", bytes([OP_1] * 5))
+    check(listing["candidates"] == [] and listing["counts"]["sizes"]["65"] == 1,
+          "size run size65: the scan lists no candidate")
+    revision = {"name": name, "variant": None, "activation_height": 0}
+    answer, _ = replay_blocks.run(proposal, {**request, "id": "made", "revision": revision}, directory / "response.json", 600)
+    try:
+        report = impact_run.check_response(answer, request, revision, cands.entry(listing, name), None,
+                                           impact_run.requested_blocks(request))
+        check(report["changed_blocks"] == 0, "size run size65: no block changes")
+    except impact_run.ImpactError as error:
+        check(False, f"size run size65: no block changes ({error})")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__.split("\n\n")[1])
@@ -264,6 +319,7 @@ def main() -> int:
         run_checks()
         tracked_check(directory)
         proposal_run(directory, sys.argv[1])
+        size_run(directory, sys.argv[1])
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

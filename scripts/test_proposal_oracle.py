@@ -6,8 +6,8 @@ Usage: python3 -I scripts/test_proposal_oracle.py [--mainnet-blocks DIR] [--snap
 `proposal-test-oracle` is the test build of the proposal executable. Its argument `revision` also
 names the two examples of the test-only `ProposalExamples` library, `ExampleFaultyLocktime` and
 `ExampleVersionVerify`. Neither is a proposal for Dogecoin, and `dogelib-proposal-oracle` names
-only `RelativeLockTime`. Checks 4 to 7 run the examples through the test build, and check 8 ties
-the test build to the shipped executable.
+only `RelativeLockTime` and `No64ByteTransactions`. Checks 4 to 7 run the examples through the test
+build, and check 8 ties the test build to the shipped executable.
 
 It needs no Dogecoin Core. The checks:
 
@@ -38,6 +38,12 @@ It needs no Dogecoin Core. The checks:
    Three more blocks are for the sequence locks of `RelativeLockTime` (BIP 68): a lock that is met,
    a lock that is one block short, and a time lock on a coin above the block, which is outside the
    model of the revision.
+   Nine more blocks are for `No64ByteTransactions` (design record 0017, section 10.1). A block
+   whose coinbase has 64 bytes, and a block with a spend of 64 bytes, are rejected by the rule with
+   the position of the transaction. The same blocks with one byte more, and the spend with one byte
+   less, are not changed. Above the BIP34 height, a coinbase that is the height prefix with an
+   empty `scriptPubKey` has 64 bytes. A block with two 64-byte transactions names the first. A
+   block that the baseline rejects in `ConnectBlock` gets the rejection of the rule.
 
 7. `block.contextual_check_body`. Without `revision`, the proposal executable writes the bytes of
    `dogelib-oracle` on the requests of the comparison (`contextual_body_sets` of
@@ -48,7 +54,7 @@ It needs no Dogecoin Core. The checks:
    own code, which this script does not run.
 8. The shipped executable. `dogelib-proposal-oracle` refuses each example with a request error,
    and writes the bytes of the test build on every request of checks 4 to 7 that names
-   `RelativeLockTime`.
+   `RelativeLockTime` or `No64ByteTransactions`.
 
 The script signs nothing and uses no private key.
 """
@@ -64,19 +70,20 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from oracle_block_check import transaction, txin, txout
 from oracle_contextual_body import contextual_body_sets
-from oracle_block_validate import (EVAL_FALSE, Base, Coins, block_validate_sets, coin_id, file_twins,
-                                   mainnet_validate_sets, script_reason, snapshot_twins, spend)
+from oracle_block_validate import (EVAL_FALSE, NULL_PREVOUT, Base, Coins, block_validate_sets, coin_id, file_twins,
+                                   mainnet_validate_sets, push, script_num, script_reason, snapshot_twins, spend)
 
 # The number of `block.validate` requests of the full comparison (EXPECTED_COUNTS of scripts/compare_core.py).
 FULL_COMPARISON_REQUESTS = 42
 
 REVISIONS = [("ExampleFaultyLocktime", "corrected"), ("ExampleFaultyLocktime", "faulty"),
-             ("ExampleVersionVerify", None), ("RelativeLockTime", None)]
+             ("ExampleVersionVerify", None), ("RelativeLockTime", None), ("No64ByteTransactions", None)]
 # The revisions that `dogelib-proposal-oracle` names. The others are the examples of the test build.
-SHIPPED = [("RelativeLockTime", None)]
-# The revisions with a restriction theorem (`corrected_block_restricts`, `example_block_restricts` and
-# `relativeLockTime_restricts`).
-SOFT_FORKS = [("ExampleFaultyLocktime", "corrected"), ("ExampleVersionVerify", None), ("RelativeLockTime", None)]
+SHIPPED = [("RelativeLockTime", None), ("No64ByteTransactions", None)]
+# The revisions with a restriction theorem (`corrected_block_restricts`, `example_block_restricts`,
+# `relativeLockTime_restricts` and `no64ByteTransactions_restricts`).
+SOFT_FORKS = [("ExampleFaultyLocktime", "corrected"), ("ExampleVersionVerify", None), ("RelativeLockTime", None),
+              ("No64ByteTransactions", None)]
 
 OP_1NEGATE, OP_1, OP_2, OP_EQUAL, OP_NOP4, OP_NOP10 = 0x4f, 0x51, 0x52, 0x87, 0xb3, 0xb9
 NEGATIVE_LOCKTIME = "Negative locktime"
@@ -212,6 +219,63 @@ def made_blocks() -> list[tuple[str, dict, tuple, dict, bool]]:
     # verdict (`coinAboveBlock`), and the result is not a rejection.
     lock_case("sequence lock on a coin above the block", 1034383, 0x00400000,
               {**revised_fields(True, "unsupported"), "reason": "RelativeLockTime: coinAboveBlock"})
+
+    # `No64ByteTransactions` (design record 0017, sections 3.2 and 10.1). The base serialization of a
+    # transaction has 10 bytes, 41 bytes and the `scriptSig` for each input, and 9 bytes and the
+    # `scriptPubKey` for each output. So a transaction with one input and one output has 64 bytes
+    # exactly when its two scripts have 4 bytes together. The rule gives no reject reason, score or
+    # code, and its rejection has the step `blockTxTest`, the rule `size64` and the transaction.
+    size64 = ("No64ByteTransactions", None)
+    unchanged = {**revised_fields(True, "accepted"), "dos": None, "reject_code": None, "rule": None}
+
+    def by_rule(tx):
+        return {**revised_fields(True, "rejected", None, tx), "step": "blockTxTest", "dos": None, "reject_code": None,
+                "rule": "size64"}
+
+    def size_case(name, height, coinbase, outputs, expected, baseline_valid=True, missing=False):
+        """A block of `coinbase` and one spend of a made coin for each entry of `outputs`, the `scriptPubKey` of its output."""
+        base, coins = Base(height), Coins()
+        txs = []
+        for i, script in enumerate(outputs):
+            point = coins.add(coin_id(i + 1), 0, 1000, bytes([OP_1]))
+            txs.append(spend([coin_id(99) + bytes(4)] if missing else [point], [txout(1, script)]))
+            assert len(txs[-1]) == 60 + len(script)
+        cases.append((name, base.request([base.block([coinbase(base)] + txs)], coins), size64, expected, baseline_valid))
+
+    def coinbase_of(script):
+        # Below the BIP34 height the `scriptSig` of `Base.coinbase` is `51 51`: 53 bytes and the `scriptPubKey`
+        # with an output, 62 bytes and the script in all.
+        def build(base):
+            tx = base.coinbase(script=script)
+            assert len(tx) == 62 + len(script)
+            return tx
+        return build
+
+    def prefix_coinbase(script):
+        # The `scriptSig` is the push of the height alone: 4 bytes at a height of three bytes.
+        def build(base):
+            tx = transaction([txin(NULL_PREVOUT, push(script_num(base.height)))], [txout(0, script)])
+            assert len(tx) == 64 + len(script)
+            return tx
+        return build
+
+    plain = coinbase_of(bytes([OP_1]))  # 63 bytes
+    size_case("size: a coinbase of 64 bytes", 1034382, coinbase_of(bytes([OP_1, OP_1])), [], by_rule(0))
+    size_case("size: a coinbase of 65 bytes", 1034382, coinbase_of(bytes([OP_1, OP_1, OP_1])), [], unchanged)
+    size_case("size: a spend of 64 bytes", 1034382, plain, [bytes([OP_1] * 4)], by_rule(1))
+    size_case("size: a spend of 65 bytes", 1034382, plain, [bytes([OP_1] * 5)], unchanged)
+    size_case("size: a spend of 63 bytes", 1034382, plain, [bytes([OP_1] * 3)], unchanged)
+    # Height 3,464,751 is above the BIP34 height 1,034,383, and its number has three bytes.
+    size_case("size: a coinbase that is the height prefix alone", 3464751, prefix_coinbase(b""), [], by_rule(0))
+    size_case("size: the height prefix and a scriptPubKey of one byte", 3464751, prefix_coinbase(bytes([OP_1])), [],
+              unchanged)
+    # The transactions at 2 and 3 have 64 bytes. The rejection names the first of them.
+    size_case("size: two transactions of 64 bytes", 1034382, plain,
+              [bytes([OP_1] * 5), bytes([OP_1] * 4), bytes([OP_1] * 4)], by_rule(2))
+    # The spend has 64 bytes, and its coin is not in the set. The baseline rejects the block in
+    # ConnectBlock. The revision runs its test before ConnectBlock, so its rejection is the rule's.
+    size_case("size: a spend of 64 bytes of a missing coin", 1034382, plain, [bytes([OP_1] * 4)], by_rule(1),
+              baseline_valid=False, missing=True)
     return cases
 
 

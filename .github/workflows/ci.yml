@@ -261,6 +261,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_negative_corpus.py
 
+      # The third-program mode of the two corpus comparisons, with stand-ins for
+      # the oracle, the harness and the third program (docs/core-harness.md).
+      - name: third-program corpus self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_third_corpus.py
+
       # The campaign mode of scripts/core_coverage.py fails on each missing or
       # stale input, on a planted build directory with no build of Core.
       - name: coverage tool self-test

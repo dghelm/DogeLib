@@ -6,6 +6,7 @@ Usage:
   python3 -I scripts/conformance.py pack --work DIR --assets DIR
   python3 -I scripts/conformance.py fetch [--assets DIR] [--output DIR] [NAME ...]
   python3 -I scripts/conformance.py compare [--range NAME [--dir DIR] [--recorded FILE]] [--write-expected]
+      [--third PATH --third-format LABEL --third-ops OP[,OP...] --third-summary FILE]
       <dogelib-oracle> <core-oracle>
   python3 -I scripts/conformance.py record --work DIR --commit COMMIT --date DATE --harness-build DIR
 
@@ -39,6 +40,14 @@ scripts/run_range.py, the block records must equal those of that run on the whol
 without the fields of the whole set; records of other heights in FILE are left out. With `--write-expected`, the harness's results become
 `tests/conformance/ranges/<name>/expected.jsonl`.
 
+With --third PATH, --third-format LABEL, --third-ops OP[,OP...] and --third-summary FILE, a third
+program also runs each range when it declares `block.validate` (docs/core-harness.md, "The third
+program"). It gets the start request and the range request in one process, after both references,
+and each response must agree with both. Its results file `third-results.jsonl` must then pass the
+checker against the harness's results, and with `--recorded` its block records must equal those of
+the recorded run. A third program never writes expected results: `--write-expected` with --third
+is an error. `compare.json` holds the references only.
+
 `record` writes `tests/generators.toml` and `tests/conformance/SHA256SUMS` from the file
 `compare.json` that `compare` wrote in `DIR/<name>` for each range. Each expected-results file
 must have the SHA-256 of the harness's results of that run. COMMIT is the DogeLib commit of the
@@ -51,18 +60,22 @@ import hashlib
 import json
 import lzma
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import check_range_results  # noqa: E402
+import children  # noqa: E402
 import fetch_blocks as fb  # noqa: E402
 import fetch_release_blocks as frb  # noqa: E402
 import oracle_block_validate as validate  # noqa: E402
 import range_results  # noqa: E402
 import restrict_coins  # noqa: E402
+import third_program  # noqa: E402
 from compare_range import records_sha256  # noqa: E402
 
 FORMAT = "dogelib-corpus-assets/1"
@@ -72,6 +85,8 @@ SNAPSHOTS = ROOT / "tests/block/mainnet-blocks/snapshots"
 DEFAULT_OUTPUT = ROOT / "build/conformance"
 REQUEST_FILE = "request.json"
 FILES = (fb.BLOCKS_FILE, fb.MANIFEST_FILE, REQUEST_FILE)
+# The bound of one process in third mode. A range of the corpus takes the oracle about ten minutes.
+THIRD_TIMEOUT = 7 * 24 * 3600
 REQUEST_KEYS = ("op", "mode", "check_pow", "check_merkle_root", "adjusted_time", "chain", "bip34_ancestor_hex", "coins")
 
 # name: (first height, last height); the snapshot of the start is at first - 1.
@@ -222,15 +237,103 @@ def strip(records: list[dict]) -> list[dict]:
     return [{k: v for k, v in r.items() if k not in ("diagnostic", "set_digest_hex", "set_value")} for r in records]
 
 
-def compare(name: str, directory: Path, oracle: str, harness: str, recorded: Path | None, write_expected: bool,
-            log=print) -> dict:
+def guarded_once(program: list[str], data: bytes) -> tuple[int, bytes]:
+    """`range_results.run_once` through `children`, inside `children.guard`: a recorded signal stops
+    the run at the next checkpoint, and no process of the program remains."""
+    try:
+        done = children.run(program, data=data, timeout=THIRD_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise range_results.ResultsError(f"{program[0]} did not finish within {THIRD_TIMEOUT} seconds") from None
+    except OSError as error:
+        raise range_results.ResultsError(f"{program[0]}: {type(error).__name__}") from None
+    return done.returncode, done.stdout
+
+
+def recorded_records(name: str, recorded: Path) -> list[dict]:
+    """The block records of the recorded run in the heights of the range."""
+    first, last = RANGES[name]
+    return [r for r in json.loads(recorded.read_text())["ok"]["blocks"] if first <= r["height"] <= last]
+
+
+def third_range(third, name: str, directory: Path, recorded: Path | None) -> None:
+    """The third program on one range, after both references: the start request and the range
+    request, its results file against the harness's, and the records of the recorded run.
+
+    The checks of the results run also after a failed comparison of a response, so that each wrong
+    field fails each check that reads it. Each property is `unavailable` when the third program has
+    no compared response with an `ok` object."""
+    op, phase, context = "block.validate", "range", f"range {name}"
+    checker, records_name = "results checker", "records of the recorded run"
     request_file, blocks = directory / REQUEST_FILE, directory / "fixture" / fb.BLOCKS_FILE
+    request = json.loads(request_file.read_text())
+
+    def unavailable(reason: str) -> None:
+        third.coverage.property(checker, "unavailable", reason)
+        if recorded is not None:
+            third.coverage.property(records_name, "unavailable", reason)
+
+    responses = {side: [json.loads((directory / f"{side}-responses" / f"{part}-response.json").read_text())
+                        for part in ("start", "range")] for side in ("oracle", "core")}
+    with tempfile.TemporaryDirectory() as scratch:
+        empty = Path(scratch) / "empty.bin"
+        empty.write_bytes(b"")
+        requests = [{**request, "id": "start", "blocks_file": str(empty)},
+                    {**request, "id": "range", "blocks_file": str(blocks.resolve())}]
+        for req, ours, core in zip(requests, responses["oracle"], responses["core"]):
+            third.coverage.baseline(op, phase, validate.compare(req, ours, core) is None)
+        judged = third.compare_requests(requests, responses["oracle"], responses["core"], phase, context,
+                                        THIRD_TIMEOUT)
+    if not third.supports(op):
+        unavailable(f"{op} is not declared")
+        return
+    if sorted(judged) != [0, 1]:
+        unavailable("the third program did not answer")
+        return
+    oks = []
+    for i, req in enumerate(requests):
+        judgement, resp = judged[i]
+        projected = third_program.project(req, resp)[0]
+        if judgement.outcome != "compared" or not isinstance(projected.get("ok"), dict):
+            unavailable("no compared ok object of the third program")
+            return
+        oks.append(projected["ok"])
+    third.coverage.add_work(op, phase, "block_records_compared", len(oks[1].get("blocks", [])))
+    core_path, third_path = directory / "core-results.jsonl", directory / "third-results.jsonl"
+    try:
+        head = {k: v for k, v in check_range_results.read_results(str(core_path))[0].items()
+                if k not in ("start_set_digest_hex", "start_set_coins")}
+        lines = range_results.result_lines(head, oks[0], oks[1], range_results.block_heights(blocks), blocks)
+        third_path.write_text(range_results.results_text(lines))
+        results = check_range_results.read_results(str(third_path))
+        check_range_results.check_complete(results)
+        difference = check_range_results.first_difference(results, check_range_results.read_results(str(core_path)))
+    except (range_results.ResultsError, check_range_results.Malformed) as error:
+        difference = str(error)
+    if difference is not None:
+        third.fail("RESULTS", context, f"the checker fails on the results of {third.name}: {difference}")
+        third.coverage.property(checker, "failed", "the results differ from the harness's")
+    else:
+        third.coverage.property(checker, "passed")
+    if recorded is not None:
+        if strip(recorded_records(name, recorded)) != strip(oks[1]["blocks"]):
+            third.fail("RANGE", context, f"the block records of {third.name} differ from those of {recorded}")
+            third.coverage.property(records_name, "failed", "other block records")
+        else:
+            third.coverage.property(records_name, "passed")
+
+
+def compare(name: str, directory: Path, oracle: str, harness: str, recorded: Path | None, write_expected: bool,
+            log=print, third=None) -> dict:
+    """Compare both references on one range, then the third program when there is one. A failure
+    of the references raises CorpusError after the third program ran."""
+    request_file, blocks = directory / REQUEST_FILE, directory / "fixture" / fb.BLOCKS_FILE
+    runner = guarded_once if third else range_results.run_once
     out = {}
     for side, program in (("core", harness), ("oracle", oracle)):
         keep = directory / f"{side}-responses"
         keep.mkdir(exist_ok=True)
         began = time.monotonic()
-        lines = range_results.results(name, request_file, blocks, [program], keep)
+        lines = range_results.results(name, request_file, blocks, [program], keep, runner)
         seconds = time.monotonic() - began
         (directory / f"{side}-results.jsonl").write_text(range_results.results_text(lines))
         out[side] = {"seconds": round(seconds), "program": program}
@@ -238,6 +341,8 @@ def compare(name: str, directory: Path, oracle: str, harness: str, recorded: Pat
     request = {**json.loads(request_file.read_text()), "id": "range", "blocks_file": str(blocks.resolve())}
     responses = {side: json.loads((directory / f"{side}-responses/range-response.json").read_text())
                  for side in ("oracle", "core")}
+    if third:
+        third_range(third, name, directory, recorded)
     failure = validate.compare(request, responses["oracle"], responses["core"])
     if failure:
         raise CorpusError(f"range {name}: the programs disagree: {failure[1]}")
@@ -257,8 +362,7 @@ def compare(name: str, directory: Path, oracle: str, harness: str, recorded: Pat
     if difference is not None:
         raise CorpusError(f"range {name}: the checker fails on the oracle's results: {difference}")
     if recorded is not None:
-        first, last = RANGES[name]
-        old = [r for r in json.loads(recorded.read_text())["ok"]["blocks"] if first <= r["height"] <= last]
+        old = recorded_records(name, recorded)
         if strip(old) != strip(responses["core"]["ok"]["blocks"]):
             raise CorpusError(f"range {name}: the block records differ from those of {recorded}")
         out["recorded_records_sha256"] = records_sha256(old)
@@ -364,19 +468,28 @@ def main(argv=None) -> int:
     p.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     p.add_argument("--timeout", type=float, default=120.0)
     p.add_argument("names", nargs="*", metavar="NAME")
-    p = sub.add_parser("compare")
+    p = compare_parser = sub.add_parser("compare")
     p.add_argument("--range", choices=list(RANGES), help="one range; every range by default")
     p.add_argument("--dir", type=Path)
     p.add_argument("--recorded", type=Path)
     p.add_argument("--write-expected", action="store_true")
     p.add_argument("oracle")
     p.add_argument("harness")
+    third_program.add_arguments(p)
     p = sub.add_parser("record")
     p.add_argument("--work", required=True, type=Path)
     p.add_argument("--commit", required=True)
     p.add_argument("--date", required=True)
     p.add_argument("--harness-build", required=True, type=Path)
     args = parser.parse_args(argv)
+    if args.command == "compare":
+        if (args.dir or args.recorded) and not args.range:
+            compare_parser.error("--dir and --recorded need --range")
+        if args.write_expected and args.third is not None:
+            compare_parser.error("--write-expected cannot combine with --third: a third program writes no expected results")
+        names = [args.range] if args.range else list(RANGES)
+        third = third_program.from_arguments(compare_parser, args, "conformance.compare", {"ranges": names})
+        return third_program.guarded(third, lambda: compare_ranges(args, names, third))
     try:
         if args.command == "request":
             build_request(args.range, args.source, args.snapshot, args.fixture, args.output)
@@ -391,16 +504,28 @@ def main(argv=None) -> int:
             if unknown:
                 parser.error(f"unknown ranges {unknown}; the ranges are {', '.join(RANGES)}")
             fetch(load_release(), args.output, args.names, args.assets, timeout=args.timeout)
-        elif args.command == "record":
-            record(args.work, args.commit, args.date, args.harness_build)
         else:
-            if (args.dir or args.recorded) and not args.range:
-                parser.error("--dir and --recorded need --range")
-            for name in [args.range] if args.range else RANGES:
-                compare(name, args.dir or DEFAULT_OUTPUT / name, args.oracle, args.harness, args.recorded,
-                        args.write_expected)
-    except (OSError, ValueError, KeyError, CorpusError, fb.FetchError, restrict_coins.RestrictError,
-            range_results.ResultsError, check_range_results.Malformed) as error:
+            record(args.work, args.commit, args.date, args.harness_build)
+    except ERRORS as error:
+        print(f"FAIL: {error}")
+        return 1
+    return 0
+
+
+ERRORS = (OSError, ValueError, KeyError, CorpusError, fb.FetchError, restrict_coins.RestrictError,
+          range_results.ResultsError, check_range_results.Malformed)
+
+
+def compare_ranges(args, names: list[str], third) -> int:
+    """`compare` on each range in turn, to the first failure. Returns 1 after a failure, else 0."""
+    if third:
+        third.references = {"lean": {"program": args.oracle}, "core": {"program": args.harness}}
+        third.handshake(120)
+    try:
+        for name in names:
+            compare(name, args.dir or DEFAULT_OUTPUT / name, args.oracle, args.harness, args.recorded,
+                    args.write_expected, third=third)
+    except ERRORS as error:
         print(f"FAIL: {error}")
         return 1
     return 0

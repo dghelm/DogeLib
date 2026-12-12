@@ -72,6 +72,7 @@
     "conformance-corpus-self-test",
     "negative-corpus-self-test",
     "negative-corpus-tools-self-test",
+    "third-program-corpus-self-test",
     "conformance-corpus-short-and-d",
     "negative-corpus-groups",
     "cutoff-candidates",

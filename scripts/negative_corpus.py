@@ -4,7 +4,8 @@
 Usage:
   python3 -I scripts/negative_corpus.py groups --signer SIGNER [--ranges R ...] [--corpus DIR] [--derived DIR]
       [--work DIR] HARNESS
-  python3 -I scripts/negative_corpus.py compare [--work DIR] ORACLE HARNESS
+  python3 -I scripts/negative_corpus.py compare [--work DIR]
+      [--third PATH --third-format LABEL --third-ops OP[,OP...] --third-summary FILE] ORACLE HARNESS
   python3 -I scripts/negative_corpus.py record [--work DIR] HARNESS_BUILD
   python3 -I scripts/negative_corpus.py pack --tag TAG [--work DIR] [--assets DIR]
   python3 -I scripts/negative_corpus.py check
@@ -31,6 +32,15 @@ site in the table of section 3.2, at its block (property R2). A control must be 
 checker must pass on the oracle's results against the harness's results, in both modes. Every
 site and every condition that block.validate reaches, and the nine sites of the header cases, must
 have a case (section 8.4).
+
+With --third PATH, --third-format LABEL, --third-ops OP[,OP...] and --third-summary FILE, a third
+program also runs each group whose operation it declares (docs/core-harness.md, "The third
+program"). It gets the requests of the group in one process, after both references, and each
+response must agree with both. Each case that aims at a site must give the site's reason, score and
+code in the third program too, and the checker must pass in both modes on its results against the
+harness's results. The summary lists each group whose operation the third program does not
+declare. The groups, their expectations, `compare.json` and the expected results stay those of the
+references.
 
 `record` copies the harness's results to `tests/conformance/cases/<group>/expected.jsonl`, writes
 their `SHA256SUMS`, and writes the tables of the groups in `tests/generators.toml`. `pack` compresses
@@ -65,6 +75,7 @@ import children  # noqa: E402
 import check_case_results as ccr  # noqa: E402
 import fetch_release_blocks as frb  # noqa: E402
 import made_chain as mc  # noqa: E402
+import third_program  # noqa: E402
 
 ASSETS_FORMAT = 'dogelib-case-assets/1'
 CASES_DIR = ROOT / 'tests/conformance/cases'
@@ -414,8 +425,85 @@ def r2(name: str, case: str, op: str, expected: dict | None, result: dict) -> st
     return None
 
 
-def compare(args) -> int:
+def checker(path: pathlib.Path, results: pathlib.Path, expected: pathlib.Path, mode: list[str]) -> tuple[int, str]:
+    """`scripts/check_case_results.py` on one group in one mode: its status and its output."""
+    code, out, err = in_session([sys.executable, '-I', str(ROOT / 'scripts/check_case_results.py'), *mode,
+                                 '--group', str(path), str(results), str(expected)], 600)
+    return code, out.strip() or err.strip()
+
+
+SITES, CHECKERS = 'sites of the cases', {(): 'case checker', ('--verdict-only',): 'case checker, verdict only'}
+
+
+def third_group(third, name: str, group: dict, requests: list[dict], responses: dict, sidecar: dict,
+                timeout: float) -> list[dict] | None:
+    """The third program on one group, after both references: each response against both, and
+    property R2 on each case. R2 and the results run also after a failed comparison of a response, so
+    that each wrong field fails each check that reads it. Returns the lines of its results, or None
+    when a response of the third program has no `ok` object or no line of the results."""
     import compare_core
+    op = group['request']['op']
+    for request, ours, core in zip(requests, responses['oracle'], responses['core']):
+        third.coverage.baseline(op, 'group', compare_core.compare(request, ours, core) is None)
+    judged = third.compare_requests(requests, responses['oracle'], responses['core'], 'group', name, timeout)
+
+    def unavailable(reason: str) -> None:
+        for property_name in (SITES, *CHECKERS.values()):
+            third.coverage.property(property_name, 'unavailable', reason)
+
+    if not third.supports(op):
+        third.workload.setdefault('omitted_groups', []).append(name)
+        print(f'{name}: no third program run, because {op} is not declared')
+        unavailable(f'{op} is not declared')
+        return None
+    if len(judged) != len(requests):
+        unavailable('the third program did not answer')
+        return None
+    lines, complete = [], True
+    for i, (case, request) in enumerate(zip(group['cases'], requests)):
+        judgement, resp = judged[i]
+        ok = third_program.project(request, resp)[0].get('ok')
+        if judgement.outcome != 'compared' or not isinstance(ok, dict):
+            complete = False
+            continue
+        if case['case'] in sidecar:
+            try:
+                failure = r2(name, case['case'], op, sidecar[case['case']]['expected'], ok)
+            except (KeyError, TypeError, IndexError) as error:
+                failure = f"{name}/{case['case']}: the result lacks {error}"
+            if failure:
+                third.fail('SITE', name, f'{third.name}: {failure}')
+            third.coverage.property(SITES, 'failed' if failure else 'passed', 'another reason, score or code' if failure else '')
+        try:
+            lines.append(case_results.case_line(case, op, ok))
+        except case_results.ResultsError as error:
+            third.fail('RESULTS', name, f'{third.name}: {error}')
+            complete = False
+    if not complete:
+        for property_name in CHECKERS.values():
+            third.coverage.property(property_name, 'unavailable', 'a response of the third program has no results')
+        return None
+    return lines
+
+
+def third_checker(third, name: str, path: pathlib.Path, work: pathlib.Path, group_sha256: str, lines: list[dict]) -> None:
+    """The checker in both modes on the third program's results against the harness's results."""
+    head = {'format': ccr.FORMAT, 'group': name, 'group_sha256': group_sha256}
+    results = work / 'results' / f'{name}.third.jsonl'
+    results.write_text(''.join(json.dumps(x, sort_keys=True) + '\n' for x in [head] + lines))
+    for mode, property_name in CHECKERS.items():
+        code, out = checker(path, results, work / 'results' / f'{name}.core.jsonl', list(mode))
+        if code != 0:
+            third.fail('RESULTS', name, f'{property_name} fails on {third.name}: {out}')
+        third.coverage.property(property_name, 'passed' if code == 0 else 'failed',
+                                '' if code == 0 else 'the results differ from the harness\'s')
+
+
+def compare(args, third=None) -> int:
+    import compare_core
+    if third:
+        third.references = {'lean': {'program': args.oracle}, 'core': {'program': args.harness}}
+        third.handshake(120)
     work = pathlib.Path(args.work)
     failures = []
     summary = {}
@@ -451,7 +539,11 @@ def compare(args) -> int:
                     lines[side].append(case_results.case_line(case, op, response['ok']))
                 except case_results.ResultsError as error:
                     failures.append(f'{name}: {side}: {error}')
+        third_lines = third_group(third, name, group, requests, responses, sidecar, args.timeout) if third else None
         if failures:
+            if third_lines is not None:
+                for property_name in CHECKERS.values():
+                    third.coverage.property(property_name, 'unavailable', 'a check of the references failed')
             continue
         head = {'format': ccr.FORMAT, 'group': name, 'group_sha256': group_sha256}
         for side in lines:
@@ -459,11 +551,12 @@ def compare(args) -> int:
             (work / 'results' / f'{name}.{side}.jsonl').write_text(
                 ''.join(json.dumps(x, sort_keys=True) + '\n' for x in [head] + lines[side]))
         for mode in ([], ['--verdict-only']):
-            code, out, err = in_session([sys.executable, '-I', str(ROOT / 'scripts/check_case_results.py'), *mode,
-                                         '--group', str(path), str(work / 'results' / f'{name}.oracle.jsonl'),
-                                         str(work / 'results' / f'{name}.core.jsonl')], 600)
+            code, out = checker(path, work / 'results' / f'{name}.oracle.jsonl', work / 'results' / f'{name}.core.jsonl',
+                                mode)
             if code != 0:
-                failures.append(f'{name}: the checker fails on the oracle: {out.strip() or err.strip()}')
+                failures.append(f'{name}: the checker fails on the oracle: {out}')
+        if third_lines is not None:
+            third_checker(third, name, path, work, group_sha256, third_lines)
         summary[name].update(cases=len(group['cases']), group_sha256=group_sha256,
                              results_sha256=frb.sha256_file(work / 'results' / f'{name}.core.jsonl'))
         print(f"{name}: {len(group['cases'])} cases agree, each at its site; "
@@ -788,11 +881,12 @@ def main(argv=None) -> int:
     p.add_argument('--work', default=str(DEFAULT_WORK))
     p.add_argument('--timeout', type=float, default=300)
     p.add_argument('harness')
-    p = sub.add_parser('compare')
+    p = compare_parser = sub.add_parser('compare')
     p.add_argument('--work', default=str(DEFAULT_WORK))
     p.add_argument('--timeout', type=float, default=1800)
     p.add_argument('oracle')
     p.add_argument('harness')
+    third_program.add_arguments(p)
     p = sub.add_parser('record')
     p.add_argument('--work', default=str(DEFAULT_WORK))
     p.add_argument('harness_build')
@@ -812,8 +906,13 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     commands = {'groups': groups, 'compare': compare, 'record': record, 'pack': pack, 'check': check,
                 'fetch': fetch, 'run': run}
+    third = None
+    if args.command == 'compare':
+        third = third_program.from_arguments(compare_parser, args, 'negative_corpus.compare', {'work': args.work})
     try:
         with children.guard():
+            if third:
+                return third_program.guarded(third, lambda: compare(args, third))
             return commands[args.command](args)
     except (CorpusError, ccr.Malformed, case_results.ResultsError) as error:
         print(f'ERROR: {error}', file=sys.stderr)

@@ -1365,16 +1365,21 @@ def reference_excluded(req: dict) -> bool:
     return False
 
 
-def stream_third(third, requests, owner, sent, ours, core, timeout, legacy=False):
+def stream_third(third, requests, owner, sent, ours, core, timeout, legacy=False, given=None):
     """Run the third program on its declared, comparable stream requests and judge each response.
 
     `sent` are the requests that the harness got, so a `block.validate` request has the same
     shortened block list for Core and the third program (`harness_request`). Returns the judgements
-    by stream index, and the responses by stream index. With `legacy`, the caller reports each failure in its per-set counts, as
-    `--rust-compactsize` did before the third-program mode."""
+    and the responses by stream index. With `legacy`, the caller reports each failure in its
+    per-set counts, as
+    `--rust-compactsize` did before the third-program mode. `given` are responses to every request
+    of the stream that the caller already has, in the place of a run."""
     judgements = {}
     chosen = [i for i, r in enumerate(requests) if third.supports(r["op"]) and not reference_excluded(r)]
-    answers = third.run([sent[i] for i in chosen], timeout, "stream") if third.ready else None
+    if given is not None:
+        answers = [given[i] for i in chosen]
+    else:
+        answers = third.run([sent[i] for i in chosen], timeout, "stream") if third.ready else None
     answers = dict(zip(chosen, answers)) if answers is not None else None
     for i, (req, name, a, b) in enumerate(zip(requests, owner, ours, core)):
         op = req["op"]
@@ -1456,16 +1461,22 @@ def run(args, third) -> int:
             oracle_format = version["format"]
             if oracle_format != ORACLE_FORMAT:
                 raise ValueError(f"oracle format {oracle_format!r} does not match pinned {ORACLE_FORMAT}")
+            # The legacy identity check, with its old messages, in the place of `Third.handshake`.
+            third.label = oracle_format + "-rust-compactsize"
+            third.args = ["--oracle-format", oracle_format]
+            expected = {"format": third.label}
+            rust_version = json.loads(run_program(args.rust_compactsize, [*third.args, "--version"], "", args.timeout))
+            response = run_stream(args.rust_compactsize, [{"id": "version", "op": "oracle.version"}],
+                                  args.timeout, third.args)[0]
+            if not json_equal(rust_version, expected) or not json_equal(response, {"id": "version", "ok": expected}):
+                raise ValueError("unexpected Rust projection format")
         except RunError as e:
             print(f"FAIL {e.code} {e}")
             return 1
         except (ValueError, KeyError, TypeError) as e:
             print(f"FAIL VERSION {e}")
             return 1
-        third.label = oracle_format + "-rust-compactsize"
-        third.args = ["--oracle-format", oracle_format]
-        if not third.handshake(args.timeout):
-            return 0
+        third.ready = True
     else:
         oracle_format = ORACLE_FORMAT
         if third:
@@ -1522,6 +1533,9 @@ def run(args, third) -> int:
         # The harness gets no block that the oracle found outside the int64 range (design record 0010, section 3).
         sent = [harness_request(r, a) for r, a in zip(requests, ours)]
         core = run_stream(args.harness, sent, args.timeout)
+        # The legacy CompactSize mode runs its adapter here, so a failed run ends as it did before
+        # the third-program mode, with its old message and no totals.
+        rust = run_stream(args.rust_compactsize, sent, args.timeout, third.args) if args.rust_compactsize else None
     except RunError as e:
         print(f"FAIL {e.code} {e}")
         return 1
@@ -1529,7 +1543,7 @@ def run(args, third) -> int:
     judgements, third_answers = {}, {}
     if third:
         # The third program runs after the references, on the requests that the harness got.
-        judgements, third_answers = stream_third(third, requests, owner, sent, ours, core, args.timeout, legacy)
+        judgements, third_answers = stream_third(third, requests, owner, sent, ours, core, args.timeout, legacy, rust)
 
     per_set = {name: [len(reqs), 0] for name, reqs in sets}
     outcomes = {name: {} for name, _ in sets}

@@ -958,6 +958,17 @@ def main() -> int:
                             or (wanted and not any(l.startswith(f"FAIL {code} [fixtures] ") and "_third" not in l
                                                    for l in lines))):
                         return f"Rust {mode}: legacy counts {total} {sets}", None
+                else:
+                    # A failed identity check or run of the adapter ends the comparison with its old
+                    # message, as the last line: no totals, no coverage table and no THIRD_EMPTY.
+                    message = {"VERSION": "FAIL VERSION unexpected Rust projection format",
+                               "COUNT": f"FAIL COUNT {adapter}: 403 responses to 404 requests",
+                               "ID": f"FAIL ID {adapter}: expected id ",
+                               "MALFORMED": f"FAIL MALFORMED {adapter}: response to "}[code]
+                    fails = [line for line in lines if line.startswith("FAIL")]
+                    if (len(fails) != 1 or not fails[0].startswith(message) or lines[-1] != fails[0]
+                            or total or any("THIRD_EMPTY" in line or "coverage" in line.lower() for line in lines)):
+                        return f"Rust {mode}: legacy failure output {fails} {lines[-3:]}", None
                 return None, f"Rust {mode}: {code or 'positive control'}"
             return run
 

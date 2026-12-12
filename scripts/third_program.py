@@ -685,11 +685,12 @@ class Third:
 
     def finish(self, baseline_failed: int) -> int:
         """Print the coverage table, write the summary and return the driver's exit status in third mode."""
+        if self.legacy:
+            # A legacy mode keeps its old report, which ends with the driver's total. It has no
+            # THIRD_EMPTY failure: the driver ends earlier on a failed identity check or run.
+            return 1 if baseline_failed or self.failure_count else 0
         if self.coverage.compared() == 0 and self.status_override is None:
             self.fail("THIRD_EMPTY", self.name, "no third result was compared")
-        if self.legacy:
-            # A legacy mode keeps its old report, which ends with the driver's total.
-            return 1 if baseline_failed or self.failure_count else 0
         for line in self.coverage.table():
             print(line)
         print(f"third program: {self.coverage.compared()} compared, {self.failure_count} failures, "

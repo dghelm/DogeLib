@@ -55,8 +55,11 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
 `harness/core/core_oracle.cpp` answers the same requests by running Dogecoin Core's own code.
 It is built against Core v1.14.9 at commit `e0a1c15`, the pin in [SOURCES.md](../SOURCES.md).
 `scripts/compare_core.py` runs the harness and the oracle on one stream of requests and requires their responses to agree.
-CI runs workflow `core` with five jobs: `self-test`, `compare`, `csv-forced`, `impact` and `conformance`.
-They run the comparator self-test, the Core comparison with the campaign and the rejection search, the forced-CSV comparison of `RelativeLockTime` and the historical impact checks.
+CI runs workflow `core` with seven jobs: `self-test`, `compare`, `third-ranges`, `csv-forced`, `impact`, `size-impact` and `conformance`.
+The first two run the comparator self-test, and the Core comparison with the campaign and the rejection search.
+`third-ranges` runs the range self-test of [the third program](#the-third-program).
+`csv-forced` runs the forced-CSV comparison of `RelativeLockTime`, and `impact` runs the historical impact checks.
+`size-impact` runs the two impact runs of `No64ByteTransactions`.
 The job `conformance` runs the oracle on the short range and range D of the conformance corpus, and on the groups of the negative corpus.
 
 ```bash

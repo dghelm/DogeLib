@@ -261,16 +261,6 @@ jobs:
           python3 -I scripts/impact_candidates.py --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --check
           time python3 -I scripts/impact_run.py run --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --revision RelativeLockTime --activation 1 --output build/impact/runs/genesis-10000 .lake/build/bin/dogelib-proposal-oracle
 
-      # Design record 0017, stage 3, exit condition 5: No64ByteTransactions
-      # active from height 0 on heights 0 to 10,000, with the request of the
-      # step above. The committed list has no candidate, so no block may change.
-      - name: size rule impact run, heights 0 to 10,000
-        if: ${{ !cancelled() }}
-        run: |
-          python3 -I scripts/impact_run.py request --range genesis-10000 --fixture build/mainnet-blocks/genesis-10000 --output build/impact/requests/genesis-10000
-          python3 -I scripts/size64_candidates.py --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --check
-          time python3 -I scripts/impact_run.py run --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --revision No64ByteTransactions --activation 0 --output build/impact/runs/genesis-10000/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle
-
       # Design record 0011, stage 6, cases 1 and 2 of section 10.3 for both
       # examples on the short range, heights 9,001 to 10,000 from the snapshot
       # at 9,000. Without revision the proposal executable writes the bytes of
@@ -288,8 +278,40 @@ jobs:
             time python3 -I scripts/impact_run.py run --range short --request build/impact/requests/short/request.json --revision "$1" --activation "$2" --output "build/impact/runs/short/${1%%/*}-$2" .lake/build/bin/proposal-test-oracle
           done
 
-      # Design record 0017, stage 3, exit condition 5: No64ByteTransactions
-      # active from height 0 on the short range, from the snapshot at 9,000.
+  # Design record 0017, stage 3, exit condition 5: the two runs of the size
+  # rule No64ByteTransactions. A job of its own: the job impact has no time
+  # for them within its limit. Each run makes its own request, so the job
+  # needs the harness for the snapshot of the short range. The two runs took
+  # about 23 minutes in CI.
+  size-impact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/core-setup
+
+      # Both runs read heights 0 to 10,000 only, so the job fetches that
+      # range and not the other range of the release.
+      - name: fetch the mainnet blocks of heights 0 to 10,000
+        run: time python3 -I scripts/fetch_release_blocks.py --range genesis-10000
+
+      - name: proposal oracle
+        run: lake build dogelib-proposal-oracle
+
+      # No64ByteTransactions active from height 0 on heights 0 to 10,000,
+      # from the empty set. The committed list has no candidate, so no block
+      # may change.
+      - name: size rule impact run, heights 0 to 10,000
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I scripts/impact_run.py request --range genesis-10000 --fixture build/mainnet-blocks/genesis-10000 --output build/impact/requests/genesis-10000
+          python3 -I scripts/size64_candidates.py --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --check
+          time python3 -I scripts/impact_run.py run --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --revision No64ByteTransactions --activation 0 --output build/impact/runs/genesis-10000/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle
+
+      # The same rule on the short range, heights 9,001 to 10,000, from the
+      # snapshot at 9,000 that Core writes.
       - name: size rule impact run, short range
         if: ${{ !cancelled() }}
         run: |

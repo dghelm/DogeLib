@@ -197,7 +197,7 @@ The test build `proposal-test-oracle` runs the same code with the two test-only 
   - The script-flags hook returns the verification flags for one block height and activation state.
   - The transaction test checks each non-coinbase transaction after input lookup and before signature-operation counts.
   - The lock-time hook supplies `csvActive` and the median time past to `ContextualCheckBlock`.
-  - The block transaction test (E5) checks each transaction of the block, the coinbase included, with the height and the index and without coins. It runs after the four checks before `ConnectBlock` and before block connection, and block connection does not read it.
+  - The block transaction test (E5) checks each transaction of the block, the coinbase included, with the height and the index and without coins. Block validation runs it after its four checks that precede `ConnectBlock` and before `connectBlockWith`. `connectBlockWith` does not read it.
   - Baseline defaults leave each unoverridden part identical to the baseline `Block` specification.
 - Laws:
   - With the baseline revision, block connection and block validation equal the embedded baseline results for every context and embedding.

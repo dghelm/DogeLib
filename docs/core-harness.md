@@ -789,6 +789,10 @@ A Script request outside the assertion domain of the harness has a Core refusal 
 A header sequence whose expected response is an error of the finite view has a Lean adapter error and a Core refusal.
 The coverage counts these requests as `reference_excluded`.
 
+The third program gets every `block.subsidy` request, even when no reference response has a list of subsidies.
+The coverage then counts the request as `reference_excluded`, if the answer has one subsidy in Core's range for each case.
+An answer of another form fails.
+
 ### The projection
 
 The third program answers the projection of the harness, with these exceptions.

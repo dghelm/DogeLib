@@ -107,7 +107,7 @@ Adoption of the record establishes no result.
 ### The intent register
 
 [Design record 0014](docs/design/0014-intent-register.md) proposes a register that records, for each rule, its stated intent and whether Core's behaviour departs from it.
-The maintainer deferred the record.
+The maintainer deferred the record on 2026-12-12.
 Every decision of its section 10 is open, no stage has started, and the proposal establishes no result.
 
 ### Light-client proofs

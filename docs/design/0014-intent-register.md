@@ -1,6 +1,6 @@
 # The intent register
 
-**Status:** Proposed for maintainer review.
+**Status:** Proposed for maintainer review. Deferred by the maintainer on 2026-12-12.
 Section 10 lists the open decisions.
 
 **Date:** 2026-12-03

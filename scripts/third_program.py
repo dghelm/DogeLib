@@ -489,6 +489,12 @@ def is_unsupported(resp: dict) -> bool:
     return isinstance(resp.get("ok"), dict) and resp["ok"].get("result") == "unsupported"
 
 
+def is_outside_model(resp: dict) -> bool:
+    """True for the oracle's documented error `outside_model` of `block.validate` (docs/oracle.md)."""
+    error = resp.get("error")
+    return isinstance(error, dict) and error.get("kind") == "block_validate" and error.get("reason") == "outside_model"
+
+
 def reference_compare(req: dict, lean: dict, other: dict, name: str) -> tuple[str, str] | None:
     """The reference comparison of scripts/compare_core.py: an oracle response against a response in
     the Core projection, with every independent expectation that the driver registered."""
@@ -525,6 +531,13 @@ def judge(req: dict, lean: dict, core: dict, third: dict, compare, name: str = "
             failure = ("SCRIPT_RESULT", f"{name}: {error}") if error else core_equal(req, core, projected)
             notes = {**notes, "lean_no_verdict": 1}
             return Judgement("compared", {"core_third": failure is None}, failure, notes)
+    if req["op"] == "block.validate" and is_outside_model(lean):
+        # The oracle documents the request as outside its model and gives no verdict, so only Core
+        # and the third program are compared.
+        failure = core_equal(req, core, projected)
+        if failure:
+            failure = (failure[0], f"core_third: {failure[1]}")
+        return Judgement("compared", {"core_third": failure is None}, failure, {**notes, "lean_no_verdict": 1})
     pairs = {}
     failure = compare(req, lean, projected, name)
     pairs["lean_third"] = failure is None
@@ -633,8 +646,9 @@ class Coverage:
     def compared(self) -> int:
         return sum(row["compared"] for phases in self.rows.values() for row in phases.values())
 
-    def table(self) -> list[str]:
-        """The human coverage table: one line per operation and phase."""
+    def table(self, reasons: bool = True) -> list[str]:
+        """The human coverage table: one line per operation and phase. Without `reasons`, each
+        property line gives its name, count and state only, and the reasons stay in the summary."""
         lines = ["third program coverage by operation and phase:",
                  f"  {'operation':30} {'phase':14} {'available':>9} {'undeclared':>10} {'excluded':>8} "
                  f"{'not run':>7} {'unsupp.':>7} {'compared':>8} {'passed':>7} {'failed':>6}"]
@@ -645,7 +659,7 @@ class Coverage:
                              f"{row['reference_excluded']:8} {row['not_run']:7} {row['unsupported_capability']:7} "
                              f"{row['compared']:8} {row['passed']:7} {row['failed']:6}")
         for entry in self.properties:
-            reason = f" ({entry['reason']})" if entry["reason"] else ""
+            reason = f" ({entry['reason']})" if entry["reason"] and reasons else ""
             lines.append(f"  property {entry['name']}: {entry['count']} {entry['state']}{reason}")
         return lines
 
@@ -692,6 +706,9 @@ class Third:
         self.validated = {}
         # The source revision, which `guarded` reads at the start of the run.
         self.source = {"revision": None, "dirty": None}
+        # True for a driver whose public output holds counts only, as the campaigns: a failure line
+        # then gives its code and context, and the message stays in the summary.
+        self.private = False
 
     def supports(self, op: str) -> bool:
         return op in self.operations
@@ -703,9 +720,22 @@ class Third:
             self.failures.append({"code": code, "context": context, "message": message[:500]})
         if self.reported < MAX_REPORTS:
             self.reported += 1
+            if self.private:
+                print(f"FAIL {code} [{context}] (the message is in the summary)")
+                return
             print(f"FAIL {code} [{context}] {message}")
             for line in details or []:
                 print(line)
+
+    def contain(self, context: str, function, *args):
+        """Call `function(*args)` for a check of a driver on third responses, and return its result.
+        A response of an unexpected shape that the check cannot read records the failure MALFORMED and
+        returns None, so that the driver's own accounting of the references goes on."""
+        try:
+            return function(*args)
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+            self.fail("MALFORMED", context, f"{self.name}: a check cannot read a response: {error!r}")
+            return None
 
     def handshake(self, timeout: float) -> bool:
         """Check --version and `oracle.version`, outside the workload. Records a failure and returns
@@ -769,15 +799,18 @@ class Third:
         return judgement
 
     def compare_requests(self, requests: list[dict], lean: list[dict], core: list[dict], phase: str,
-                         context: str, timeout: float, excluded=None, compare=None) -> dict:
+                         context: str, timeout: float, excluded=None, compare=None, sent=None) -> dict:
         """Run the declared requests of `requests` in one run, and judge each response.
 
         `lean` and `core` are the responses of the references, in the order of `requests`. A request
-        that `excluded` names counts as `reference_excluded` and is not sent. Returns a dict from
-        the index of each judged request to its Judgement and the third response."""
+        that `excluded` names counts as `reference_excluded` and is not sent. `sent` are the requests
+        that the harness got, in the same order, when they differ from `requests`: the third program
+        gets the same ones (`harness_request`). Returns a dict from the index of each judged request
+        to its Judgement and the third response."""
         excluded = excluded or (lambda req: False)
+        sent = sent or requests
         chosen = [i for i, r in enumerate(requests) if self.supports(r["op"]) and not excluded(r)]
-        answers = self.run([requests[i] for i in chosen], timeout, context) if self.ready else None
+        answers = self.run([sent[i] for i in chosen], timeout, context) if self.ready else None
         judged = {}
         for i, req in enumerate(requests):
             if not self.supports(req["op"]):
@@ -882,7 +915,7 @@ class Third:
             return 1 if baseline_failed or self.failure_count else 0
         if self.coverage.compared() == 0 and self.status_override is None:
             self.fail("THIRD_EMPTY", self.name, "no third result was compared")
-        for line in self.coverage.table():
+        for line in self.coverage.table(reasons=not self.private):
             print(line)
         print(f"third program: {self.coverage.compared()} compared, {self.failure_count} failures, "
               f"status {self.status(baseline_failed)}")

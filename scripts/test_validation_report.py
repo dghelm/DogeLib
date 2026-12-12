@@ -96,6 +96,7 @@ class Release(unittest.TestCase):
                                 ('third-program-self-test', 'proposal-oracle'),
                                 ('third-program-driver-self-test', 'mainnet-block-ranges'),
                                 ('third-program-range-self-test', 'mainnet-block-ranges'),
+                                ('third-program-campaign-self-test', 'core-comparison'),
                                 ('campaign-proposal-search', 'build'),
                                 ('rejection-search', 'core-comparison'),
                                 ('kernel-replay', 'build')):
@@ -416,6 +417,7 @@ class Reports(unittest.TestCase):
             'third-program-self-test': 'python3 -I scripts/test_third_program.py .lake/build/bin/dogelib-oracle',
             'third-program-range-self-test': 'python3 -I scripts/test_third_ranges.py .lake/build/bin/dogelib-oracle build/core-harness build/mainnet-blocks/genesis-10000',
             'third-program-driver-self-test': 'python3 -I scripts/test_third_drivers.py .lake/build/bin/dogelib-oracle build/mainnet-blocks/genesis-10000',
+            'third-program-campaign-self-test': 'python3 -I scripts/test_third_campaigns.py .lake/build/bin/dogelib-oracle build/core-harness',
             'writing-checker-tests': 'uv run --no-project --python 3.12 python -m unittest scripts/test_check_writing.py',
             'script-corpus-freshness': 'python3 -I scripts/convert_script_tests.py --check',
             'script-corpus-converter-tests': 'python3 -I scripts/test_convert_script_tests.py',

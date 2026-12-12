@@ -740,7 +740,7 @@ The third program implements some operations of [the protocol](oracle.md#operati
 The references keep every check and every count of the driver.
 The third program gets only requests of its declared operations, and the driver compares each of its responses with both references.
 `scripts/third_program.py` holds the parts that the drivers share.
-In this revision, `scripts/compare_core.py` and the four validation drivers of [other drivers](#other-drivers) have the mode.
+In this revision, `scripts/compare_core.py`, the six validation drivers of [other drivers](#other-drivers), the two [corpus drivers](#corpus-drivers) and the [campaigns](#campaigns) have the mode.
 
 Give these four arguments together:
 
@@ -825,6 +825,7 @@ A request error of the third program on a declared operation is a failure.
 A Script `unsupported` result of the third program counts as `unsupported_capability` when the oracle's rule for unsupported results accepts it.
 It has no compared verdict.
 When the oracle is unsupported and the third program gives a verdict, only `core_third` is compared, and the summary records that Lean gave no verdict.
+The same holds for a `block.validate` request on which the oracle gives the error `outside_model`.
 
 `compare_core.py` also sends the third program its auxiliary requests in their phases:
 
@@ -879,6 +880,36 @@ In the third-program mode, it also runs the references through `scripts/children
 The writers and checkers of the corpus keep their interfaces.
 `range_results.py`, `case_results.py` and `negative_corpus.py run` already take any program of the protocol, and `check_range_results.py` and `check_case_results.py` take files.
 
+### Campaigns
+
+`campaign.py run` takes the four arguments for the campaigns `existing`, `generated` and `rejection` ([docs/campaign.md](campaign.md)).
+It refuses them for `proposal`, whose harness slot runs `proposal-replay`, with exit status 2.
+The third program answers each completed batch after both references, on the requests that the harness got.
+Its runs have the time limit `--timeout` of a program and not the budget `--seconds` of the campaign.
+A batch that a reference did not answer counts as `reference_excluded`, and so does a request that the harness refuses by its assertion-domain guard.
+When the budget ends before every case, the property `campaign workload` is unavailable.
+
+| Campaign | Operations | Third-program checks |
+| --- | --- | --- |
+| `existing` | `sighash.legacy`, `script.verify_legacy` | Each request in the phase `stream`. |
+| `generated` | `sighash.legacy`, `script.verify_legacy` | The digests of the signing preflight in the phase `signer_digest`, after the signer and both references agree on them. Then the requests of each case in the phase `stream`. The property `generated property` checks each signing digest and the spend's verdict of the case on the third program's responses, as it checks each reference. The property `preimage relation` applies only when the program supplies `preimage_hex` on each signing request of the case. Without an operation of the case, or without a compared response to each of its requests, both properties of the case are unavailable. |
+| `rejection` | `tx.check`, `block.check`, `block.contextual_check`, `block.contextual_check_body`, `block.validate`, `block.header_sequence` | The requests of each batch in the phase `stream`, and the twins of R3 and R4 in the phase `twin`. A twin with `coins_file` runs alone. The checks of the references then apply to the third program's own responses. They are R2 on each directed case, and on each header case the score and code of its site ([design record 0013](design/0013-rejection-paths.md), section 3.2). They also include R3 against the expected results, and R3 and R4 between a case and its twins. |
+
+In the rejection search, a request that both references refuse by a rule of the argument domain counts as `reference_excluded`.
+When the oracle gives the error `outside_model`, only `core_third` is compared ([comparison](#comparison)).
+A property of a case is unavailable when the references excluded the case.
+
+The sites, the inventory of constructor paths and the exit conditions of the search stay those of the references.
+A run with a third program is not a run of the gate with the third program in the place of the oracle.
+The field `diagnostic_paths` of the workload counts the constructor paths that the third program's diagnostics name. It counts them by operation, apart from the references' inventory.
+
+The campaigns print counts only, never a request or a response of a candidate.
+So a failure line of the third program gives its code and its context, and its message is in the summary.
+The coverage table gives the name, the count and the state of each property group, and the reasons are in the summary too.
+A third response that a property check cannot read, such as one with `ok: null`, fails the check with the code `MALFORMED`.
+The references still complete the case and save their candidates.
+The summary stays private with the saved candidates, so `--third-summary` must be under `build/campaign/`.
+
 ### Coverage, summary and exit status
 
 For each operation and phase, the coverage partitions the requests:
@@ -926,3 +957,9 @@ Its replay and range cases cut heights 0 to 100 from the released fixture of hei
 It runs the pass of the harness to height 9,200, and both drivers on heights 9,001 to 9,200 from the snapshot at 9,000.
 It also runs step 7 of `snapshot_range.py` alone, where a stand-in changes only the responses to the changed synthetic snapshots.
 `scripts/test_third_corpus.py` tests the two corpus drivers with stand-ins for all three programs, on a made range and two made groups.
+
+`scripts/test_third_campaigns.py` tests the campaigns with the oracle and the harness, and a stand-in third program that forwards each request to one of them.
+It runs `campaign.py run` on 40 existing requests.
+It runs the generated campaign in its own process on 40 generated plans.
+The rejection campaign runs there on the directed cases that need neither the signer nor a derived state.
+The twins of its rejection cases are those of R4 on made blocks. It has no case of R3, which needs a derived state.

@@ -184,6 +184,43 @@ def snapshot_cases(tmp: pathlib.Path, oracle: str, harness: pathlib.Path, fixtur
         else f"summary {d['operations']} {d['properties']}")
 
 
+def twin_cases(tmp: pathlib.Path, oracle: str, harness: pathlib.Path) -> None:
+    """Step 7 of snapshot_range.py alone, in this process: the small requests with their coins in a
+    snapshot, and the changed synthetic snapshots and requests. Each stand-in changes only the
+    responses to the changed synthetic snapshots."""
+    import argparse
+    import children
+    import snapshot_range
+    import third_program
+    os.environ["THIRD_STUB_OPS"] = "block.validate"
+
+    def one(mode, failing):
+        parser = argparse.ArgumentParser()
+        third_program.add_arguments(parser)
+        args = parser.parse_args(["--third", program(tmp, mode, oracle), "--third-format", LABEL,
+                                  "--third-ops", "block.validate", "--third-summary", str(tmp / f"twins-{mode}.json")])
+        third = third_program.from_arguments(parser, args, "snapshot_range")
+        with children.guard():
+            third.handshake(120)
+            twins, faults = snapshot_range.run_twins(oracle, str(harness / "core-oracle"), 600, lambda text: None, third)
+        counts = third.coverage.row("block.validate", "twin")
+        problem = None
+        if counts["compared"] != twins + faults:
+            problem = f"{counts['compared']} compared of {twins + faults}: {counts}"
+        elif failing and not (0 < counts["failed"] <= faults and counts["passed"] >= twins and third.failures):
+            problem = f"the changed responses passed: {counts}, {third.failures}"
+        elif not failing and (counts["failed"] or third.failures):
+            problem = f"failures {third.failures}"
+        case(f"snapshot twins {mode}", problem)
+
+    one("none", False)
+    # A changed end digest, and a response with only the start digest, fail.
+    one("snapshot_fault_end", True)
+    one("snapshot_fault_start_only", True)
+    # A request error may have any message where the expectation is any request error.
+    one("snapshot_fault_message", False)
+
+
 def main() -> int:
     if len(sys.argv) != 4:
         print(__doc__, file=sys.stderr)
@@ -198,9 +235,10 @@ def main() -> int:
     started = time.monotonic()
     with tempfile.TemporaryDirectory() as directory:
         tmp = pathlib.Path(directory)
+        twin_cases(tmp, oracle, harness)
         range_cases(tmp, oracle, harness, fixture / "blocks.bin")
         snapshot_cases(tmp, oracle, harness, fixture)
-    print(f"5 cases, {time.monotonic() - started:.0f} s")
+    print(f"9 cases, {time.monotonic() - started:.0f} s")
     print(f"{len(FAILURES)} failures")
     return 1 if FAILURES else 0
 

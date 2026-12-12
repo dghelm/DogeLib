@@ -2,7 +2,7 @@
 """Fetch the mainnet block ranges that a GitHub release stores, and check them.
 
 Usage:
-  python3 -I scripts/fetch_release_blocks.py [--output DIR] [--assets DIR]
+  python3 -I scripts/fetch_release_blocks.py [--output DIR] [--assets DIR] [--range NAME]...
   python3 -I scripts/fetch_release_blocks.py --pack FIXTURE_DIR NAME --assets DIR
 
 Two block ranges are too large for the repository: mainnet heights 0 to
@@ -13,7 +13,10 @@ xz. The committed file `tests/block/mainnet-blocks/release.json` names the
 release and gives the size and the SHA-256 of each asset and of each file.
 
 The default mode writes one fixture directory for each range under DIR,
-which is `build/mainnet-blocks` by default. For each file it does this:
+which is `build/mainnet-blocks` by default. With `--range NAME`, once for each
+range, it writes only the named ranges of `release.json`, and reads no asset
+of another range. A name that `release.json` does not give is an error. For
+each file it does this:
 
 1. It keeps a file that is already in the directory with the committed
    SHA-256.
@@ -191,11 +194,19 @@ def check_range(entry: dict, directory: Path, pins: fb.Pins) -> fb.Verifier:
 
 
 def restore(release: dict, output: Path, assets: Path | None = None, pins: fb.Pins | None = None,
-            fetcher=download, timeout: float = 120.0, out=None) -> None:
-    """Write and check the fixture directory of every range under `output`."""
+            fetcher=download, timeout: float = 120.0, out=None, names: list[str] | None = None) -> None:
+    """Write and check the fixture directory of every range under `output`, or of the ranges that
+    `names` gives."""
     out = out or sys.stdout
     pins = pins or fb.Pins.load()
-    for entry in release["ranges"]:
+    entries = release["ranges"]
+    if names:
+        known = [entry["name"] for entry in entries]
+        unknown = sorted(set(names) - set(known))
+        if unknown:
+            raise AssetError(f"release.json has no range {', '.join(unknown)}; its ranges are {', '.join(known)}")
+        entries = [entry for entry in entries if entry["name"] in names]
+    for entry in entries:
         directory = output / entry["name"]
         directory.mkdir(parents=True, exist_ok=True)
         for name in FILES:
@@ -244,15 +255,19 @@ def main(argv=None, out=None, err=None, release_file: Path = RELEASE_FILE, pins=
     parser.add_argument("--assets", metavar="DIR", type=Path, help="read the assets from DIR, or write them with --pack")
     parser.add_argument("--pack", nargs=2, metavar=("FIXTURE_DIR", "NAME"))
     parser.add_argument("--timeout", type=float, default=120.0, help="seconds for each download")
+    parser.add_argument("--range", dest="ranges", action="append", metavar="NAME",
+                        help="restore only this range of release.json; once for each range")
     args = parser.parse_args(argv)
     try:
         if args.pack is not None:
             if args.assets is None:
                 parser.error("--pack needs --assets DIR")
+            if args.ranges:
+                parser.error("--range selects ranges to restore, and does not combine with --pack")
             entry = pack(Path(args.pack[0]), args.pack[1], args.assets, pins)
             print(json.dumps(entry, indent=2), file=out)
             return 0
-        restore(load_release(release_file), args.output, args.assets, pins, fetcher, args.timeout, out)
+        restore(load_release(release_file), args.output, args.assets, pins, fetcher, args.timeout, out, args.ranges)
         return 0
     except AssetError as error:
         print(f"error: {error}", file=err)

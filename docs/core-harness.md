@@ -895,3 +895,4 @@ The stand-in answers the projection of the harness, so the test checks the compa
 Its replay and range cases cut heights 0 to 100 from the released fixture of heights 0 to 10,000.
 `scripts/test_third_ranges.py` tests `run_range.py` and `snapshot_range.py` with the Core harness.
 It runs the pass of the harness to height 9,200, and both drivers on heights 9,001 to 9,200 from the snapshot at 9,000.
+It also runs step 7 of `snapshot_range.py` alone, where a stand-in changes only the responses to the changed synthetic snapshots.

@@ -190,8 +190,10 @@ jobs:
 
       - uses: ./.github/actions/core-setup
 
-      - name: fetch the mainnet block ranges
-        run: time python3 -I scripts/fetch_release_blocks.py
+      # The test reads heights 0 to 9,200 only, so the job fetches the range
+      # of heights 0 to 10,000 and not the other range of the release.
+      - name: fetch the mainnet blocks of heights 0 to 10,000
+        run: time python3 -I scripts/fetch_release_blocks.py --range genesis-10000
 
       - name: third-program range self-test
         run: time python3 -I scripts/test_third_ranges.py .lake/build/bin/dogelib-oracle build/core-harness build/mainnet-blocks/genesis-10000

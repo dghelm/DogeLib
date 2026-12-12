@@ -27,6 +27,7 @@ import fetch_release_blocks as frb  # noqa: E402
 import test_fetch_blocks as tfb  # noqa: E402
 
 NAME = "synthetic-5"
+OTHER = "synthetic-5-copy"
 PINS = tfb.REAL_PINS
 
 
@@ -125,6 +126,37 @@ class Good(Case):
              self.record(name)["asset_bytes"]) for name in frb.FILES])
         self.assertEqual(self.restored().read_bytes(), (self.fixture / fb.BLOCKS_FILE).read_bytes())
 
+    def two_ranges(self):
+        """The release with a second range, OTHER, packed from the same fixture."""
+        self.other = frb.pack(self.fixture, OTHER, self.assets, PINS)
+        self.release["ranges"].append(self.other)
+        self.write_release()
+
+    def test_restore_of_a_selected_range(self):
+        self.two_ranges()
+        calls = []
+
+        def fetcher(url, size, timeout):
+            calls.append(url.rsplit("/", 1)[1])
+            return (self.assets / url.rsplit("/", 1)[1]).read_bytes()
+
+        status, out, err = self.run_main(["--output", str(self.output), "--range", OTHER], fetcher)
+        self.assertEqual((status, err), (0, ""))
+        self.assertEqual(calls, [self.other["files"][name]["asset"] for name in frb.FILES])
+        self.assertTrue((self.output / OTHER / fb.BLOCKS_FILE).exists())
+        self.assertFalse((self.output / NAME).exists())
+        # Without --range, every range is restored.
+        status, out, err = self.run_main()
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(self.restored().exists())
+
+    def test_restore_of_two_selected_ranges(self):
+        self.two_ranges()
+        status, _, err = self.run_main(["--output", str(self.output), "--assets", str(self.assets),
+                                        "--range", NAME, "--range", OTHER])
+        self.assertEqual((status, err), (0, ""))
+        self.assertTrue(self.restored().exists() and (self.output / OTHER / fb.BLOCKS_FILE).exists())
+
     def test_changed_output_file_is_replaced(self):
         self.assertEqual(self.run_main()[0], 0)
         self.restored().write_bytes(b"other")
@@ -146,6 +178,15 @@ class Good(Case):
 
 
 class PlantedFaults(Case):
+    def test_unknown_range(self):
+        self.assert_fails(r"release.json has no range absent; its ranges are synthetic-5",
+                          ["--output", str(self.output), "--assets", str(self.assets), "--range", "absent"])
+        self.assertFalse(self.output.exists())
+
+    def test_range_with_pack(self):
+        with self.assertRaises(SystemExit):
+            self.run_main(["--pack", str(self.fixture), NAME, "--assets", str(self.assets), "--range", NAME])
+
     def test_missing_asset(self):
         self.asset().unlink()
         self.assert_fails("blocks.bin.xz: cannot read")

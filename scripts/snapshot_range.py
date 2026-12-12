@@ -307,14 +307,19 @@ def fault_result(answer: dict, error, digest) -> bool:
 def third_twins(third, sent: list[dict], ours: list[dict], core: list[dict], twins: int, faults: list, timeout) -> None:
     """Step 7 for the third program, while the snapshot files exist.
 
-    A request with its coins in a snapshot is judged against both programs. A changed synthetic
-    snapshot or request has an expected result, as in the reference check: the expected error, a
-    request error of any message, or a start digest."""
+    Each request with its coins in a snapshot, and each changed synthetic snapshot or request, gets
+    the full judgement against both programs: the projection, and every field of the reference
+    comparison. A changed request whose expectation is a request error is the exception. Its
+    message is free, so the projected response must be a request error with a string message, and
+    nothing else is compared."""
     # The responses of run_stream carry the ids s0, s1, ... that it gave the requests.
     named = [{**req, "id": f"s{i}"} for i, req in enumerate(sent)]
+    expected = [None] * twins + [error for _, error, _ in faults]
     for i, (req, a, b) in enumerate(zip(named, ours, core)):
-        agree = (validate.compare(req, a, b) is None if i < twins
-                 else all(fault_result(r, *faults[i - twins][1:]) for r in (a, b)))
+        if expected[i] == {"kind": "request"}:
+            agree = all(fault_result(r, *faults[i - twins][1:]) for r in (a, b))
+        else:
+            agree = validate.compare(req, a, b) is None
         third.coverage.baseline(req["op"], "twin", agree)
     chosen = [i for i, req in enumerate(named) if third.supports(req["op"])]
     answers = third.run([named[i] for i in chosen], timeout, "snapshot twins") if third.ready else None
@@ -324,15 +329,23 @@ def third_twins(third, sent: list[dict], ours: list[dict], core: list[dict], twi
             third.coverage.count(req["op"], "twin", "unsupported_operation")
         elif answers is None:
             third.coverage.count(req["op"], "twin", "not_run")
-        elif i < twins:
+        elif expected[i] != {"kind": "request"}:
             third.judge(req, a, b, answers[i], "twin", "snapshot twins")
         else:
             t = answers[i]
-            passed = fault_result(t, *faults[i - twins][1:])
-            pairs = {"lean_third": passed and fault_result(a, *faults[i - twins][1:]),
-                     "core_third": passed and fault_result(b, *faults[i - twins][1:])}
-            failure = None if passed else ("SNAPSHOT_FAULT", f"synthetic fault {i - twins}: the third program "
-                                                             f"returned {json.dumps(t)[:300]}")
+            projected, fault, _ = third_program.project(req, t)
+            error = projected.get("error")
+            if fault:
+                failure = ("THIRD_PROJECTION", f"synthetic fault {i - twins}: {fault}")
+            elif (set(projected) != {"id", "error"} or not third_program.json_equal(projected["id"], req["id"])
+                    or not isinstance(error, dict) or set(error) != {"kind", "message"}
+                    or error["kind"] != "request" or not isinstance(error["message"], str)):
+                failure = ("SNAPSHOT_FAULT", f"synthetic fault {i - twins}: the third program returned "
+                                             f"{json.dumps(t)[:300]}, expected a request error")
+            else:
+                failure = None
+            pairs = {"lean_third": failure is None and fault_result(a, *faults[i - twins][1:]),
+                     "core_third": failure is None and fault_result(b, *faults[i - twins][1:])}
             third.record(req, "twin", third_program.Judgement("compared", pairs, failure), "snapshot twins",
                          {"oracle": a, "core": b, third.name: t})
 

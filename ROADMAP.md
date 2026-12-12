@@ -183,7 +183,8 @@ Adoption of the record establishes no result.
 [Design record 0018](docs/design/0018-auxpow-coinbase-branch-bound.md) defines a proposed revision of the header rules.
 From an activation height, a block is invalid if the coinbase branch of its AuxPoW has more than 30 hashes.
 Core at the pin bounds the chain branch at 30 hashes and has no bound for the coinbase branch.
-The record states one extension of the block level of a proposed revision, a copy of the header index path with the same test, the theorem targets and the evidence.
+The record states one extension of the block level of a proposed revision, and a copy of the header index path with the same test.
+It also states the theorem targets and the evidence.
 The test runs after the baseline header checks, so a header with a long branch is still folded before the rule rejects it.
 
 The maintainer adopted the record on 2026-12-12, with all 18 decisions of its section 13.

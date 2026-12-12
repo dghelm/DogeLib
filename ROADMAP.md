@@ -28,7 +28,7 @@ Steps 0 and 0b follow design record 0002: the first contributions adopt audited 
 
 ## Completed milestones
 
-Releases: `v0.1.0` at `7510cc9` ([docs/release-notes/0.1.0.md](docs/release-notes/0.1.0.md)), `v0.2.0` at `ea335a0` ([docs/release-notes/0.2.0.md](docs/release-notes/0.2.0.md)), `v0.3.0` at `038b223` ([docs/release-notes/0.3.0.md](docs/release-notes/0.3.0.md)) and `v0.4.0` at `91f3b63` ([docs/release-notes/0.4.0.md](docs/release-notes/0.4.0.md)).
+Releases: `v0.1.0` at `7510cc9` ([docs/release-notes/0.1.0.md](docs/release-notes/0.1.0.md)), `v0.2.0` at `ea335a0` ([docs/release-notes/0.2.0.md](docs/release-notes/0.2.0.md)), `v0.3.0` at `038b223` ([docs/release-notes/0.3.0.md](docs/release-notes/0.3.0.md)), `v0.4.0` at `91f3b63` ([docs/release-notes/0.4.0.md](docs/release-notes/0.4.0.md)) and `v0.5.0` at `c2283fe` ([docs/release-notes/0.5.0.md](docs/release-notes/0.5.0.md)).
 Each row below is complete. [COVERAGE.md](COVERAGE.md#operations) and `docs/coverage/` record per-operation evidence, and [SOUNDNESS.md](SOUNDNESS.md#what-the-proofs-say) links to theorem hypotheses and boundaries.
 
 | Milestone | Scope and recorded qualifiers | Evidence |
@@ -107,8 +107,8 @@ Adoption of the record establishes no result.
 ### The intent register
 
 [Design record 0014](docs/design/0014-intent-register.md) proposes a register that records, for each rule, its stated intent and whether Core's behaviour departs from it.
-It is proposed for maintainer review, and every decision of its section 10 is open.
-No stage has started, and the proposal establishes no result.
+The maintainer deferred the record.
+Every decision of its section 10 is open, no stage has started, and the proposal establishes no result.
 
 ### Light-client proofs
 
@@ -226,7 +226,7 @@ See [format stability](docs/oracle.md#format-stability).
 | SHA-256 provider | EthLib | Its `hash_eq_spec` relates the executable code to a separate FIPS 180-4 model. It needs only Lean core, so it is adapted, not required. | Step 0 build |
 | Proof-trust policy | EthLib's: standard axioms only, no tactic that trusts compiled code | See SOUNDNESS.md, C2 | Adopted |
 | btc-verified reuse form | Adaptation into DogeLib's layout, with provenance, not a dependency | Different toolchain, colocated proofs, and `bv_decide` steps | Step 0b, codec foundations, with Lean core and `Std` only |
-| Writing standard | EthLib's `WRITING.md` and checker, with DogeLib vocabulary | Follows the model project | Adopted |
+| Writing standard | EthLib's `WRITING.md` and checker, with DogeLib vocabulary | Follows the model project | Adopted. Maintainer, 2026-12-12: DogeLib keeps its own rules and closes the review of the EthLib rewrite `ad1185d6`. Only a concrete conflict reopens it. |
 | Oracle record format | JSON Lines, `dogelib-oracle/1`, in [docs/oracle.md](docs/oracle.md) | One request and one response per line, so a harness can keep the oracle open. Hashes in both byte orders, preimages, checker selection and legacy Script verification. | Maintainer, 2026-11-06: reset to `/1` and pre-release development policy. |
 | Oracle policy in 0.x | Consumers pin a release. Within an approved scope, additive operations and changes to existing operations get ordinary independent review. A change to an existing operation has `!`, a `BREAKING CHANGE:` footer and a release-notes entry. One format implementation per release. | Keeps routine oracle work out of the maintainer-only public-contract rule after 0.1.0. Core target, theorem weakening, trust assumptions and protocol semantics stay maintainer-only. A 1.0 stability promise is a later decision. | Maintainer, 2026-11-06 |
 | Core compatibility pin | Dogecoin Core `v1.14.9`, commit `e0a1c15` | The latest Core release on 2026-11-03 | Maintainer, 2026-11-03, issue #5 |
@@ -250,4 +250,3 @@ The EthLib pin audit leaves these follow-up tasks:
 
 - Port EthLib `d59f0e3a` (SHA-256 kernel evaluation) while preserving DogeLib's public APIs, theorem statements and SHA-1 reuse of padding and word reads.
 - Port EthLib `4f798a14` (RIPEMD-160 bounds proofs) while preserving the public `little32` and `compress` contracts and every existing theorem statement.
-- Review EthLib `ad1185d6` (writing guide and checker) separately, with an explicit decision about DogeLib's writing rules and vocabulary.

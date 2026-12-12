@@ -69,22 +69,22 @@ Per-area files under `docs/soundness/` state what each proof establishes, under 
 | Block validation and coin sets | [docs/soundness/blocks.md](docs/soundness/blocks.md) | Block subsidy, `CheckTransaction`, `CheckBlock`, version bits, contextual body, `ConnectBlock`, the inputs of an accepted block, issuance bounds, the five steps of `validateBlock`, a chain of blocks, and coin-set restriction |
 | Script execution | [docs/soundness/script.md](docs/soundness/script.md) | Instruction reading, execution state, signature code, script numbers, `EvalScript`, encodings, opcodes, `VerifyScript`, and worked properties, including malleability of a `scriptSig` |
 | Proposed revisions | [docs/soundness/proposals.md](docs/soundness/proposals.md) | Script and block frameworks, `RelativeLockTime`, `No64ByteTransactions`, and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime` |
-| Oracle and Core harness (B4) | [docs/soundness/oracle-and-harness.md](docs/soundness/oracle-and-harness.md) | Per-operation trust boundaries for `dogelib-oracle`, `dogelib-proposal-oracle`, `core-oracle`, `core-signer`, snapshots, the trap build, the rejection search and the replay on a node |
+| Oracle and Core harness (B4) | [docs/soundness/oracle-and-harness.md](docs/soundness/oracle-and-harness.md) | Per-operation trust boundaries for `dogelib-oracle`, `dogelib-proposal-oracle`, `core-oracle`, `core-signer`, snapshots and the trap build. Also the rejection search, the replay on a node and the comparison with a third program |
 
 ### What cannot be proved yet
 
 A `partial` definition, an `opaque` constant, or a definition that unfolds to one cannot be evaluated by the kernel.
 CONTRIBUTING.md says to avoid `partial` definitions in the specification library (*Specification code*), and requires explicit treatment of `opaque` (*Proofs*).
 
-At revision `b31b11a` of `main` (2026-12-10), the `ci` / `lean` job ran `lake exe check-decls` after `lake build --wfail` and `lake -d Refinement build --wfail`.
-The job is run 48646258590 of the `ci` workflow, and it reports:
+At revision `76510b4` of `main` (2026-12-12), the `ci` / `lean` job ran `lake exe check-decls` after `lake build --wfail` and `lake -d Refinement build --wfail`.
+The job is part of run 48957156534 of the `ci` workflow, and it reports:
 
 ```text
-check-decls: 14409 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
+check-decls: 14638 declarations under DogeLib and Refinement, 0 findings, 0 in the baseline, 0 new, 0 stale
 ```
 
 Under [`scripts/CheckDecls.lean`](scripts/CheckDecls.lean), that output covers the seven default roots (`DogeLib`, `DogeLib.Proofs`, `DogeLib.Exports`, `DogeLib.Proposals`, `DogeLib.Proposals.Proofs`, `DogeLib.Proposals.Exports`, and `Refinement`).
-It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 14,409 checked declarations under `DogeLib` and `Refinement`.
+It shows zero `partial`, `opaque`, `unsafe`, `extern`, `implemented_by`, `csimp`, or `reaches-opaque` findings across the 14,638 checked declarations under `DogeLib` and `Refinement`.
 The `reaches-opaque` check skips declarations in `Proofs` and `Exports` modules, `Repr` and `ToString` formatting helpers, and `initialize` helpers.
 It also exempts `System.Platform.getNumBits` reached from `Refinement`, and drops message arguments of `panicCore`, `panic`, `panicWithPos`, and `panicWithPosWithDecl`.
 For example, the `Exports` input loop uses Lean core's `partial` `repeat` (B4), and `Refinement` uses `System.Platform.getNumBits` for Rust `usize` (B6, C1).
@@ -669,9 +669,13 @@ The subsidy fixture holds block hashes without their headers, so no test repeats
 The fixtures of real mainnet blocks come from the maintainer's node, which the checks treat as untrusted ([README](tests/block/mainnet-blocks/README.md)).
 Each block is consistent with its own header: the header has the recorded hash, and the transactions have the Merkle root of the header.
 The manifest gives each block the label `pinned` or `linked`.
+
 A `pinned` block has a hash that a committed fixture or a Core checkpoint gives.
-If SHA-256 is collision resistant, that hash fixes the 80-byte header and every transaction ID.
-It does not fix the bytes of an AuxPoW payload or of witness data.
+If SHA-256 is collision resistant, that hash fixes the 80-byte header, and so the Merkle root of the header.
+The Merkle root does not fix the list of transactions under that assumption alone.
+`transactions_eq_of_merkleRoot_eq` applies to two lists that each start with a coinbase and set no mutation flag.
+It also allows a coinbase of 64 bytes at an inner node of the other tree, and that case is not a collision ([A4](#a4-idealisations)).
+The hash does not fix the bytes of an AuxPoW payload or of witness data.
 
 A `linked` block has no pinned hash: the 1,000 recent blocks of the 11,018 blocks.
 Its previous-hash field links it to the block below it in the fixture.

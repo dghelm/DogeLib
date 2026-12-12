@@ -3,7 +3,7 @@
 This file holds the per-operation trust boundaries of `dogelib-oracle`, `dogelib-proposal-oracle`, the Core harness, and the comparator scripts under Gap B4.
 See [SOUNDNESS.md](../../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries) for the general B4 policy and Gaps A to D, and [docs/oracle.md](../oracle.md) for the wire protocol.
 
-- **Scope**: JSON and hexadecimal adapters in `Exports` and `ProposalExports`, `harness/core/core_oracle.cpp`, `core-signer`, `scripts/compare_core.py`, and snapshot and forced-CSV comparisons. Also `scripts/campaign.py` with its rejection search, `core-oracle-trap` and `scripts/campaign_node_blocks.py`.
+- **Scope**: JSON and hexadecimal adapters in `Exports` and `ProposalExports`, `harness/core/core_oracle.cpp`, `core-signer`, `scripts/compare_core.py`, and snapshot and forced-CSV comparisons. Also `scripts/campaign.py` with its rejection search, `core-oracle-trap` and `scripts/campaign_node_blocks.py`. Also the third-program mode of the comparison drivers, in `scripts/third_program.py`.
 - **Adapter and harness code**: `DogeLib.Exports`, `DogeLib.Proposals.Exports`, `harness/core/*`, and `scripts/compare_*.py`.
 - **Key boundaries**: No theorem covers the JSON adapters, the Core harness, or file IO, and comparisons give finite evidence on sent inputs only (B4).
   Digests of coin sets and block hashes establish equal data only under collision resistance of double SHA-256 (A4).
@@ -335,3 +335,18 @@ A user of that evidence trusts these parts, and no theorem covers them:
 Agreement shows that both programs reject each sent case at one site, with one reason, score and code.
 It does not show that the inventory of paths or the table of sites is complete.
 It shows nothing about a request that the search did not send.
+
+## The comparison with a third program
+
+[The third program](../core-harness.md#the-third-program) is a mode of the comparison drivers.
+An implementation in another language declares its operations, and the driver compares each of its responses with the oracle and the Core harness.
+A user of that evidence trusts the drivers and `scripts/third_program.py`, and no theorem covers them.
+The comparison covers only the requests that the driver sent to the third program (B4).
+
+These limits apply to a summary of the format `dogelib-third-comparison/1`:
+
+- The tests of the mode use stand-ins. `scripts/test_third_program.py`, `scripts/test_third_drivers.py`, `scripts/test_third_ranges.py` and `scripts/test_third_corpus.py` run stand-in programs that answer with the responses of a reference or with planted faults. So they check the drivers and the comparator, not an independent implementation.
+- The status `complete` can include reference exclusions. It requires that no request is `unsupported_operation`, `not_run` or `unsupported_capability`, and that no property group is unavailable. A request counted as `reference_excluded` has no comparable reference result, and the third program does not get it. So a `complete` summary shows nothing about those requests.
+- Zero requests prove nothing about a declared operation. A declared operation that the workload does not hold has a row of zeros. The summary can still have the status `complete`. The driver can still end with status 0 when the third program answered requests of another operation.
+
+A user of the summary reads the counts of each operation that it needs, as [the summary](../core-harness.md#coverage-summary-and-exit-status) says.

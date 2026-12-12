@@ -95,6 +95,7 @@ class Release(unittest.TestCase):
                                 ('comparator-self-test', 'proposal-oracle'),
                                 ('third-program-self-test', 'proposal-oracle'),
                                 ('third-program-driver-self-test', 'mainnet-block-ranges'),
+                                ('third-program-range-self-test', 'mainnet-block-ranges'),
                                 ('campaign-proposal-search', 'build'),
                                 ('rejection-search', 'core-comparison'),
                                 ('kernel-replay', 'build')):
@@ -412,6 +413,7 @@ class Reports(unittest.TestCase):
             'impact-run-to-145-000': 'python3 -I scripts/impact_run.py run --range genesis-145000 --request build/impact/requests/genesis-145000/request.json --revision RelativeLockTime --activation 1 --output build/impact/runs/genesis-145000 .lake/build/bin/dogelib-proposal-oracle',
             'comparator-self-test': 'python3 -I scripts/test_compare_core.py .lake/build/bin/dogelib-oracle',
             'third-program-self-test': 'python3 -I scripts/test_third_program.py .lake/build/bin/dogelib-oracle',
+            'third-program-range-self-test': 'python3 -I scripts/test_third_ranges.py .lake/build/bin/dogelib-oracle build/core-harness build/mainnet-blocks/genesis-10000',
             'third-program-driver-self-test': 'python3 -I scripts/test_third_drivers.py .lake/build/bin/dogelib-oracle build/mainnet-blocks/genesis-10000',
             'writing-checker-tests': 'uv run --no-project --python 3.12 python -m unittest scripts/test_check_writing.py',
             'script-corpus-freshness': 'python3 -I scripts/convert_script_tests.py --check',

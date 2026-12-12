@@ -830,7 +830,7 @@ The request count of a full run stays the count of the references.
 
 ### Other drivers
 
-Four validation drivers take the same four arguments and write the same summary.
+Six validation drivers take the same four arguments and write the same summary.
 Each runs the third program after the references, on the request that the references got.
 A failure of a reference check still fails the run.
 
@@ -840,6 +840,8 @@ A failure of a reference check still fails the run.
 | `compare_subsidy_seeds.py` | `block.subsidy` | Each batch, at both heights. The subsidies must equal those of both references. The redraw counts and the Boost release of the summary stay those of the references. |
 | `replay_blocks.py` | `block.validate`, `block.subsidy` | The replay request, and the subsidy requests of the issuance bound in the phase `issuance`. The bound must hold on the third program's own total values. Without `block.subsidy`, the bound is unavailable. |
 | `compare_range.py` | `block.validate` | The range request. The third program must also accept every block, and its records must have the SHA-256 of `expected.json`. The property `records of the recorded run` records the result. |
+| `run_range.py` | `block.check`, `block.validate` | The `block.check` request of each block in the phase `block_check`, and the range request. The range response must meet the checks of the Core pass. Every block is accepted, the start is that of the snapshot manifest, and the end digest and the block records are those of the pass. In E1 and E2 the CSV states must also agree. The property `checks of the pass` records the result. The third program does not get the `coins_db` arguments of the harness. |
+| `snapshot_range.py` | `block.validate` | The range request, each changed snapshot in the phase `snapshot_faults` and each small request with its coins in a snapshot in the phase `twin`. The range response must meet the checks of the range, recorded in the property `checks of the range`. The pass of the harness and the requests with `coins_in_memory` are not sent. |
 
 In the third-program mode every program of these drivers starts through `scripts/children.py`, the references too.
 A signal stops the run at the next checkpoint, and every child is reaped.
@@ -888,5 +890,9 @@ A CI job must read the summary, and require its operations, its counts, its prop
 `scripts/test_third_program.py` tests the mode.
 Its stand-in third program is the wrapper of `scripts/test_compare_core.py` under the format `dogelib-oracle/1-third-stub`.
 The stand-in answers the projection of the harness, so the test checks the comparator and not an independent implementation.
-`scripts/test_third_drivers.py` tests the four validation drivers in the same way.
+
+`scripts/test_third_drivers.py` tests four of the validation drivers in the same way.
 Its replay and range cases cut heights 0 to 100 from the released fixture of heights 0 to 10,000.
+`scripts/test_third_ranges.py` tests `run_range.py` and `snapshot_range.py` with the Core harness.
+It runs the pass of the harness to height 9,200, and both drivers on heights 9,001 to 9,200 from the snapshot at 9,000.
+It also runs step 7 of `snapshot_range.py` alone, where a stand-in changes only the responses to the changed synthetic snapshots.

@@ -68,6 +68,7 @@
     "third-program-driver-self-test",
     "snapshot-range-short-form",
     "core-pass-self-test",
+    "third-program-range-self-test",
     "conformance-corpus-self-test",
     "negative-corpus-self-test",
     "negative-corpus-tools-self-test",

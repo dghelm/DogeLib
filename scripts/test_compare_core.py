@@ -269,6 +269,21 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
     elif mode == "pubkey_valid":
         mutate_first(responses, lambda r: "valid" in r.get("ok", {}),
                      lambda r: r["ok"].__setitem__("valid", not r["ok"]["valid"]))
+    elif mode in ("snapshot_fault_end", "snapshot_fault_start_only", "snapshot_fault_message"):
+        # The changed synthetic snapshots of scripts/snapshot_range.py, which all name one empty
+        # blocks file. Only their responses change.
+        synthetic = {r["id"] for r in requests if r["op"] == "block.validate"
+                     and str(r.get("blocks_file", "")).endswith("snapshot-fault-blocks.bin")}
+        for resp in responses:
+            if resp.get("id") not in synthetic:
+                continue
+            ok, error = resp.get("ok"), resp.get("error")
+            if mode == "snapshot_fault_end" and isinstance(ok, dict):
+                ok["set_digest_hex"] = "11" * 32
+            elif mode == "snapshot_fault_start_only" and isinstance(ok, dict):
+                resp["ok"] = {"start_set_digest_hex": ok["start_set_digest_hex"]}
+            elif mode == "snapshot_fault_message" and isinstance(error, dict) and error.get("kind") == "request":
+                error["message"] = "another message"
     elif mode == "version_bits_csv":
         # Another known state, so that only the comparison can find it.
         mutate_first(responses, lambda r: "csv" in r.get("ok", {}),

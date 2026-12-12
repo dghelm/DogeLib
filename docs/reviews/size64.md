@@ -97,6 +97,6 @@ The declared choices are documented:
 This section is an addendum, not part of the read.
 
 - The record is the last message of the reader.
-- The read has no finding. It covers the definitions at DogeLib `c580dc8`. The later definitions `BlockArgs`, `baselineValidate`, `revisedValidate`, `embedBaseline`, `baselineVerdict` and `RunsSizeTest` of `DogeLib/Proposals/No64ByteTransactions.lean` only name the two sides of the block-level theorems, and the read does not cover them.
+- The read has no finding. It covers the definitions at DogeLib `c580dc8`. `DogeLib/Proposals/No64ByteTransactions.lean` has six later definitions: `BlockArgs`, `baselineValidate`, `revisedValidate`, `embedBaseline`, `baselineVerdict` and `RunsSizeTest`. They only name the two sides of the block-level theorems, and the read does not cover them.
 - The reader did not fetch BIP 54, so the comparison with BIP 54 is with the one quoted sentence of its specification (SOURCES.md, P5).
 - The read confirms section 3.2 of design record 0017 by source inspection. The theorems `Transaction.encode_length_eq_64_iff`, `coinbase_size64` and `coinbase_size64_bip34` state the same content for the Lean codec.

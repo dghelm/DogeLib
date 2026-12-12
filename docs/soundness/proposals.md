@@ -409,7 +409,10 @@ Each block-level theorem holds for every verifier, pair of embeddings, pair of f
   If a check before `ConnectBlock` fails, the revision is the embedded result of `validateBlock`.
   If the checks pass and a transaction has 64 bytes, the revision rejects with `RevisionError.size64 i`, where `i` is the first such index.
   If the checks pass and no transaction has 64 bytes, the revision is the embedded result of `validateBlock`.
-  So the two verdicts of a block differ exactly when `validateBlock` accepts it and one of its transactions has 64 bytes.
+  In the second case `validateBlock` can accept the block, reject it, or give a result outside the model.
+  So acceptance differs exactly when `validateBlock` accepts a block and one of its transactions has 64 bytes.
+  The verdict also changes from unsupported to rejected in the second case, when `validateBlock` gives a result outside the model.
+  No other verdict changes.
 - `no64ByteTransactions_enforced`: if the active revision accepts a block, no transaction of the block has a base serialization of 64 bytes.
   The coinbase is a transaction of the block, and a block with the hash of the mainnet genesis block gets the test too.
 - `no64ByteTransactions_softFork`, **block-level**: the framework's `SoftFork` for the revision and `validateBlock`.

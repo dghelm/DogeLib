@@ -312,7 +312,9 @@ From the height 1,034,383, the coinbase `scriptSig` starts with the height, in 4
 `no64ByteTransactions_eq` states more: the result of the active revision on every block.
 The revision rejects a block with the index of its first transaction of 64 bytes, when the checks before `ConnectBlock` pass.
 On every other block it is the baseline.
-So the two verdicts differ exactly on a block that `validateBlock` accepts and that holds a transaction of 64 bytes.
+
+So acceptance differs exactly on a block that `validateBlock` accepts and that holds a transaction of 64 bytes.
+One more verdict changes: where the checks pass and `validateBlock` gives a result outside the model, the revision rejects such a block.
 
 Both witnesses are made blocks at height 145,000, and neither is a block of mainnet:
 

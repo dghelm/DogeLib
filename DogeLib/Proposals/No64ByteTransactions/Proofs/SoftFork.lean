@@ -84,8 +84,12 @@ The target `no64ByteTransactions_eq` of design record 0017, section 9.3: the who
 3. If the four checks pass and no transaction has 64 bytes, the revision is the embedded result of `validateBlock`.
 
 The checks are those of `validateBlock`, with the lock-time arguments of the context.
-In case 2, `validateBlock` can accept or reject the block: the revision does not run `ConnectBlock`.
-So a block has two different verdicts exactly when `validateBlock` accepts it and one of its transactions has 64 bytes.
+
+In case 2 the revision does not run `ConnectBlock`.
+There `validateBlock` can accept the block, reject it, or give a result outside the model.
+So acceptance differs exactly when `validateBlock` accepts a block and one of its transactions has 64 bytes.
+The verdict also changes from unsupported to rejected in case 2, when `validateBlock` gives a result outside the model.
+No other verdict changes.
 For every pair of embeddings, verifier, pair of flags, context, coin set and block.
 -/
 theorem no64ByteTransactions_eq (V : ValidateEmbedding ConnectRejection ConnectReason ρ' μ')
@@ -168,7 +172,7 @@ def sizeBlock (spk : Nat) : Block :=
   { header := witnessHeader
     vtx := ⟨[⟨sizeCoinbase spk, [WitnessStack.empty], rfl⟩], by simp⟩ }
 
-/-- The arguments of a witness: `sizeBlock spk` on the empty coin set, in the witness context, without the proof-of-work check and the Merkle check, and with an unavailable verifier. -/
+/-- The arguments of a witness: `sizeBlock spk` on the empty coin set, in the witness context. The proof-of-work check and the Merkle check are off, and the verifier is unavailable. -/
 def sizeArgs (spk : Nat) : BlockArgs :=
   { verify := witnessVerifier
     fCheckPOW := false

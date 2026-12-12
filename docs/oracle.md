@@ -1037,8 +1037,8 @@ It adds one argument to `block.validate`, with `blocks_hex` and with `blocks_fil
 
 | Field | Value |
 | --- | --- |
-| `name` | The name of a revision: `RelativeLockTime`. The test build also names `ExampleFaultyLocktime` and `ExampleVersionVerify`. |
-| `variant` | `corrected` or `faulty` for `ExampleFaultyLocktime`, and null for the two other revisions. |
+| `name` | The name of a revision: `RelativeLockTime` or `No64ByteTransactions`. The test build also names `ExampleFaultyLocktime` and `ExampleVersionVerify`. |
+| `variant` | `corrected` or `faulty` for `ExampleFaultyLocktime`, and null for each other revision. |
 | `activation_height` | A mainnet height from 0 to 2,147,483,646, or null for no activation. |
 
 The three fields are required, and any other field is a request error.
@@ -1053,6 +1053,16 @@ A transaction that fails the sequence locks of BIP 68 has the step `ConnectBlock
 The test has three results outside the model, with the verdict `unsupported` and one of the texts `RelativeLockTime: ancestorOutsideView`, `RelativeLockTime: coinAboveBlock` and `RelativeLockTime: heightOutOfDomain` in `reason`.
 A time lock on a coin needs the entries of `chain` down to ten below the block before the coin's block, or down to the genesis block.
 
+`No64ByteTransactions` is the proposed revision of [design record 0017](design/0017-no-64-byte-transactions.md).
+It has one rule: no transaction of a block has a base serialization of exactly 64 bytes.
+The runs of the record use the activation height 0, so the genesis block gets the test too.
+The test runs after the four checks before `ConnectBlock`, and before `ConnectBlock`.
+A rejection by the rule has the step `blockTxTest` and the text `size64` in `rule`.
+Its `tx` is the position of the first transaction of 64 bytes.
+
+Its `reject_reason`, `dos` and `reject_code` are null, because Core at the pin has no code of the rule.
+A block that fails one of the four checks has the result of that check, as in the baseline.
+
 `dogelib-oracle` has no such argument and returns a request error for it.
 Without the argument, the proposal executable writes the response of `dogelib-oracle`, byte for byte.
 `dogelib-proposal-oracle --version` prints the format with `"program": "dogelib-proposal-oracle"`.
@@ -1066,7 +1076,7 @@ Each block record gains the object `revised`, and no other field of the response
 | --- | --- |
 | `active` | Whether the revision is active at the height of the block. |
 | `verdict` | `accepted`, `rejected` or `unsupported`. |
-| `step` | For a rejection or an unsupported result, the check that gave it: `CheckBlockHeader`, `ContextualCheckBlockHeader`, `CheckBlock`, `ContextualCheckBlock` or `ConnectBlock`. |
+| `step` | For a rejection or an unsupported result, the check that gave it: `CheckBlockHeader`, `ContextualCheckBlockHeader`, `CheckBlock`, `ContextualCheckBlock` or `ConnectBlock`. A rejection by the rule of `No64ByteTransactions` has `blockTxTest`. |
 | `reject_reason` | For a rejection, Core's reject reason. For a script failure, the bracket holds the text of the revision's error. |
 | `dos`, `reject_code` | For a rejection, the denial-of-service score and the reject code. A script failure that is not mandatory has the score 0 and the code 64, as in the baseline record. |
 | `tx`, `input` | For a rejection that names them, the position of the transaction in the block and of the input in the transaction. `tx` is set for a `CheckTransaction` failure, a missing coin, a `CheckTxInputs` failure and a script failure. `input` is set for a script failure. |
@@ -1074,6 +1084,7 @@ Each block record gains the object `revised`, and no other field of the response
 | `mandatory` | For a script failure, false when the second run accepts. The second run uses the flags without `STANDARD_NOT_MANDATORY_VERIFY_FLAGS` and the same activation. |
 | `reason` | For an unsupported result, a text for the missing capability or the result outside the model. |
 | `changes_digest_hex` | For an acceptance, the digest of the coin changes of the revision's result. |
+| `rule` | Only in a `revised` object of `No64ByteTransactions`: `size64` for a rejection by the rule, and null otherwise. |
 
 A field that does not apply is null.
 A *changed block* is a block whose record has `valid` true and a `revised.verdict` of `rejected`, or `valid` false and a `revised.verdict` of `accepted`.
@@ -1097,6 +1108,8 @@ The context has the view `chain`, and the version-bits states that the baseline 
 | `lock_time_cutoff` | The lock-time cutoff that the revision gives the check: the median time past, or the time of the block. |
 
 The operation runs no header check before the body check.
+`No64ByteTransactions` changes no lock-time argument, and this operation does not run its test. So its `revised` object has the baseline verdict.
+
 `RelativeLockTime` reads the median time past of the view when it is active on an applicable block.
 A `chain` without that median gives `unsupported`: an invalid view, or a view with fewer entries than Core's median walk reads.
 So a request for this revision supplies the eleven predecessors, or every predecessor below height 11, as well as the entries that the baseline operation needs.

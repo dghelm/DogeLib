@@ -352,6 +352,28 @@ Proposals No64ByteTransactions: 13 cases of BIP 54 and 18 made transactions, 0 f
 The cases of BIP 54 are Bitcoin transactions.
 They test the size of a serialization, and they are no evidence about Dogecoin history.
 
+**A run on history.** Which blocks of mainnet does the rule reject?
+`scripts/size64_candidates.py` answers from the bytes of the blocks, without DogeLib code.
+It lists each block with a transaction of 64 bytes, and it counts the transactions of each size from 60 to 70 bytes.
+This command checks its committed count of the 17 rule-change blocks:
+
+```bash
+python3 -I scripts/size64_candidates.py --blocks tests/block/mainnet-blocks/rule-changes --check
+```
+
+```text
+rule-changes: heights 144998 to 3464752, 17 blocks, 674 transactions, 0 of 64 bytes, 0 candidate blocks
+```
+
+The proposal executable then runs the revision on a range, active from height 0, and `scripts/impact_run.py` compares the changed blocks with the list.
+Every changed block must be a candidate, and every candidate must be a changed block.
+CI runs heights 0 to 10,000 in this way.
+Those heights hold 155,931 transactions, none has 64 bytes, and no block changes.
+
+The result is a statement about those blocks.
+It says nothing about a later height or about an unconfirmed transaction, and an empty list is not a compatibility proof.
+The proof is `no64ByteTransactions_softFork`, and the run is evidence about history that the proof does not give.
+
 ## A property that the baseline violates: the duplicate Merkle leaf
 
 The first question asks whether DogeLib agrees with Core.

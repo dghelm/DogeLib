@@ -226,6 +226,16 @@ jobs:
           python3 -I scripts/impact_candidates.py --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --check
           time python3 -I scripts/impact_run.py run --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --revision RelativeLockTime --activation 1 --output build/impact/runs/genesis-10000 .lake/build/bin/dogelib-proposal-oracle
 
+      # Design record 0017, stage 3, exit condition 5: No64ByteTransactions
+      # active from height 0 on heights 0 to 10,000, with the request of the
+      # step above. The committed list has no candidate, so no block may change.
+      - name: size rule impact run, heights 0 to 10,000
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I scripts/impact_run.py request --range genesis-10000 --fixture build/mainnet-blocks/genesis-10000 --output build/impact/requests/genesis-10000
+          python3 -I scripts/size64_candidates.py --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --check
+          time python3 -I scripts/impact_run.py run --range genesis-10000 --request build/impact/requests/genesis-10000/request.json --revision No64ByteTransactions --activation 0 --output build/impact/runs/genesis-10000/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle
+
       # Design record 0011, stage 6, cases 1 and 2 of section 10.3 for both
       # examples on the short range, heights 9,001 to 10,000 from the snapshot
       # at 9,000. Without revision the proposal executable writes the bytes of
@@ -242,6 +252,15 @@ jobs:
             set -- $run
             time python3 -I scripts/impact_run.py run --range short --request build/impact/requests/short/request.json --revision "$1" --activation "$2" --output "build/impact/runs/short/${1%%/*}-$2" .lake/build/bin/proposal-test-oracle
           done
+
+      # Design record 0017, stage 3, exit condition 5: No64ByteTransactions
+      # active from height 0 on the short range, from the snapshot at 9,000.
+      - name: size rule impact run, short range
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I scripts/impact_run.py request --range short --fixture build/mainnet-blocks/genesis-10000 --harness build/core-harness/core-oracle --output build/impact/requests/short
+          python3 -I scripts/size64_candidates.py --range short --request build/impact/requests/short/request.json --check
+          time python3 -I scripts/impact_run.py run --range short --request build/impact/requests/short/request.json --revision No64ByteTransactions --activation 0 --output build/impact/runs/short/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle
 
   # Design record 0011, stage 5, exit condition 5: the oracle runs two ranges
   # of the conformance corpus from the released assets, and the checker

@@ -10,7 +10,8 @@ Usage:
   python3 -I scripts/impact_run.py check --range NAME --request FILE --revision NAME[/VARIANT]
       --activation HEIGHT|none --output DIR --response FILE [--baseline FILE] <proposal executable>
 
-The proposal executable is `dogelib-proposal-oracle` for `RelativeLockTime`. The two examples of
+The proposal executable is `dogelib-proposal-oracle` for `RelativeLockTime` and for
+`No64ByteTransactions` (design record 0017, section 10.3). The two examples of
 the framework, `ExampleVersionVerify` and `ExampleFaultyLocktime`, are not proposals for Dogecoin,
 and only the test build `proposal-test-oracle` names them. The examples run on the short range
 alone. Their recorded runs on the other ranges are history (docs/oracle.md).
@@ -39,7 +40,8 @@ fixture, and each block of a range must have the committed hash of its height.
 
 1. The candidate list `tests/proposals/impact/<NAME>.json` of scripts/impact_candidates.py is
    committed: git tracks it, and it has no change against `HEAD`. It names the blocks file of the
-   request by its SHA-256.
+   request by its SHA-256. For `No64ByteTransactions` the list is
+   `tests/proposals/no-64-byte-transactions/<NAME>.json` of scripts/size64_candidates.py.
 2. The baseline. Every block record has `valid` true, because every block is a block of mainnet.
    With `--baseline`, the response without the `revised` objects equals that recorded response of
    the same request by `dogelib-oracle`.
@@ -60,6 +62,10 @@ height and its hash, and `out_of_domain_at` null.
 It writes `summary.json` and `report.json` to DIR: the counts, the changed blocks with their heights,
 hashes, verdicts and reasons, and the unsupported results by reason. A changed block is a block
 whose two verdicts differ. An unsupported result is not a rejection.
+
+Each candidate of `No64ByteTransactions` has an expected rejection by the rule in its list. So in a
+run of that revision with activation height 0, every candidate is a changed block, and the run
+fails on a candidate that the revision accepts.
 
 The result of a run is a statement about the blocks of the range. The `revised` verdicts have no
 Core comparison (design record 0011, section 10.4). An empty report is not a compatibility proof.
@@ -92,7 +98,8 @@ PASS_RANGES = ("A", "B", "C", "D", "E1", "E2", "F", "H")
 RANGES = (*GENESIS, *FROM_GENESIS_SNAPSHOT, *PASS_RANGES)
 # The revisions of the runs: the two examples of design record 0011, section 10.3, which only the
 # test build `proposal-test-oracle` names, and the proposed revision of design record 0012.
-REVISIONS = {"ExampleVersionVerify": None, "ExampleFaultyLocktime/corrected": "corrected", "RelativeLockTime": None}
+REVISIONS = {"ExampleVersionVerify": None, "ExampleFaultyLocktime/corrected": "corrected", "RelativeLockTime": None,
+             "No64ByteTransactions": None}
 
 
 class ImpactError(Exception):
@@ -280,13 +287,15 @@ def check_response(answer: dict, request: dict, revision: dict, candidates: dict
                 raise ImpactError(f"height {r['height']}: the revision accepts with other coin changes")
         if changed(r):
             entry = {"height": r["height"], "hash": r["hash_display"], "baseline": "accepted", "revised": rev["verdict"],
-                     **{k: rev[k] for k in ("step", "reject_reason", "tx", "input", "script_error", "mandatory")}}
+                     **{k: rev[k] for k in ("step", "reject_reason", "tx", "input", "script_error", "mandatory")},
+                     **({"rule": rev["rule"]} if "rule" in rev else {})}
             if not r["valid"]:
                 raise ImpactError(f"height {r['height']}: the block goes from rejected to accepted")
             if r["height"] not in listed:
                 raise ImpactError(f"height {r['height']}: a changed block that is not a candidate: {json.dumps(entry)}")
             report["changed"].append(entry)
-            key = f"{rev['step']}: {rev['reject_reason']}"
+            # A rejection by a rule without a reject reason of Core is counted under its rule.
+            key = f"{rev['step']}: {rev['reject_reason'] if rev['reject_reason'] is not None else rev.get('rule')}"
             report["rejected_by_step"][key] = report["rejected_by_step"].get(key, 0) + 1
         expected = listed.get(r["height"], {}).get("expected")
         if expected is not None:
@@ -309,16 +318,17 @@ def run(args, log) -> int:
     activation = None if args.activation == "none" else int(args.activation)
     revision = {"name": name, "variant": REVISIONS[args.revision], "activation_height": activation}
     request = json.loads(Path(args.request).read_text())
-    path = impact_candidates.list_path(args.range)
+    path = impact_candidates.list_path(args.range, revision=name)
     commit = committed(path)
-    candidates = impact_candidates.load(args.range)
+    candidates = impact_candidates.load(args.range, revision=name)
+    listed = impact_candidates.entry(candidates, name)
     blocks_sha256 = file_sha256(Path(request["blocks_file"]))
     if candidates["blocks_sha256"] != blocks_sha256:
         raise ImpactError(f"the candidate list names the blocks file {candidates['blocks_sha256']}, not {blocks_sha256}")
     baseline = json.loads(Path(args.baseline).read_text()) if args.baseline else None
     body = {k: v for k, v in request.items() if k != "expected_end"}
     body = {**body, "id": f"impact-{args.range}", "revision": revision}
-    log(f"{args.range}: {args.revision}, activation {args.activation}, {candidates['revisions'][name]['candidate_blocks']} "
+    log(f"{args.range}: {args.revision}, activation {args.activation}, {listed['candidate_blocks']} "
         f"candidate blocks in {path.relative_to(ROOT)} at {commit[:12]}")
     if getattr(args, "response", None):
         answer, seconds = json.loads(Path(args.response).read_text()), None
@@ -328,7 +338,7 @@ def run(args, log) -> int:
     else:
         answer, seconds = replay_blocks.run(args.proposal_oracle, body, output / "response.json", None)
         log(f"{args.range}: the proposal executable took {seconds:.0f} seconds")
-    report = check_response(answer, request, revision, candidates["revisions"][name], baseline,
+    report = check_response(answer, request, revision, listed, baseline,
                             requested_blocks(request))
     summary = {"range": args.range, "revision": revision, "first": candidates["first"], "last": candidates["last"],
                "blocks_sha256": blocks_sha256, "coins_file": Path(request["coins_file"]).name if request.get("coins_file") else None,

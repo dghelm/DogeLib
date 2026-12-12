@@ -3,6 +3,7 @@ module
 public import DogeLib.Block.Exports.Validate
 public import DogeLib.Exports.Oracle
 public import DogeLib.Proposals.Framework.Block
+public import DogeLib.Proposals.No64ByteTransactions
 public import DogeLib.Proposals.RelativeLockTime
 
 /-!
@@ -31,7 +32,7 @@ The block record gains the object `revised`:
 | --- | --- |
 | `active` | Whether the revision is active at the height of the block. |
 | `verdict` | `accepted`, `rejected` or `unsupported`. |
-| `step` | For a rejection or an unsupported result, the name of the check: one of the five steps of `validateBlock`. A result of the transaction test of a revision has the step `ConnectBlock`. |
+| `step` | For a rejection or an unsupported result, the name of the check: one of the five steps of `validateBlock`. A result of the transaction test of a revision has the step `ConnectBlock`. A rejection by a test of extension E5 has the step `blockTxTest`. |
 | `reject_reason` | For a rejection, Core's reject reason. For a script failure, the bracket holds the text of the revision's error. A transaction that fails the sequence locks of `RelativeLockTime` has `bad-txns-nonfinal`. |
 | `dos`, `reject_code` | For a rejection, the denial-of-service score and the reject code. A script failure that is not mandatory has the score 0 and the code `0x40`, as in the baseline. |
 | `tx`, `input` | For a rejection that names them, the position of the transaction in the block and of the input in the transaction. A failure of the sequence locks names the transaction. |
@@ -39,6 +40,7 @@ The block record gains the object `revised`:
 | `mandatory` | For a script failure, false when the second run, without the flags that are not mandatory, accepts. |
 | `reason` | For an unsupported result, a text for the missing capability or the result outside the model. The three reasons of the sequence locks of `RelativeLockTime` are `RelativeLockTime: ancestorOutsideView`, `RelativeLockTime: coinAboveBlock` and `RelativeLockTime: heightOutOfDomain`. |
 | `changes_digest_hex` | For an acceptance, the digest of the coin changes of the revision's result. |
+| `rule` | Only in a `revised` object of `No64ByteTransactions`. For a rejection by the size rule, the text `size64`. Null otherwise. |
 
 A field that does not apply is null.
 An unsupported result is never a rejection. It says nothing about any verdict.
@@ -67,8 +69,9 @@ So a revision that reads the median time past of the view needs a view with that
 
 ## The revisions
 
-`dogelib-proposal-oracle` names one revision, `RelativeLockTime`.
-It is the revision of design record 0012, with its three rules: BIP 113, BIP 112 and BIP 68.
+`dogelib-proposal-oracle` names two revisions, `RelativeLockTime` and `No64ByteTransactions`.
+
+`RelativeLockTime` is the revision of design record 0012, with its three rules: BIP 113, BIP 112 and BIP 68.
 For `block.validate`, the transaction test of the revision reads the view `chain` of the block.
 
 A `revised` object names the rule of a rejection through its step and its reason.
@@ -76,6 +79,12 @@ The cutoff of BIP 113 has the step `ContextualCheckBlock` and the reason `bad-tx
 A sequence lock of BIP 68 has the step `ConnectBlock`, the reason `bad-txns-nonfinal` and the transaction.
 The opcode of BIP 112 has a script failure with its `script_error`.
 For `block.contextual_check_body`, the `revised` object holds the result of the lock-time cutoff alone, because that operation runs no script and connects no transaction.
+
+`No64ByteTransactions` is the revision of design record 0017, with one rule: no transaction of a block has a base serialization of exactly 64 bytes.
+A rejection by the rule has the step `blockTxTest`, the rule `size64` and, in `tx`, the position of the first transaction of 64 bytes.
+It has no reject reason, score or code, because Core at the pin has no code of the rule (design record 0017, decision 10).
+The test runs after the four checks before `ConnectBlock`, so a block that fails one of them has the result of that check.
+For `block.contextual_check_body`, the `revised` object has the baseline result, because that operation does not run the test.
 
 Every operation of this module takes the list of revisions as a parameter.
 The test executable `proposal-test-oracle` of `tests/ProposalExamples/Exports.lean` adds the two examples of the framework to `revisions`.
@@ -266,14 +275,53 @@ def relativeLockTimeFields :
     | .inr reason =>
       failureFields (some "ConnectBlock") none none none none none none (some (describeRelativeLockTimeReason reason))
 
+/-- `No64ByteTransactions` as a revision of the executable, with `coreVerifier`. It reads no context. -/
+def no64ByteTransactionsRevision :
+    BlockRevision ScriptError Unsupported No64ByteTransactions.ConnectRejection No64ByteTransactions.ConnectReason :=
+  No64ByteTransactions.blockRevision coreVerifier
+
+/--
+The embedding of the results of `No64ByteTransactions` into the failure fields of a `revised` object.
+A baseline result has the fields of `validateFields` and `connectFields`.
+A rejection by the size rule has the step `blockTxTest`, the position of the transaction and the field `rule` with the text `size64`.
+It has no reject reason, score or code (design record 0017, decision 10).
+-/
+def no64ByteTransactionsFields :
+    ValidateEmbedding No64ByteTransactions.ConnectRejection No64ByteTransactions.ConnectReason Fields Fields where
+  rejected := validateFields.rejected
+  unsupported := validateFields.unsupported
+  connect
+    | .inl (.script tx input mandatory e) =>
+      (connectFields ScriptError.description (reprStr : Unsupported → String)).script tx input mandatory e
+    | .inl e => (connectFields ScriptError.description (reprStr : Unsupported → String)).rejected e
+    | .inr (.size64 index) =>
+      failureFields (some "blockTxTest") none none (some index) none none none none ++ [("rule", .str "size64")]
+  connectUnsupported
+    | .scriptUnsupported u =>
+      (connectFields ScriptError.description (reprStr : Unsupported → String)).scriptUnsupported u
+    | e => (connectFields ScriptError.description (reprStr : Unsupported → String)).unsupported e
+
+/-- A hook whose `revised` object always has the field `rule`: null where the hook `hook` does not set it. -/
+def withRuleField (hook : BlockHook) : BlockHook := fun options ctx s b =>
+  let revised := hook options ctx s b
+  match revised.getObjVal? "rule" with
+  | .ok _ => revised
+  | .error _ => revised.setObjVal! "rule" .null
+
 /--
 The revisions that a request to `dogelib-proposal-oracle` can name, with `coreVerifier`.
-`RelativeLockTime` is the revision of design record 0012, with the rules of BIP 113, BIP 112 and BIP 68. It has no variant.
+`RelativeLockTime` is the revision of design record 0012, with the rules of BIP 113, BIP 112 and BIP 68.
+`No64ByteTransactions` is the revision of design record 0017, with the size rule.
+Neither has a variant.
 -/
 def revisions : List NamedRevision :=
   [⟨"RelativeLockTime", none,
       revisedHookWith relativeLockTimeRevision relativeLockTimeFields RelativeLockTime.connectEmbedding,
-      fun activation ctx b => revisedBody (relativeLockTimeRevision ctx) relativeLockTimeGuard activation ctx b⟩]
+      fun activation ctx b => revisedBody (relativeLockTimeRevision ctx) relativeLockTimeGuard activation ctx b⟩,
+    ⟨"No64ByteTransactions", none,
+      fun activation => withRuleField (revisedHookWith (fun _ => no64ByteTransactionsRevision)
+        no64ByteTransactionsFields No64ByteTransactions.connectEmbedding activation),
+      revisedBody no64ByteTransactionsRevision noGuard⟩]
 
 /-- The activation with the height `height` on mainnet, and no activation on any other network. -/
 def mainnetActivation (height : Option Nat) : Activation :=

@@ -3,6 +3,7 @@
 Each file `<NAME>.json` lists the candidate blocks of one range for the historical impact runs.
 The runs are case 2 of [design record 0011](../../../docs/design/0011-mainnet-ranges.md), section 10.3, and the counts of [design record 0012](../../../docs/design/0012-relative-lock-time.md), section 10.3.
 The lists are expectations for `scripts/impact_run.py`, and each list is committed before the runs of its range.
+The proposed revision `No64ByteTransactions` has lists of its own, in [`../no-64-byte-transactions/`](../no-64-byte-transactions/README.md).
 
 ## Content
 

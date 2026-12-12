@@ -52,6 +52,12 @@ counts of design record 0012, section 10.3, that need no coins of the oracle com
 Without --check, the script writes tests/proposals/impact/<NAME>.json. With --check, it fails when
 that file differs from the list that it computes. The lane commits each list before the run of the
 range, and scripts/impact_run.py refuses a list that is not committed.
+
+**Lists of another script.** The proposed revision `No64ByteTransactions` has lists of its own, in
+`tests/proposals/no-64-byte-transactions/`, which scripts/size64_candidates.py writes (design
+record 0017, section 10.3). This script writes no list of that revision. `list_path`, `load` and
+`entry` take the revision of a run: for `No64ByteTransactions` they give the file of that
+directory, and for each other revision the path and the list of this script.
 """
 
 import argparse
@@ -64,6 +70,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import fetch_blocks
+import size64_candidates
 from oracle_block_check import split_block
 
 FORMAT = "dogelib-impact-candidates/1"
@@ -369,15 +376,40 @@ def text_of(value: dict) -> str:
     return json.dumps(value, indent=2, sort_keys=True) + "\n"
 
 
-def list_path(name: str, lists: Path = LISTS) -> Path:
-    return lists / f"{name}.json"
+def own_lists(revision: str | None) -> bool:
+    """Whether the lists of the revision are those of scripts/size64_candidates.py."""
+    return revision == size64_candidates.REVISION
 
 
-def load(name: str, lists: Path = LISTS) -> dict:
-    value = json.loads(list_path(name, lists).read_text())
+def list_path(name: str, lists: Path | None = None, revision: str | None = None) -> Path:
+    """The candidate list of the range `name` for a run of `revision`.
+
+    Without `lists`, the directory is the one of the revision: `tests/proposals/no-64-byte-transactions`
+    for `No64ByteTransactions`, and `tests/proposals/impact` for each other revision and for no revision."""
+    if own_lists(revision):
+        return size64_candidates.list_path(name, size64_candidates.LISTS if lists is None else lists)
+    return (LISTS if lists is None else lists) / f"{name}.json"
+
+
+def load(name: str, lists: Path | None = None, revision: str | None = None) -> dict:
+    """The list at `list_path`, after the check of its format."""
+    path = list_path(name, lists, revision)
+    if own_lists(revision):
+        try:
+            return size64_candidates.load(name, path.parent)
+        except size64_candidates.SizeError as error:
+            raise CandidateError(str(error)) from None
+    value = json.loads(path.read_text())
     if value.get("format") != FORMAT or value.get("range") != name:
-        raise CandidateError(f"{list_path(name, lists)}: not a {FORMAT} list of the range {name}")
+        raise CandidateError(f"{path}: not a {FORMAT} list of the range {name}")
     return value
+
+
+def entry(value: dict, revision: str) -> dict:
+    """The candidates of `revision` in a loaded list: an object with `candidate_blocks` and `candidates`."""
+    if own_lists(revision):
+        return {"candidate_blocks": value["candidate_blocks"], "candidates": value["candidates"]}
+    return value["revisions"][revision]
 
 
 def main(argv=None) -> int:

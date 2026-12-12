@@ -25,9 +25,9 @@ env:
   # Dogecoin Core v1.14.9, the commit that SOURCES.md pins.
   CORE_PIN: e0a1c157791544e818c901bd9341896965afbf9d
 
-# The checks run in five jobs at the same time, each on its own runner. Each
-# job builds the oracle, and compare, csv-forced, and impact build the harness
-# from the shared cache.
+# The checks run in seven jobs at the same time, each on its own runner. Each
+# job builds the oracle. The jobs compare, third-ranges, csv-forced, impact and
+# size-impact build the harness from the shared cache.
 jobs:
   # The comparator's own failure paths. It needs the oracle, not the harness.
   self-test:

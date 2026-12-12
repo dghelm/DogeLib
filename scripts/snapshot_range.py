@@ -56,6 +56,14 @@ The short form of CI, on the released blocks of heights 0 to 10,000:
   python3 -I scripts/snapshot_range.py --start 9000 --end 10000 --output build/snapshot-range/short \\
       .lake/build/bin/dogelib-oracle build/core-harness/core-oracle build/mainnet-blocks/genesis-10000
 
+With --third PATH, --third-format LABEL, --third-ops OP[,OP...] and --third-summary FILE, a third
+program also answers the range request of step 4, the changed snapshots of step 6 and the small
+requests of step 7, when it declares `block.validate` (docs/core-harness.md, "The third program").
+It gets the portable requests: not the pass of step 2, which only the harness writes, and not
+`coins_in_memory`, which is a storage check of the oracle. Each response is compared with both
+programs, and the range response must also meet the checks of step 4. Every program then starts
+through scripts/children.py.
+
 Range S of the design record, outside CI, with the snapshot at height 145,000:
 
   taskset -c 8-11 nice -n 19 python3 -I scripts/snapshot_range.py --start 100000 --end 101000 \\
@@ -70,6 +78,7 @@ import hashlib
 import json
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 # Import the helpers beside this script, including under Python's isolated mode.
@@ -79,6 +88,7 @@ import oracle_block_validate as validate
 import replay_blocks
 from oracle_block_check import split_block
 from replay_blocks import ReplayError
+import third_program
 
 FORMAT = "dogelib-coins/1"
 MANIFESTS = Path(__file__).resolve().parent.parent / "tests" / "block" / "mainnet-blocks" / "snapshots"
@@ -86,6 +96,10 @@ MANIFESTS = Path(__file__).resolve().parent.parent / "tests" / "block" / "mainne
 # script: the recorded replay of mainnet to height 145,000, in which the oracle reached the set
 # from the empty set (docs/oracle.md, "Replay of mainnet to height 145,000").
 ANCHORS = {145000: (5094671, "b28411dc46135fd0f85c954a664866d4f610803f7d667c9d2032ddfd6c58716d")}
+# The time limit of one run of a third program when the driver has none.
+THIRD_TIMEOUT = 7 * 24 * 3600.0
+# The worker threads of step 6 count the third program's results one at a time.
+THIRD_LOCK = threading.Lock()
 
 
 def base_request(blocks: Path) -> dict:
@@ -203,8 +217,22 @@ def named_ids(blocks: list[bytes]) -> set[bytes]:
     return ids
 
 
+def third_one(third, req: dict, ours: dict, core: dict, agree: bool, phase: str, context: str, timeout) -> None:
+    """The third program on one request of a step, after the references, while its files exist."""
+    with THIRD_LOCK:
+        third.coverage.baseline(req["op"], phase, agree)
+    answers = third.run([req], timeout or THIRD_TIMEOUT, context) if third.ready and third.supports(req["op"]) else None
+    with THIRD_LOCK:
+        if not third.supports(req["op"]):
+            third.coverage.count(req["op"], phase, "unsupported_operation")
+        elif answers is None:
+            third.coverage.count(req["op"], phase, "not_run")
+        else:
+            third.judge(req, ours, core, answers[0], phase, context)
+
+
 def run_faults(oracle: str, harness: str, request: dict, manifest: dict, data: bytes, blocks: list[tuple[int, bytes]],
-               output: Path, jobs: int, timeout, log) -> int:
+               output: Path, jobs: int, timeout, log, third=None) -> int:
     """Step 6: the changed snapshots. Return the number of cases."""
     short = output / "fault-blocks.bin"
     short.write_bytes(b"".join(validate.file_record(height, raw) for height, raw in blocks))
@@ -227,6 +255,10 @@ def run_faults(oracle: str, harness: str, request: dict, manifest: dict, data: b
             with tempfile.TemporaryDirectory(dir=output) as scratch:
                 core, _ = replay_blocks.run(harness, req, Path(scratch) / "core.json", timeout)
                 ours, _ = replay_blocks.run(oracle, req, Path(scratch) / "oracle.json", timeout)
+            if third:
+                agree = (validate.compare(req, ours, core) is None if error is None
+                         else ours.get("error") == error == core.get("error"))
+                third_one(third, req, ours, core, agree, "snapshot_faults", f"fault {name}", timeout)
         if error is not None:
             for side, answer in (("oracle", ours), ("Core", core)):
                 if answer.get("error") != error:
@@ -263,7 +295,49 @@ def run_faults(oracle: str, harness: str, request: dict, manifest: dict, data: b
     return len(cases)
 
 
-def run_twins(oracle: str, harness: str, timeout, log) -> tuple[int, int]:
+def fault_result(answer: dict, error, digest) -> bool:
+    """Whether a response to a changed synthetic snapshot or request is its expected result."""
+    if error is None:
+        return isinstance(answer.get("ok"), dict) and answer["ok"].get("start_set_digest_hex") == digest
+    if error == {"kind": "request"}:
+        return isinstance(answer.get("error"), dict) and answer["error"].get("kind") == "request"
+    return answer.get("error") == error
+
+
+def third_twins(third, sent: list[dict], ours: list[dict], core: list[dict], twins: int, faults: list, timeout) -> None:
+    """Step 7 for the third program, while the snapshot files exist.
+
+    A request with its coins in a snapshot is judged against both programs. A changed synthetic
+    snapshot or request has an expected result, as in the reference check: the expected error, a
+    request error of any message, or a start digest."""
+    # The responses of run_stream carry the ids s0, s1, ... that it gave the requests.
+    named = [{**req, "id": f"s{i}"} for i, req in enumerate(sent)]
+    for i, (req, a, b) in enumerate(zip(named, ours, core)):
+        agree = (validate.compare(req, a, b) is None if i < twins
+                 else all(fault_result(r, *faults[i - twins][1:]) for r in (a, b)))
+        third.coverage.baseline(req["op"], "twin", agree)
+    chosen = [i for i, req in enumerate(named) if third.supports(req["op"])]
+    answers = third.run([named[i] for i in chosen], timeout, "snapshot twins") if third.ready else None
+    answers = dict(zip(chosen, answers)) if answers is not None else None
+    for i, (req, a, b) in enumerate(zip(named, ours, core)):
+        if not third.supports(req["op"]):
+            third.coverage.count(req["op"], "twin", "unsupported_operation")
+        elif answers is None:
+            third.coverage.count(req["op"], "twin", "not_run")
+        elif i < twins:
+            third.judge(req, a, b, answers[i], "twin", "snapshot twins")
+        else:
+            t = answers[i]
+            passed = fault_result(t, *faults[i - twins][1:])
+            pairs = {"lean_third": passed and fault_result(a, *faults[i - twins][1:]),
+                     "core_third": passed and fault_result(b, *faults[i - twins][1:])}
+            failure = None if passed else ("SNAPSHOT_FAULT", f"synthetic fault {i - twins}: the third program "
+                                                             f"returned {json.dumps(t)[:300]}")
+            third.record(req, "twin", third_program.Judgement("compared", pairs, failure), "snapshot twins",
+                         {"oracle": a, "core": b, third.name: t})
+
+
+def run_twins(oracle: str, harness: str, timeout, log, third=None) -> tuple[int, int]:
     """Step 7: the small requests with their coins in a snapshot, and the changed synthetic snapshots, in both programs."""
     requests = [req for _, group in validate.block_validate_sets() for req in group]
     with tempfile.TemporaryDirectory() as directory:
@@ -274,6 +348,8 @@ def run_twins(oracle: str, harness: str, timeout, log) -> tuple[int, int]:
         ours = replay_blocks.run_stream(oracle, sent, timeout)
         core = replay_blocks.run_stream(harness, sent, timeout)
         memory = replay_blocks.run_stream(oracle, [{**req, "coins_in_memory": True} for req, _ in twins], timeout)
+        if third:
+            third_twins(third, sent, ours, core, len(twins), faults, timeout or THIRD_TIMEOUT)
     for i, (req, expected) in enumerate(twins):
         if ours[i].get("ok") != expected or memory[i].get("ok") != expected:
             raise ReplayError(f"twin {i}: the oracle differs from the request with `coins`: {json.dumps(ours[i])[:300]}")
@@ -283,13 +359,7 @@ def run_twins(oracle: str, harness: str, timeout, log) -> tuple[int, int]:
             raise ReplayError(f"twin {i}: Core differs from the oracle: {json.dumps(core[i])[:300]}")
     for i, (req, error, digest) in enumerate(faults, start=len(twins)):
         for side, answer in (("oracle", ours[i]), ("Core", core[i])):
-            if error is None:
-                good = isinstance(answer.get("ok"), dict) and answer["ok"].get("start_set_digest_hex") == digest
-            elif error == {"kind": "request"}:
-                good = isinstance(answer.get("error"), dict) and answer["error"].get("kind") == "request"
-            else:
-                good = answer.get("error") == error
-            if not good:
+            if not fault_result(answer, error, digest):
                 raise ReplayError(f"synthetic fault {i - len(twins)}: {side} returned {json.dumps(answer)[:300]}")
     log(f"small requests: {len(twins)} with a snapshot agree in both programs and with coins_in_memory, "
         f"and {len(faults)} changed snapshots or requests give their expected results")
@@ -299,15 +369,18 @@ def run_twins(oracle: str, harness: str, timeout, log) -> tuple[int, int]:
 def snapshot_range(oracle: str, harness: str, fixtures: list[str], output: Path, start: int, end: int,
                    extra: list[int], manifests: Path = MANIFESTS, write_manifests: bool = False, reuse: bool = False,
                    jobs: int = 2, fault_blocks: int = 10, timeout=None, pins=None,
-                   log=lambda text: print(text, flush=True)) -> dict:
-    """Run the seven steps, and return the summary. Raise `ReplayError` on any failure."""
+                   log=lambda text: print(text, flush=True), third=None) -> dict:
+    """Run the seven steps, and return the summary. Raise `ReplayError` on a failure of the references.
+
+    With `third`, the third program also answers the requests of steps 4, 6 and 7. Its failures go to
+    its summary."""
     output.mkdir(parents=True, exist_ok=True)
     snapshots = sorted({start, *extra})
     last = max(end, snapshots[-1])
     blocks = output / fetch_blocks.BLOCKS_FILE
     hashes, sha256 = replay_blocks.gather(fixtures, last, blocks, pins)
     log(f"fixtures: heights 0 to {last}, every block pinned, SHA-256 {sha256}")
-    twins, synthetic = run_twins(oracle, harness, timeout, log)
+    twins, synthetic = run_twins(oracle, harness, timeout, log, third)
 
     passed = run_pass(harness, blocks, sha256, hashes, snapshots, end, output, reuse, timeout, log)
     end_set = passed["set_digests"][0]
@@ -341,23 +414,42 @@ def snapshot_range(oracle: str, harness: str, fixtures: list[str], output: Path,
     log(f"range: Core {core_seconds:.0f} seconds, oracle {oracle_seconds:.0f} seconds, "
         f"oracle with coins_in_memory {memory_seconds:.0f} seconds")
     failure = validate.compare(request, ours, core)
+
+    def range_fault(ok: dict) -> str | None:
+        """The first check of step 4 that the `ok` object of a range response fails, or None."""
+        if [r["hash_display"] for r in ok["blocks"] if r["valid"]] != hashes[start + 1:end + 1]:
+            return "range: the programs did not accept every block of the range"
+        if start_fault(ok, manifest):
+            return f"range: {start_fault(ok, manifest)}"
+        for field in ("set_digest_hex", "set_coins", "set_value"):
+            if ok[field] != end_set[field]:
+                return f"range: the end has {field} {ok[field]!r}, and the pass has {end_set[field]!r} at height {end}"
+        if strip(ok) != strip({"blocks": passed["blocks"][start + 1:end + 1]}):
+            return "range: the block records differ from those of the replay from the genesis block"
+        return None
+
+    if third:
+        third_ok = replay_blocks.third_validate(third, request, ours, core, failure is None,
+                                                timeout or THIRD_TIMEOUT, "range")
+        check = "checks of the range"
+        if third_ok is None:
+            third.coverage.property(check, "unavailable", "no passing block.validate response of the third program")
+        else:
+            fault = range_fault(third_ok)
+            if fault:
+                third.fail("RANGE", "range", f"{third.name}: {fault}")
+            third.coverage.property(check, "failed" if fault else "passed", (fault or "")[:200])
     if failure:
         raise ReplayError(f"range: {failure[1]}")
     ok = ours["ok"]
-    if [r["hash_display"] for r in ok["blocks"] if r["valid"]] != hashes[start + 1:end + 1]:
-        raise ReplayError("range: the programs did not accept every block of the range")
-    if start_fault(ok, manifest):
-        raise ReplayError(f"range: {start_fault(ok, manifest)}")
-    for field in ("set_digest_hex", "set_coins", "set_value"):
-        if ok[field] != end_set[field]:
-            raise ReplayError(f"range: the end has {field} {ok[field]!r}, and the pass has {end_set[field]!r} at height {end}")
-    if strip(ok) != strip({"blocks": passed["blocks"][start + 1:end + 1]}):
-        raise ReplayError("range: the block records differ from those of the replay from the genesis block")
+    fault = range_fault(ok)
+    if fault:
+        raise ReplayError(fault)
     if memory.get("ok") != ok:
         raise ReplayError("range: the oracle with coins_in_memory differs from the oracle on the named coins")
     log(f"range: heights {start + 1} to {end} agree, from {manifest['coins']} coins to {ok['set_coins']} coins")
 
-    faults = run_faults(oracle, harness, request, manifest, data, body[:fault_blocks], output, jobs, timeout, log)
+    faults = run_faults(oracle, harness, request, manifest, data, body[:fault_blocks], output, jobs, timeout, log, third)
     summary = {
         "start": start, "end": end, "blocks": len(body), "blocks_sha256": sha256,
         "snapshots": snapshots,
@@ -389,15 +481,28 @@ def main(argv=None) -> int:
     parser.add_argument("oracle")
     parser.add_argument("harness")
     parser.add_argument("fixtures", nargs="+", metavar="FIXTURE")
+    third_program.add_arguments(parser)
     args = parser.parse_args(argv)
     if not 0 <= args.start < args.end or any(height < 0 for height in args.snapshot):
         parser.error("the heights must satisfy 0 <= A < B")
     if args.jobs < 1 or args.fault_blocks < 1:
         parser.error("--jobs and --fault-blocks need a number from 1")
+    third = third_program.from_arguments(parser, args, "snapshot_range",
+                                         {"start": args.start, "end": args.end, "snapshots": args.snapshot})
+    if third and args.write_manifests:
+        parser.error("--write-manifests writes the committed manifests, and does not run a third program")
+    return third_program.guarded(third, lambda: run(args, third))
+
+
+def run(args, third) -> int:
+    """The steps of `main`; returns 1 when a check of the references failed, else 0."""
+    if third:
+        third.references = {"lean": {"program": args.oracle}, "core": {"program": args.harness}}
+        third.handshake(min(args.timeout or 120, 120))
     try:
         summary = snapshot_range(args.oracle, args.harness, args.fixtures, Path(args.output), args.start, args.end,
                                  args.snapshot, Path(args.manifests), args.write_manifests, args.reuse_pass, args.jobs,
-                                 args.fault_blocks, args.timeout)
+                                 args.fault_blocks, args.timeout, third=third)
     except ReplayError as error:
         print(f"FAIL: {error}")
         return 1

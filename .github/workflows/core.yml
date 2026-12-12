@@ -176,6 +176,26 @@ jobs:
         if: ${{ !cancelled() }}
         run: time python3 -I scripts/test_core_pass.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle build/core-harness/core-oracle-trap build/mainnet-blocks/genesis-10000
 
+  # The third-program mode of run_range.py and snapshot_range.py, with a
+  # stand-in third program, on heights 0 to 9,200 of the downloaded range. A
+  # job of its own: the drivers replay the range several times, which the
+  # compare job has no time for. The step takes about 12 minutes on a
+  # development machine.
+  third-ranges:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/core-setup
+
+      - name: fetch the mainnet block ranges
+        run: time python3 -I scripts/fetch_release_blocks.py
+
+      - name: third-program range self-test
+        run: time python3 -I scripts/test_third_ranges.py .lake/build/bin/dogelib-oracle build/core-harness build/mainnet-blocks/genesis-10000
+
   # The proposed revision against Core's dormant code. The replay of mainnet
   # heights 0 to 10,000 through the proposal oracle is most of this job.
   csv-forced:

@@ -36,6 +36,13 @@ works in six steps:
 6. It writes `summary.json` with the inputs, their SHA-256 values, the counts and the times.
 
 Run each range on one core at low priority, and register it in the lane's STATUS.md.
+
+With --third PATH, --third-format LABEL, --third-ops OP[,OP...] and --third-summary FILE, a third
+program also answers the `block.check` requests of step 3 and the range request of step 4, for
+the operations that it declares (docs/core-harness.md, "The third program"). It gets the portable
+request, without the harness's `coins_db` arguments. Its responses are compared with both programs,
+and its range response must also meet the checks of step 5. Every program then starts through
+scripts/children.py.
 """
 
 import argparse
@@ -55,9 +62,12 @@ import replay_blocks
 from fetch_blocks import display
 from oracle_block_check import block_request
 from replay_blocks import ReplayError
+import third_program
 
 ROOT = Path(__file__).resolve().parent.parent
 HASHES = ROOT / "tests" / "block" / "mainnet-blocks" / "ranges"
+# The time limit of one run of a third program. The references have none.
+THIRD_TIMEOUT = 7 * 24 * 3600.0
 # The CSV states of the ranges of the CSV window (design record 0011, stage 4): for the block after
 # the range start, and for the block after each period boundary inside the range.
 CSV_STATES = {"E1": ["defined", "started"], "E2": ["started", "failed"]}
@@ -98,9 +108,38 @@ def strip(records: list[dict]) -> list[dict]:
     return [{k: v for k, v in r.items() if k not in ("diagnostic", "set_digest_hex", "set_value")} for r in records]
 
 
+def range_fault(name: str, ok: dict, kept: list[str], manifest: dict, end_digest: dict, records: list[dict],
+                state: dict, window: bool) -> str | None:
+    """The first check of step 5 that the `ok` object of a range response fails, or None."""
+    if [r["hash_display"] for r in ok["blocks"] if r["valid"]] != kept or len(ok["blocks"]) != len(kept):
+        return f"range {name}: the programs did not accept every block"
+    if (ok["start_set_digest_hex"], ok["start_set_coins"]) != (manifest["set_digest_hex"], manifest["coins"]):
+        return f"range {name}: the start is not the manifest's"
+    for field in ("set_digest_hex", "set_coins", "set_value"):
+        if ok[field] != end_digest[field]:
+            return f"range {name}: the end has {field} {ok[field]!r}, and the pass has {end_digest[field]!r}"
+    if strip(ok["blocks"]) != strip(records):
+        return f"range {name}: the block records differ from those of the pass"
+    if window:
+        # Both programs report the states (compared above). They must be the expected ones, and at
+        # each boundary the state that the pass recorded.
+        states = ok["version_bits_states"]
+        if [s["csv"] for s in states] != CSV_STATES[name]:
+            return f"range {name}: the CSV states are {[s['csv'] for s in states]}, not {CSV_STATES[name]}"
+        for s in states:
+            recorded = state["version_bits"].get(str(s["height"]))
+            if recorded is not None and recorded != {"csv": s["csv"], "segwit": s["segwit"]}:
+                return f"range {name}: the state at {s['height']} is {s}, and the pass recorded {recorded}"
+    return None
+
+
 def run_range(name: str, state_dir: Path, fixture: Path, output: Path, oracle: str, harness: str,
               write_hashes: bool = False, cache_mb: int = 2048, log=lambda text: print(text, flush=True),
-              hashes: Path = HASHES, manifests: Path = MANIFESTS) -> dict:
+              hashes: Path = HASHES, manifests: Path = MANIFESTS, third=None) -> dict:
+    """Run the six steps, and return the summary. Raise `ReplayError` on a failure of the references.
+
+    With `third`, the third program also answers the requests of steps 3 and 4. Its failures go to
+    its summary, and a failure of the references still raises."""
     start, end = core_pass.RANGES[name]
     output.mkdir(parents=True, exist_ok=True)
     state = core_pass.load_state(state_dir / "state.json")
@@ -154,6 +193,13 @@ def run_range(name: str, state_dir: Path, fixture: Path, output: Path, oracle: s
     ours = replay_blocks.run_stream(oracle, checks, None)
     check_seconds = time.monotonic() - began
     core = replay_blocks.run_stream(harness, checks, None)
+    if third:
+        # The responses of run_stream carry the ids s0, s1, ... that it gave the requests.
+        sent = [{**r, "id": f"s{i}"} for i, r in enumerate(checks)]
+        for a, b in zip(ours, core):
+            third.coverage.baseline("block.check", "block_check",
+                                    bool(a.get("ok", {}).get("valid") and b.get("ok", {}).get("valid")))
+        third.compare_requests(sent, ours, core, "block_check", f"range {name} block.check", THIRD_TIMEOUT)
     for h, a, b in zip(heights, ours, core):
         if not a.get("ok", {}).get("valid") or not b.get("ok", {}).get("valid"):
             raise ReplayError(f"block.check at height {h}: oracle {json.dumps(a)[:200]}, Core {json.dumps(b)[:200]}")
@@ -190,29 +236,27 @@ def run_range(name: str, state_dir: Path, fixture: Path, output: Path, oracle: s
     if "ok" in core_answer:
         core_answer = {**core_answer, "ok": {k: v for k, v in core_answer["ok"].items() if not k.startswith("coins_db_")}}
     failure = validate.compare(request, ours_answer, core_answer)
+    end_digest = state["digests"][str(end)]
+    records = pass_records(state_dir, start + 1, end)
+    if third:
+        third_ok = replay_blocks.third_validate(third, request, ours_answer, core_answer, failure is None,
+                                                THIRD_TIMEOUT, f"range {name}")
+        check = "checks of the pass"
+        if third_ok is None:
+            third.coverage.property(check, "unavailable", "no passing block.validate response of the third program")
+        else:
+            fault = range_fault(name, third_ok, kept, manifest, end_digest, records, state, window)
+            if fault:
+                third.fail("RANGE", f"range {name}", f"{third.name}: {fault}")
+            third.coverage.property(check, "failed" if fault else "passed", (fault or "")[:200])
     if failure:
         raise ReplayError(f"range {name}: {failure[1]}")
     ok = ours_answer["ok"]
-    if [r["hash_display"] for r in ok["blocks"] if r["valid"]] != kept or len(ok["blocks"]) != len(kept):
-        raise ReplayError(f"range {name}: the programs did not accept every block")
-    if (ok["start_set_digest_hex"], ok["start_set_coins"]) != (manifest["set_digest_hex"], manifest["coins"]):
-        raise ReplayError(f"range {name}: the start is not the manifest's")
-    end_digest = state["digests"][str(end)]
-    for field in ("set_digest_hex", "set_coins", "set_value"):
-        if ok[field] != end_digest[field]:
-            raise ReplayError(f"range {name}: the end has {field} {ok[field]!r}, and the pass has {end_digest[field]!r}")
-    if strip(ok["blocks"]) != strip(pass_records(state_dir, start + 1, end)):
-        raise ReplayError(f"range {name}: the block records differ from those of the pass")
+    fault = range_fault(name, ok, kept, manifest, end_digest, records, state, window)
+    if fault:
+        raise ReplayError(fault)
     if window:
-        # Both programs report the states (compared above). They must be the expected ones, and at
-        # each boundary the state that the pass recorded.
         states = ok["version_bits_states"]
-        if [s["csv"] for s in states] != CSV_STATES[name]:
-            raise ReplayError(f"range {name}: the CSV states are {[s['csv'] for s in states]}, not {CSV_STATES[name]}")
-        for s in states:
-            recorded = state["version_bits"].get(str(s["height"]))
-            if recorded is not None and recorded != {"csv": s["csv"], "segwit": s["segwit"]}:
-                raise ReplayError(f"range {name}: the state at {s['height']} is {s}, and the pass recorded {recorded}")
         log(f"range {name}: CSV states {[(s['height'], s['csv']) for s in states]} in both programs")
     log(f"range {name}: agrees: from {manifest['coins']} coins to {ok['set_coins']} coins, end digest {ok['set_digest_hex']}")
 
@@ -245,10 +289,22 @@ def main(argv=None) -> int:
     parser.add_argument("--cache-mb", type=int, default=2048, metavar="MB")
     parser.add_argument("oracle")
     parser.add_argument("harness")
+    third_program.add_arguments(parser)
     args = parser.parse_args(argv)
+    third = third_program.from_arguments(parser, args, "run_range", {"range": args.range})
+    if third and args.write_hashes:
+        parser.error("--write-hashes writes the committed hash list, and does not run a third program")
+    return third_program.guarded(third, lambda: run(args, third))
+
+
+def run(args, third) -> int:
+    """The range of `main`; returns 1 when a check of the references failed, else 0."""
+    if third:
+        third.references = {"lean": {"program": args.oracle}, "core": {"program": args.harness}}
+        third.handshake(120)
     try:
         summary = run_range(args.range, Path(args.state), Path(args.fixture), Path(args.output), args.oracle,
-                            args.harness, args.write_hashes, args.cache_mb, hashes=Path(args.hashes))
+                            args.harness, args.write_hashes, args.cache_mb, hashes=Path(args.hashes), third=third)
     except (ReplayError, core_pass.PassError) as error:
         print(f"FAIL: {error}")
         return 1

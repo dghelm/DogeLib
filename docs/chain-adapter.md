@@ -1,0 +1,132 @@
+# `validateChain` and the adapter of `block.validate`
+
+Two Lean definitions derive the context of a block in a chain.
+`validateChain` (in `DogeLib.Block.ValidateChain`) derives it from a block index.
+The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it from the chain view of a run.
+No theorem relates the two ([SOUNDNESS](soundness/blocks.md#what-the-theorems-do-not-say)).
+
+The test program `chain-adapter-compare` runs both on the same input and compares what they derive.
+Its source is `tests/ChainAdapter.lean`.
+The program gives finite evidence about the inputs that it reads.
+It is not a theorem, and it does not run Dogecoin Core.
+
+## Commands
+
+```bash
+lake build --wfail chain-adapter-compare
+python3 -I scripts/fetch_release_blocks.py --range genesis-10000
+.lake/build/bin/chain-adapter-compare all build/mainnet-blocks/genesis-10000/blocks.bin 100
+```
+
+The last argument is the last height of the block comparison.
+The program ends with status 1 when a check fails.
+
+| Arguments | What runs |
+| --- | --- |
+| `blocks BLOCKS_BIN LAST` | The block comparison from height 0 to `LAST` |
+| `views` | The made views |
+| `all BLOCKS_BIN LAST` | Both |
+| `time chain BLOCKS_BIN LAST` | `validateChainStep` alone on the blocks, with its time in milliseconds |
+| `time adapter BLOCKS_BIN LAST` | `validateStep` alone on the blocks, with its time in milliseconds |
+
+## The block comparison
+
+The program reads mainnet blocks from height 0.
+For each block it runs `validateChainStep` on a `ChainState` and `validateStep` on a `ValidateRun`.
+Both paths get the same bytes, the read mode `allowWitness`, `fCheckPOW` and `fCheckMerkleRoot` true, and `coreVerifier`.
+The adjusted time is 2,000,000,000 for every block, and checkpoints are disabled.
+The adapter side gets a hook that writes the context of its `validateBlock` call.
+
+After each block, these values must be equal on the two sides:
+
+- The verdict, the height and the tip.
+- The states of CSV and SegWit: `versionBitsStateInIndex` and the states of `runStates`.
+- The context fields `adjustedTime`, `lastCheckpointHeight`, `csvActive`, `segwitActive` and `bip34Ancestor`.
+- The coin changes of the block, in order, as their tagged records. The digest of the block record must be the digest of the same list.
+- The coin set after the block, entry by entry.
+
+Two context fields differ by design.
+The program counts the blocks on which they are equal, and does not fail on them:
+
+- **The view.** `chainContext` gives `ancestorView`, which has at most 241 entries. The adapter gives every entry of the run. The program requires that the adapter's view is `ancestorChain` of the index, and that `ancestorView` is a prefix of it. `ancestorView_congr_chain` shows that `contextualCheckBlockHeader` gives one result on both.
+- **The median time past.** `chainContext` gives that of the predecessor. The adapter gives that of the aligned boundary, or 0 below the first period. `contextualCheckBlockBody` reads the field only with an active CSV state.
+
+A block that either path does not accept ends the comparison with a failure.
+
+## The made views
+
+No block of the fixture is in the CSV window, so the block comparison reaches one branch of the version-bits code.
+The made views reach the others.
+A made chain has periods of 10,080 blocks.
+All blocks of a period have one time, which is then the median time past at its boundary.
+Each period also has a count of blocks that signal CSV.
+No made chain passes a header check: the cases test the derivation of the states alone.
+
+The adapter side is `runStates` on a run with the made view.
+The index side is `versionBitsStateInIndex` on a made index, with the context of `chainContext`.
+Each case states the result of both sides.
+A person derived each result from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
+The comment of each case in the source gives the derivation.
+
+`S` is the start time of CSV and `T` is its timeout.
+A boundary is *in the gap* when its median time is from `S` to below `T`.
+
+| Case | Adapter | Index |
+| --- | --- | --- |
+| Both boundaries below `S` | `defined` | `defined` |
+| Two boundaries in the gap, no signal | `started` | `started` |
+| The gap, 9,575 signals in the last period | `started` | `started` |
+| The gap, 9,576 signals in the last period | `locked_in` | `locked_in` |
+| The gap, one period after the lock-in | `active` | `active` |
+| A boundary below `S` after a lock-in, then one in the gap | `started` | `started` |
+| A boundary at `T`, no signal | `failed` | `failed` |
+| A boundary at `T` after a lock-in | `failed` | `active` |
+| The first boundary at `S` | Error `first_period` | `started` |
+| A view from an anchor, without the median input of its boundary | Error `short_boundary_window` | Error `versionBitsBelowAnchor` |
+| A view from an anchor above the base of the walk | Request error | Error `versionBitsBelowAnchor` |
+| A view from an anchor, with its boundary at `T` | `failed` | Error `versionBitsBelowAnchor` |
+| The cache entry after the first walk in the gap | Height 30,239, `started` | `started` |
+| One more block after that walk: a cache hit | `started` | `started` |
+| A made cache entry with `locked_in` at the aligned boundary | `locked_in` | `started` |
+| A cache entry of the boundary before, then 9,576 signals | `locked_in` | `locked_in` |
+
+The cases show five differences between the two definitions:
+
+- **A timeout after a lock-in.** The shortcut of the adapter reads the last boundary alone, and gives `FAILED`. The full walk gives `ACTIVE`. `versionBits_shortcut` needs a chain in which no period has a signal. A mainnet header that passes `checkBlockHeader` does not signal (`versionBitsCondition_false_of_checkBlockHeader`).
+- **The first period.** With the first boundary at or after `S`, the adapter gives the error `first_period`. The full walk has a state.
+- **A view above an anchor.** The adapter gives the state of the shortcut from the boundary alone. `chainContext` gives `versionBitsBelowAnchor`, because its walk needs every entry down to height 0.
+- **The cache.** A hit returns the cached state without a walk. A run writes an entry only after its own walk of that boundary. The case with a made entry shows that the hit does not check the entry.
+- **An active state.** `runStates` gives `ACTIVE`, and `validateStep` then returns the error `outside_model` before its checks. `chainContext` gives a context with `csvActive` true.
+
+## A recorded run
+
+The run was at commit `76510b4` plus this program, with Lean `v4.36.0`, on a shared development machine at low priority.
+
+`all` with the last height 100 passed.
+Both paths accepted the 101 blocks, and every check of every block passed.
+The 16 made views gave the derived results.
+The block comparison took about 1 second on one core.
+The made views took about 42 seconds on four cores, most of it in the index side: each lookup in a `HeaderIndex` reads a list.
+
+`blocks` with the last height 2,000 also passed, in about 95 seconds.
+The final coin set has 4,162 coins.
+The view lengths differ from height 242, and the two median times differ from height 1.
+
+Each path alone, on one core:
+
+| Last height | `validateChainStep` | `validateStep` | Greatest resident memory |
+| --- | --- | --- | --- |
+| 100 | 0.4 s | 0.3 s | 92 MB and 93 MB |
+| 1,000 | 5.3 s | 2.6 s | 99 MB and 97 MB |
+| 2,000 | 23.3 s | 7.9 s | 121 MB and 120 MB |
+
+The time of `validateChainStep` grows faster than the number of blocks.
+For each block and each deployment, `versionBitsStateInIndex` walks the index to height 0.
+Each step of the walk is a list lookup.
+
+## What the program does not show
+
+- The fixture ends at height 10,000, below the first boundary at 10,079. So no real block has an aligned boundary, and no real block is in the CSV window.
+- The program compares accepted blocks. It does not compare the two paths on a block that one of them rejects.
+- The made views test the version-bits states. They do not run `validateBlock`.
+- Both paths call the same `validateBlock`, `checkBlockHeader` and `contextualCheckBlockHeader`. An error in one of these does not show.

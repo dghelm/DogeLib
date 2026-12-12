@@ -464,6 +464,8 @@ def third_group(third, name: str, group: dict, requests: list[dict], responses: 
         judgement, resp = judged[i]
         ok = third_program.project(request, resp)[0].get('ok')
         if judgement.outcome != 'compared' or not isinstance(ok, dict):
+            if case['case'] in sidecar:
+                third.coverage.property(SITES, 'unavailable', 'no compared result of the third program on the case')
             complete = False
             continue
         if case['case'] in sidecar:

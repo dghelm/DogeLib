@@ -670,7 +670,10 @@ def third_projection(mode: str, request: dict, resp: dict) -> None:
 
     By default it omits every optional field: the Lean diagnostics, the redraw counts and the
     preimages. Mode `third_metadata` keeps them, `third_boost` adds a Boost label to each subsidy
-    response, and the modes `third_bad_*` supply one malformed optional field."""
+    response, the modes `third_bad_*` supply one malformed optional field, and the modes
+    `third_declines*` decline requests (`decline`)."""
+    if mode.startswith("third_declines") and request["op"] in declined_operations() and decline(mode, request, resp):
+        return
     ok = resp.get("ok")
     if not isinstance(ok, dict):
         return
@@ -692,6 +695,43 @@ def third_projection(mode: str, request: dict, resp: dict) -> None:
         # One coin more or less in the first case, which stays in Core's range.
         value = int(ok["subsidies"][0])
         ok["subsidies"][0] = str(value - 100000000 if value > 200000000 else value + 100000000)
+
+
+# The number of requests of each operation that the modes `third_declines*` have seen in this run.
+SEEN = {}
+
+
+def declined_operations() -> list[str]:
+    """The operations whose requests the modes `third_declines*` decline: THIRD_DECLINE_OPS, or by
+    default three operations that are not Script operations."""
+    names = os.environ.get("THIRD_DECLINE_OPS")
+    return names.split(",") if names else ["block.check", "block.subsidy", "compactsize.read"]
+
+
+def decline(mode: str, request: dict, resp: dict) -> bool:
+    """Replace the response, also an error, with an unsupported answer, as a third program narrower
+    than the references gives it.
+
+    `third_declines` declines every second request of each operation of `declined_operations`, with
+    a reason on `compactsize.read` and without one on the others. `third_declines_all` declines each
+    of their requests. `third_declines_bad_reason` and `third_declines_extra` decline the first request
+    of `compactsize.read` with a reason that is not a string, or with another field. Returns whether
+    it declined the request."""
+    op = request["op"]
+    seen = SEEN[op] = SEEN.get(op, 0) + 1
+    ok = {"result": "unsupported"}
+    if mode == "third_declines":
+        if seen % 2:
+            return False
+        if op == "compactsize.read":
+            ok["reason"] = "outside the input domain of the third program"
+    elif mode in ("third_declines_bad_reason", "third_declines_extra"):
+        if op != "compactsize.read" or seen != 1:
+            return False
+        ok.update({"reason": 5} if mode == "third_declines_bad_reason" else {"cursor": 0})
+    resp.clear()
+    resp.update({"id": request["id"], "ok": ok})
+    return True
 
 
 def third_fault(mode: str, requests: list[dict], responses: list[dict]) -> None:

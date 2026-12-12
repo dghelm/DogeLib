@@ -489,6 +489,34 @@ def is_unsupported(resp: dict) -> bool:
     return isinstance(resp.get("ok"), dict) and resp["ok"].get("result") == "unsupported"
 
 
+# The operations whose unsupported answer has the reasons and fields of the Script adapter.
+SCRIPT_OPERATIONS = ("script.eval", "script.verify_legacy")
+
+
+def declined(req: dict, resp: dict) -> tuple[bool, str | None]:
+    """Whether a third response declines `req`, and the fault of its form or None.
+
+    A third program can decline one request of any declared operation with an `ok` object whose
+    `result` is `unsupported`. For `script.eval` and `script.verify_legacy` the answer has the
+    reasons and fields of the Script adapter (`oracle_script.validate_eval`). For every other
+    operation the response is `{"id": ..., "ok": {"result": "unsupported"}}`, with an optional
+    string `reason` in `ok`. A well-formed answer counts as `unsupported_capability`: no pair is
+    compared, and it shows nothing about the third program on that request."""
+    if not is_unsupported(resp):
+        return False, None
+    if req["op"] in SCRIPT_OPERATIONS:
+        from oracle_script import validate_eval
+        return True, validate_eval(req, resp, True)
+    ok = resp["ok"]
+    if set(resp) != {"id", "ok"}:
+        return True, "an unsupported answer has the fields id and ok only"
+    if not set(ok) <= {"result", "reason"}:
+        return True, "an unsupported answer has the fields result and reason only in ok"
+    if "reason" in ok and not isinstance(ok["reason"], str):
+        return True, "the reason of an unsupported answer must be a string"
+    return True, None
+
+
 def is_outside_model(resp: dict) -> bool:
     """True for the oracle's documented error `outside_model` of `block.validate` (docs/oracle.md)."""
     error = resp.get("error")
@@ -507,7 +535,17 @@ def judge(req: dict, lean: dict, core: dict, third: dict, compare, name: str = "
 
     `compare` is `compare_core.compare`, the reference comparison of an oracle response with a
     response in the Core projection. `core` is the harness's response to the request that the third
-    program also received. Returns a Judgement."""
+    program also received. Returns a Judgement.
+
+    An unsupported answer (`declined`) of a well-formed shape is `unsupported_capability`, and one
+    of another shape fails. The form is checked on the response as the third program wrote it,
+    before the projection removes any optional metadata."""
+    unsupported, fault = declined(req, third)
+    if unsupported:
+        if fault:
+            code = "SCRIPT_RESULT" if req["op"] in SCRIPT_OPERATIONS else "UNSUPPORTED"
+            return Judgement("compared", {"lean_third": False, "core_third": False}, (code, f"{name}: {fault}"))
+        return Judgement("unsupported_capability")
     projected, fault, notes = project(req, third)
     if fault:
         return Judgement("compared", {"lean_third": False, "core_third": False}, ("THIRD_PROJECTION", fault), notes)
@@ -518,13 +556,8 @@ def judge(req: dict, lean: dict, core: dict, third: dict, compare, name: str = "
         judgement = compare_subsidy(req, lean, core, projected, name)
         judgement.notes = notes
         return judgement
-    if req["op"] in ("script.eval", "script.verify_legacy"):
+    if req["op"] in SCRIPT_OPERATIONS:
         from oracle_script import validate_eval
-        if is_unsupported(projected):
-            error = validate_eval(req, projected, True)
-            if error:
-                return Judgement("compared", {"lean_third": False, "core_third": False}, ("SCRIPT_RESULT", f"{name}: {error}"), notes)
-            return Judgement("unsupported_capability", notes=notes)
         if is_unsupported(lean):
             # Lean supplies no verdict, so only Core and the third program are compared.
             error = validate_eval(req, projected, False) if "ok" in projected else None
@@ -848,12 +881,15 @@ class Third:
             self.coverage.property(name, "unavailable", "the third program did not answer")
             return
         self.coverage.add_work(op, phase, "seed_cases", sum(len(r["cases"]) for r in sent))
-        passed = True
+        passed, declined_any = True, False
         for s, x, y, t in zip(sent, lean_answers, core_answers, answers):
             judgement = self.judge(s, x, y, t, phase, f"issuance {req['id']}")
-            passed = passed and judgement.failure is None and judgement.outcome == "compared"
+            passed = passed and judgement.failure is None and judgement.outcome in ("compared", "unsupported_capability")
+            declined_any = declined_any or judgement.outcome == "unsupported_capability"
         if not passed:
             self.coverage.property(name, "failed", "the subsidies differ")
+        elif declined_any:
+            self.coverage.property(name, "unavailable", "the third program declined a subsidy request")
         elif validated is None:
             self.coverage.property(name, "unavailable", "no compared block.validate response of the third program")
         else:

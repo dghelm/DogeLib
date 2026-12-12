@@ -3,15 +3,18 @@
 Usage: python3 -I scripts/test_third_program.py [--jobs N] [<dogelib-oracle>]
 
 Without the oracle, the test checks the helper alone: the operation list against docs/oracle.md,
-the arguments, the projection of optional metadata, the accounting of unsupported results, the
-process faults of a third program, the exit status and the atomic summary.
+the arguments, the projection of optional metadata, the accounting of unsupported results and of
+declined requests of any operation, the process faults of a third program, the exit status and the
+atomic summary.
 
 With the oracle, it also runs scripts/compare_core.py --quick with a stand-in harness and a
 stand-in third program. Both are the wrapper of scripts/test_compare_core.py: the stand-in third
 program answers the Core projection of the oracle's responses under the format
 dogelib-oracle/1-third-stub, and fails on any request of an operation that it does not declare.
 This tests the comparator, not an independent implementation. Each case changes one response or
-the behaviour of the third program, and the comparison must give the expected result. The
+the behaviour of the third program, and the comparison must give the expected result. Some cases
+decline requests of operations that are not Script operations: the run is partial, and a declined
+request of another form fails. The
 adapter-limit and issuance paths, which --quick does not reach, run in this process on the same
 programs. One case runs the full stream with one request dropped: the request count of the
 references must fail with a third program that declares one operation.
@@ -207,6 +210,28 @@ def helper_tests(tmp: pathlib.Path) -> None:
           "a Lean-only unsupported result must compare Core and the third program alone")
     j = tp.judge(eval_req, lean_unsupported, accepted, rejected, compare_core.compare)
     check(j.pairs == {"core_third": False} and j.failure is not None, "a third verdict unlike Core's must fail")
+    # A Script unsupported answer in the generic form, without the reasons of the Script adapter, fails.
+    d = tp.judge(eval_req, accepted, accepted, {"id": 1, "ok": {"result": "unsupported"}}, compare_core.compare)
+    check(d.failure is not None and d.failure[0] == "SCRIPT_RESULT",
+          "a Script unsupported result without a reason of the Script adapter must fail")
+    # Any other declared operation: a third program may decline one request.
+    read_req = {"op": "compactsize.read", "bytes_hex": "fd"}
+    read_ok = {"id": 1, "ok": {"value": "1", "consumed": 1, "rest_hex": ""}}
+    for answer in ({"result": "unsupported"}, {"result": "unsupported", "reason": "outside its input domain"}):
+        d = tp.judge(read_req, read_ok, read_ok, {"id": 1, "ok": answer}, compare_core.compare)
+        check(d.outcome == "unsupported_capability" and not d.pairs and d.failure is None,
+              f"a declined request {answer} must count as unsupported_capability with no pair")
+    check_req = {"op": "block.check", "block_hex": "00"}
+    check_ok = {"id": 1, "ok": {"valid": True, "diagnostic": None}}
+    for answer, what in (({"id": 1, "ok": {"result": "unsupported", "reason": 5}}, "a reason that is not a string"),
+                         ({"id": 1, "ok": {"result": "unsupported", "consumed": 1}}, "another field in ok"),
+                         ({"id": 1, "ok": {"result": "unsupported", "diagnostic": None}}, "a diagnostic"),
+                         ({"id": 1, "ok": {"result": "unsupported"}, "note": "x"}, "another field beside ok")):
+        d = tp.judge(check_req, check_ok, check_ok, answer, compare_core.compare)
+        check(d.outcome == "compared" and d.failure is not None and d.failure[0] == "UNSUPPORTED"
+              and d.pairs == {"lean_third": False, "core_third": False},
+              f"a declined request with {what} must fail")
+    check(tp.declined(read_req, read_ok) == (False, None), "a verdict is not a declined request")
     check(compare_core.reference_excluded(refused_set()[0]), "a harness refusal must be reference_excluded")
     coverage = tp.Coverage(["script.eval", "hash.sha1"])
     coverage.count("script.eval", "stream", "unsupported_capability")
@@ -522,6 +547,34 @@ def driver_cases(tmp: pathlib.Path, oracle: str) -> list:
         return None
 
     @case
+    def declines():
+        # A third program narrower than the references declines every second request of three
+        # operations that are not Script operations.
+        result, doc = run("declines", "third_declines", DECLARED)
+        if result.returncode != 0 or doc is None or doc["status"] != "partial" or doc["baseline_failed"] or doc["failures"]:
+            return f"declines: {tail(result)}"
+        for op in ("block.check", "block.subsidy", "compactsize.read"):
+            row = doc["operations"][op]["phases"]["stream"]
+            if (not row["unsupported_capability"] or not row["compared"] or row["failed"]
+                    or row["pairs"]["lean_third"]["compared"] != row["compared"]
+                    or row["pairs"]["core_third"]["compared"] != row["compared"]):
+                return f"declines: {op} {row}"
+        return None
+
+    expect("declines_bad_reason", "third_declines_bad_reason", "UNSUPPORTED")
+    expect("declines_extra", "third_declines_extra", "UNSUPPORTED")
+
+    @case
+    def declines_all():
+        # Every request declined: no compared result, so the run fails.
+        result, doc = run("declines_all", "third_declines_all", ["compactsize.read"])
+        row = doc["operations"]["compactsize.read"] if doc else {}
+        if (result.returncode != 1 or "FAIL THIRD_EMPTY" not in result.stdout or doc["status"] != "failed"
+                or row.get("compared") or not row.get("unsupported_capability") or doc["baseline_failed"]):
+            return f"declines all: {tail(result)} {row}"
+        return None
+
+    @case
     def all_unsupported():
         # Only operations that the workload holds no comparable request of: no third pass.
         result, doc = run("all_unsupported", "none", ["block.version_bits_state"])
@@ -611,6 +664,18 @@ def auxiliary_tests(tmp: pathlib.Path, oracle: str) -> None:
         row = t.coverage.operations()["script.eval"]["phases"]["adapter_limits"]
         check(not baseline and row["compared"] > 0 and (row["failed"] > 0) == failing and bool(t.failures) == failing,
               f"adapter limits {mode}: {row}, {t.failures[:1]}")
+    # A declined adapter-limit request of script.read_op, an operation outside the Script rule.
+    os.environ.update(THIRD_DECLINE_OPS="script.read_op", THIRD_STUB_OPS=",".join([*DECLARED, "script.read_op"]))
+    try:
+        t = third("third_declines_all", [*DECLARED, "script.read_op"])
+        with contextlib.redirect_stdout(quiet):
+            baseline = compare_core.compare_adapter_limits(oracle, core, 300, t)
+    finally:
+        del os.environ["THIRD_DECLINE_OPS"]
+        os.environ["THIRD_STUB_OPS"] = ",".join(DECLARED)
+    row = t.coverage.operations()["script.read_op"]["phases"]["adapter_limits"]
+    check(not baseline and row["unsupported_capability"] == row["available"] > 0 and not row["compared"] and not t.failures,
+          f"adapter limits: a declined request must count as unsupported_capability: {row}, {t.failures[:1]}")
     t = third("none", ["compactsize.read"])
     with contextlib.redirect_stdout(quiet):
         compare_core.compare_adapter_limits(oracle, core, 300, t)
@@ -622,7 +687,8 @@ def auxiliary_tests(tmp: pathlib.Path, oracle: str) -> None:
     requests = [{**r, "id": f"g{i}"} for i, r in enumerate(dict(block_validate_sets())["block.validate genesis chain"])]
     ours = tp.run_stream(oracle, requests, 300)
     for mode, ops, state in (("none", DECLARED, "passed"), ("third_subsidy", DECLARED, "failed"),
-                             ("none", ["block.validate"], "unavailable"), ("none", ["block.subsidy"], "unavailable")):
+                             ("none", ["block.validate"], "unavailable"), ("none", ["block.subsidy"], "unavailable"),
+                             ("third_declines_all", DECLARED, "unavailable")):
         t = third(mode, ops)
         for r, a in zip(requests, ours):
             if "block.validate" in ops:
@@ -633,7 +699,8 @@ def auxiliary_tests(tmp: pathlib.Path, oracle: str) -> None:
         row = t.coverage.operations()["block.subsidy"]["phases"]["issuance"]
         # The second request has the genesis block alone, whose bound holds with no subsidy request.
         check(not baseline and state in states and (state == "passed") == (states == {"passed"})
-              and (row["failed"] > 0) == (mode == "third_subsidy"),
+              and (row["failed"] > 0) == (mode == "third_subsidy")
+              and (row["unsupported_capability"] > 0) == (mode == "third_declines_all"),
               f"issuance {mode} {ops}: {states} {row}")
     print("ok   adapter limits and issuance of a third program")
 

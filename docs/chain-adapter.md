@@ -45,6 +45,12 @@ After each block, these values must be equal on the two sides:
 - The coin changes of the block, in order, as their tagged records. The digest of the block record must be the digest of the same list.
 - The coin set after the block, entry by entry.
 
+Some of these comparisons cannot fail on blocks of low height.
+Both sides get one constant adjusted time, and checkpoints are disabled, so the checkpoint height is `none` on both.
+Below height 1,034,383 the BIP34 ancestor is `none`, and below the first boundary both flags are false and both states are `DEFINED`.
+On such blocks seven comparisons can fail.
+They are the verdict, the height, the tip, the view relation, the coin changes, the digest and the coin set.
+
 Two context fields differ by design.
 The program counts the blocks on which they are equal, and does not fail on them:
 
@@ -92,7 +98,7 @@ A boundary is *in the gap* when its median time is from `S` to below `T`.
 
 The cases show five differences between the two definitions:
 
-- **A timeout after a lock-in.** The shortcut of the adapter reads the last boundary alone, and gives `FAILED`. The full walk gives `ACTIVE`. `versionBits_shortcut` needs a chain in which no period has a signal. A mainnet header that passes `checkBlockHeader` does not signal (`versionBitsCondition_false_of_checkBlockHeader`).
+- **A timeout after a lock-in.** The shortcut of the adapter reads the last boundary alone, and gives `FAILED`. The full walk gives `ACTIVE`. `versionBits_shortcut` needs a chain in which no period has a signal. A mainnet header that passes `checkBlockHeader` does not signal (`versionBitsCondition_false_of_checkBlockHeader`). `acceptBlockHeader` checks every header for both values of `fCheckPOW`, so no chain that `validateChain` accepts from the genesis block reaches this case. The adapter can reach it without `validateChain`: by a made `chain` argument with versions, or with `check_pow` false, where `validateBlock` does not call `checkBlockHeader`. The guide of the oracle states the shortcut without a condition ([docs/oracle.md](oracle.md)). So the case is a possible difference between the oracle and Dogecoin Core, whose walk can give `ACTIVE` there. Issue #288 tracks it. No one ran the Core harness on such a request.
 - **The first period.** With the first boundary at or after `S`, the adapter gives the error `first_period`. The full walk has a state.
 - **A view above an anchor.** The adapter gives the state of the shortcut from the boundary alone. `chainContext` gives `versionBitsBelowAnchor`, because its walk needs every entry down to height 0.
 - **The cache.** A hit returns the cached state without a walk. A run writes an entry only after its own walk of that boundary. The case with a made entry shows that the hit does not check the entry.
@@ -107,6 +113,10 @@ Both paths accepted the 101 blocks, and every check of every block passed.
 The 16 made views gave the derived results.
 The block comparison took about 1 second on one core.
 The made views took about 42 seconds on four cores, most of it in the index side: each lookup in a `HeaderIndex` reads a list.
+
+The reviewer ran the same command on four cores at low priority, while the machine had other work.
+That run took 1 minute 56 seconds, and its greatest resident memory was 358 MB.
+Expect about 2 minutes and 360 MB.
 
 `blocks` with the last height 2,000 also passed, in about 95 seconds.
 The final coin set has 4,162 coins.
@@ -128,5 +138,7 @@ Each step of the walk is a list lookup.
 
 - The fixture ends at height 10,000, below the first boundary at 10,079. So no real block has an aligned boundary, and no real block is in the CSV window.
 - The program compares accepted blocks. It does not compare the two paths on a block that one of them rejects.
+- After a rejected block the two paths go on in different ways. `validateStep` records the rejection and reads the next block, and `validateChain` stops. The program does not test a list with a rejected block.
+- On heights 0 to 2,000 five kinds of value are constant or `none` on both sides. They are the adjusted time, the checkpoint height, the two flags, the two states and the BIP34 ancestor. Their agreement there tests little.
 - The made views test the version-bits states. They do not run `validateBlock`.
 - Both paths call the same `validateBlock`, `checkBlockHeader` and `contextualCheckBlockHeader`. An error in one of these does not show.

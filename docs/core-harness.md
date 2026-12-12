@@ -730,7 +730,7 @@ The third program implements some operations of [the protocol](oracle.md#operati
 The references keep every check and every count of the driver.
 The third program gets only requests of its declared operations, and the driver compares each of its responses with both references.
 `scripts/third_program.py` holds the parts that the drivers share.
-In this revision, `scripts/compare_core.py` has the mode.
+In this revision, `scripts/compare_core.py` and the four validation drivers of [other drivers](#other-drivers) have the mode.
 
 Give these four arguments together:
 
@@ -828,6 +828,25 @@ When the oracle is unsupported and the third program gives a verdict, only `core
 
 The request count of a full run stays the count of the references.
 
+### Other drivers
+
+Four validation drivers take the same four arguments and write the same summary.
+Each runs the third program after the references, on the request that the references got.
+A failure of a reference check still fails the run.
+
+| Driver | Operation | Third-program checks |
+| --- | --- | --- |
+| `compare_version_bits_walk.py` | `block.version_bits_state` | Each boundary of the walk, and each case of `--self-test`. The response must give both known states and equal both references. In the self-test it must also equal the expected states. The mode does not fetch headers. |
+| `compare_subsidy_seeds.py` | `block.subsidy` | Each batch, at both heights. The subsidies must equal those of both references. The redraw counts and the Boost release of the summary stay those of the references. |
+| `replay_blocks.py` | `block.validate`, `block.subsidy` | The replay request, and the subsidy requests of the issuance bound in the phase `issuance`. The bound must hold on the third program's own total values. Without `block.subsidy`, the bound is unavailable. |
+| `compare_range.py` | `block.validate` | The range request. The third program must also accept every block, and its records must have the SHA-256 of `expected.json`. The property `records of the recorded run` records the result. |
+
+In the third-program mode every program of these drivers starts through `scripts/children.py`, the references too.
+A signal stops the run at the next checkpoint, and every child is reaped.
+`compare_subsidy_seeds.py` then keeps one process of each program in each worker.
+Its option `--timeout` limits each answer of a program, 3,600 seconds by default.
+In this mode a worker ends after one job.
+
 ### Coverage, summary and exit status
 
 For each operation and phase, the coverage partitions the requests:
@@ -868,3 +887,5 @@ A CI job must read the summary, and require its operations, its counts, its prop
 `scripts/test_third_program.py` tests the mode.
 Its stand-in third program is the wrapper of `scripts/test_compare_core.py` under the format `dogelib-oracle/1-third-stub`.
 The stand-in answers the projection of the harness, so the test checks the comparator and not an independent implementation.
+`scripts/test_third_drivers.py` tests the four validation drivers in the same way.
+Its replay and range cases cut heights 0 to 100 from the released fixture of heights 0 to 10,000.

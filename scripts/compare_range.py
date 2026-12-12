@@ -21,6 +21,11 @@ range's blocks. The script works in four steps:
 4. Both programs must accept every block. The block records without `set_digest_hex` and
    `set_value` must have the SHA-256 of `expected.json`: the records of the recorded run from the
    whole snapshot. So the restricted coins give the verdicts and coin changes of that run.
+
+With --third PATH, --third-format LABEL, --third-ops OP[,OP...] and --third-summary FILE, a third
+program also runs the request when it declares `block.validate` (docs/core-harness.md, "The third
+program"). Its response is compared with both references. It must also accept every block, and its
+records must have the SHA-256 of `expected.json`.
 """
 
 import argparse
@@ -36,6 +41,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import fetch_blocks
 import oracle_block_validate as validate
 import replay_blocks
+import third_program
 
 NOT_COMPARED = ("diagnostic", "set_digest_hex", "set_value")
 
@@ -73,8 +79,29 @@ def check_sums(range_dir: Path, request_file: Path) -> None:
             raise RangeError(f"{path}: SHA256SUMS mismatch")
 
 
+def third_range(third, req: dict, ours: dict, core: dict, agree: bool, expected: dict, count: int,
+                timeout: float | None) -> None:
+    """The third program on the range request: both references, every block accepted, and the
+    records of the recorded run."""
+    name = "records of the recorded run"
+    ok = replay_blocks.third_validate(third, req, ours, core, agree, timeout, "range")
+    if ok is None:
+        third.coverage.property(name, "unavailable", "no passing block.validate response of the third program")
+        return
+    blocks = ok.get("blocks")
+    if not isinstance(blocks, list) or len(blocks) != count or not all(r.get("valid") is True for r in blocks):
+        third.fail("RANGE", "range", f"{third.name} did not accept every block")
+        third.coverage.property(name, "failed", "a block is not accepted")
+    elif records_sha256(blocks) != expected["records_sha256"]:
+        third.fail("RANGE", "range", f"the block records of {third.name} have the SHA-256 {records_sha256(blocks)}, "
+                                     f"and the recorded run {expected['records_sha256']}")
+        third.coverage.property(name, "failed", "another SHA-256 of the records")
+    else:
+        third.coverage.property(name, "passed")
+
+
 def compare_range(range_dir: Path, fixture: Path, oracle: str, harness: str, log=print,
-                  request_file: Path | None = None) -> dict:
+                  request_file: Path | None = None, third=None, timeout: float | None = None) -> dict:
     request_file = request_file or range_dir / "request.json"
     check_sums(range_dir, request_file)
     request = json.loads(request_file.read_text())
@@ -100,6 +127,8 @@ def compare_range(range_dir: Path, fixture: Path, oracle: str, harness: str, log
         core, _ = replay_blocks.run(harness, req, Path(scratch) / "core.json", None)
         core_seconds = time.monotonic() - began
     failure = validate.compare(req, ours, core)
+    if third:
+        third_range(third, req, ours, core, failure is None, expected, len(heights), timeout)
     if failure:
         raise RangeError(failure[1])
     if "ok" not in ours:
@@ -125,10 +154,20 @@ def main(argv=None) -> int:
     parser.add_argument("--blocks", required=True, metavar="FIXTURE")
     parser.add_argument("oracle")
     parser.add_argument("harness")
+    third_program.add_arguments(parser)
     args = parser.parse_args(argv)
+    third = third_program.from_arguments(parser, args, "compare_range", {"range_dir": args.range_dir})
+    return third_program.guarded(third, lambda: run(args, third))
+
+
+def run(args, third) -> int:
+    """The comparison of `main`; returns 1 when a check of the references failed, else 0."""
+    if third:
+        third.references = {"lean": {"program": args.oracle}, "core": {"program": args.harness}}
+        third.handshake(120)
     try:
         compare_range(Path(args.range_dir), Path(args.blocks), args.oracle, args.harness,
-                      request_file=Path(args.request) if args.request else None)
+                      request_file=Path(args.request) if args.request else None, third=third)
     except (OSError, ValueError, KeyError, RangeError, replay_blocks.ReplayError) as error:
         print(f"FAIL: {error}")
         return 1

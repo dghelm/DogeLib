@@ -1,3 +1,4 @@
+import KnownAnswers.AdapterRun
 import KnownAnswers.AuxPow
 import KnownAnswers.Block
 import KnownAnswers.BlockCheck
@@ -29,6 +30,7 @@ import KnownAnswers.Work
 /-- Topic check lists, in alphabetical order. -/
 def KnownAnswers.checks : List (String × IO Nat) :=
   List.flatten [
+    KnownAnswers.AdapterRun.checks,
     KnownAnswers.AuxPow.checks,
     KnownAnswers.Block.checks,
     KnownAnswers.BlockCheck.checks,

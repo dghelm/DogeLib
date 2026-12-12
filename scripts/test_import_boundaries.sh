@@ -4,7 +4,8 @@
 # section 12, stage 1), or the proposal exports (design record 0011,
 # stage 6, condition 3), or when it imports a proof module (ARCHITECTURE.md).
 # A module under DogeLib.Proposals fails when it imports the test-only
-# library ProposalExamples.
+# library ProposalExamples. A proof module outside an export tree fails when
+# it imports a module of an export library.
 # Run from anywhere, after `lake build`.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
@@ -15,12 +16,14 @@ PLANTED=DogeLib/ImportBoundaryPlanted.lean
 OUT=.lake/build/lib/lean/DogeLib/ImportBoundaryPlanted
 PLANTED_PROPOSAL=DogeLib/Proposals/ImportBoundaryPlanted.lean
 OUT_PROPOSAL=.lake/build/lib/lean/DogeLib/Proposals/ImportBoundaryPlanted
-for path in "$PLANTED" "$PLANTED_PROPOSAL"; do
+PLANTED_PROOF=DogeLib/Block/Proofs/ImportBoundaryPlanted.lean
+OUT_PROOF=.lake/build/lib/lean/DogeLib/Block/Proofs/ImportBoundaryPlanted
+for path in "$PLANTED" "$PLANTED_PROPOSAL" "$PLANTED_PROOF"; do
   if [[ -e "$path" ]]; then
     echo "FAIL: fixture path $path already exists"; exit 1
   fi
 done
-trap 'rm -rf "$WORK"; rm -f "$PLANTED" "$OUT".* "$PLANTED_PROPOSAL" "$OUT_PROPOSAL".*' EXIT
+trap 'rm -rf "$WORK"; rm -f "$PLANTED" "$OUT".* "$PLANTED_PROPOSAL" "$OUT_PROPOSAL".* "$PLANTED_PROOF" "$OUT_PROOF".*' EXIT
 
 check() { lake env lean --run scripts/CheckImportBoundaries.lean "$@"; }
 
@@ -104,6 +107,30 @@ elif grep -qx 'forbidden test import in a proposal library: ProposalExamples' "$
   echo "ok:   a proposal module that imports ProposalExamples fails, and the check names the example modules"
 else
   echo "FAIL: the planted import of the examples was not named"; cat "$WORK/planted-examples"; FAIL=1
+fi
+
+# A proof module of the specification that imports an export module (ARCHITECTURE.md).
+cat >"$PLANTED_PROOF" <<'EOF'
+module
+public import DogeLib.Block.Exports.Validate
+EOF
+if ! lake env lean -o "$OUT_PROOF.olean" "$PLANTED_PROOF" >"$WORK/build-export" 2>&1; then
+  echo "FAIL: the planted proof module with an export import does not compile"; cat "$WORK/build-export"; exit 1
+fi
+if check DogeLib.Block.Proofs.ImportBoundaryPlanted >"$WORK/planted-export" 2>&1; then
+  echo "FAIL: a proof module that imports an export module passed"; cat "$WORK/planted-export"; FAIL=1
+elif grep -qx 'forbidden export import in a proof library: DogeLib.Block.Exports.Validate' "$WORK/planted-export" \
+    && grep -qx 'forbidden export import in a proof library: DogeLib.Exports.Json' "$WORK/planted-export"; then
+  echo "ok:   a proof module that imports an export module fails, and the check names the export modules"
+else
+  echo "FAIL: the planted export import was not named"; cat "$WORK/planted-export"; FAIL=1
+fi
+
+# A proof module about export code may import it.
+if check DogeLib.Block.Exports.Proofs.ChainAdapter >"$WORK/clean-export-proof" 2>&1; then
+  echo "ok:   a proof module of an export tree that imports an export module passes"
+else
+  echo "FAIL: a proof module of an export tree does not pass"; cat "$WORK/clean-export-proof"; FAIL=1
 fi
 
 # A proposal module without a test import passes as a proposal root.

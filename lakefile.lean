@@ -50,6 +50,18 @@ lean_lib «Exports» where
     `DogeLib.Work.Exports, `DogeLib.Block.Exports, `DogeLib.Cryptography.Exports, `DogeLib.Script.Exports]
   precompileModules := false
 
+/-- Theorems that relate code of the `Exports` library to the specification,
+rooted at `DogeLib/Exports/Proofs.lean` and at each proof tree under a
+layer's `Exports` directory. It may import `DogeLib`, `Proofs` and `Exports`.
+`Proofs` and `Exports` do not import it, and
+`scripts/CheckImportBoundaries.lean` checks that `Proofs` imports no module
+of `Exports`. `precompileModules` is off, as for `Proofs`. -/
+@[default_target]
+lean_lib «ExportProofs» where
+  requiresModuleSystem := true
+  roots := #[`DogeLib.Exports.Proofs, `DogeLib.Block.Exports.Proofs]
+  precompileModules := false
+
 /-- Proposed revisions of the baseline, and the framework that states them
 (design record 0007). Rooted at `DogeLib/Proposals.lean`. It may import
 `DogeLib`. No baseline library imports it, and

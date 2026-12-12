@@ -3,7 +3,7 @@ import Lean
 /-!
 Check the import boundaries of the root package and of the two optional packages.
 
-The baseline libraries, `DogeLib`, `Proofs` and `Exports`, must not import the dependencies of an optional package or a proposed revision under `DogeLib.Proposals`.
+The baseline libraries, `DogeLib`, `Proofs`, `Exports` and `ExportProofs`, must not import the dependencies of an optional package or a proposed revision under `DogeLib.Proposals`.
 The proposal libraries, `Proposals`, `ProposalProofs` and `ProposalExports`, must not import the dependencies of an optional package.
 The optional packages are `Refinement/` and `CurveProofs/` (design record 0016, section 5), and their dependencies are the prefixes of `optionalPrefixes`.
 
@@ -16,9 +16,15 @@ No baseline or proposal library may import the test-only library `ProposalExampl
 
 A module of a proof library has `Proofs` as a component of its name.
 
+The proof libraries of the specification and of the proposals, `Proofs` and `ProposalProofs`, must not import a module of an export library.
+A module of an export library has `Exports` as a component of its name.
+The library `ExportProofs` holds the theorems about export code, under `DogeLib.Exports.Proofs` and each `Exports.Proofs` tree, and it may import both.
+So a project that imports `DogeLib.Proofs` loads no oracle code.
+
 With module names as arguments, the check loads those modules as roots instead of the default ones.
 A module under `DogeLib.Proposals` is a proposal root, and any other module is a baseline root.
-The check applies the rule of its kind and the proof rule to each of those modules.
+The check applies the rule of its kind to each of those modules.
+It applies the proof rule to each module that is no proof module, and the export rule to each proof module that is no export module.
 `scripts/test_import_boundaries.sh` uses that form to plant a forbidden import.
 
 With `--package CurveProofs` or `--package Refinement`, the check applies the rules of that optional package instead.
@@ -45,7 +51,7 @@ def packageForbidden : String → Option (List Name)
   | _ => none
 
 /-- The roots of the baseline libraries. -/
-def baselineRoots : List Name := [`DogeLib, `DogeLib.Proofs, `DogeLib.Exports]
+def baselineRoots : List Name := [`DogeLib, `DogeLib.Proofs, `DogeLib.Exports, `DogeLib.Exports.Proofs]
 
 /-- The roots of the proposal libraries. -/
 def proposalRoots : List Name := [`DogeLib.Proposals, `DogeLib.Proposals.Proofs, `DogeLib.Proposals.Exports]
@@ -60,6 +66,12 @@ def proofFreeRoots : List Name := [`DogeLib, `DogeLib.Exports, `DogeLib.Serializ
 
 /-- Whether a module belongs to a proof library: a component of its name is `Proofs`. -/
 def isProofModule (m : Name) : Bool := m.components.contains `Proofs
+
+/-- Whether a module belongs to an export library, or to the proofs about one: a component of its name is `Exports`. -/
+def isExportModule (m : Name) : Bool := m.components.contains `Exports
+
+/-- The roots of the proof libraries that must not import a module of an export library. -/
+def exportFreeRoots : List Name := [`DogeLib.Proofs, `DogeLib.Proposals.Proofs]
 
 /-- The modules that `roots` import, directly or transitively, and the roots themselves. -/
 partial def closure (env : Environment) (roots : List Name) : NameSet := Id.run do
@@ -133,14 +145,19 @@ unsafe def main (args : List String) : IO UInt32 := do
   for m in proposalTest do
     IO.eprintln s!"forbidden test import in a proposal library: {m}"
   let proposalBad := proposalRefinement ++ proposalTest
-  let proofRoots := if custom then given else proofFreeRoots
+  let proofRoots := if custom then given.filter (!isProofModule ·) else proofFreeRoots
   let proofBad := ((closure env proofRoots).toArray.filter isProofModule).qsort Name.lt
   for m in proofBad do
     IO.eprintln s!"forbidden proof import in the specification or an export library: {m}"
-  unless baselineBad.isEmpty && proposalBad.isEmpty && proofBad.isEmpty do
+  let exportRoots := if custom then given.filter (fun m => isProofModule m && !isExportModule m)
+    else exportFreeRoots
+  let exportBad := ((closure env exportRoots).toArray.filter isExportModule).qsort Name.lt
+  for m in exportBad do
+    IO.eprintln s!"forbidden export import in a proof library: {m}"
+  unless baselineBad.isEmpty && proposalBad.isEmpty && proofBad.isEmpty && exportBad.isEmpty do
     return 1
   if custom then
-    IO.println s!"import boundaries: {roots} import no dependency of an optional package, no module of DogeLib.Proposals or ProposalExamples and no proof module; {proposals} import no dependency of an optional package, no module of ProposalExamples and no proof module"
+    IO.println s!"import boundaries: {roots} import no dependency of an optional package, no module of DogeLib.Proposals or ProposalExamples and no proof module; {proposals} import no dependency of an optional package, no module of ProposalExamples and no proof module; a proof module outside an export tree imports no export module"
   else
-    IO.println "import boundaries: the root package has no dependencies; DogeLib, Proofs and Exports import neither dependencies of an optional package, DogeLib.Proposals nor ProposalExamples; Proposals, ProposalProofs and ProposalExports import neither dependencies of an optional package nor ProposalExamples; DogeLib, Exports and ProposalExports import no proof module"
+    IO.println "import boundaries: the root package has no dependencies; DogeLib, Proofs, Exports and ExportProofs import neither dependencies of an optional package, DogeLib.Proposals nor ProposalExamples; Proposals, ProposalProofs and ProposalExports import neither dependencies of an optional package nor ProposalExamples; DogeLib, Exports and ProposalExports import no proof module; Proofs and ProposalProofs import no export module"
   return 0

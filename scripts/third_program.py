@@ -222,7 +222,8 @@ class Session:
     """One persistent process of a program that answers one request per line, as the subsidy-seed
     driver keeps its references. It starts through `children.spawn`, in a session of its own, so the
     caller runs inside `children.guard`. Each answer has its own time limit, and every read waits in
-    slices with a checkpoint. `close` kills the process group and reaps the process."""
+    slices with a checkpoint, and so does every write. `close` kills the process group and reaps
+    the process. Output after the last answer is a fault, which `close` records in `trailing`."""
 
     def __init__(self, program: str, args: list[str] | None = None):
         self.program = program
@@ -232,15 +233,34 @@ class Session:
         except OSError as error:
             raise ProcessFailure("EXIT", f"{program} did not start: {type(error).__name__}: {error}")
         self.buffer = b""
+        self.trailing = None
+        # Writes go straight to the pipe, without blocking, so that a program that stops reading
+        # cannot hold the driver past its time limit or a signal.
+        os.set_blocking(self.child.stdin.fileno(), False)
+
+    def write(self, data: bytes, end: float, timeout: float) -> None:
+        """Write `data` to the program by `end`, in slices with a checkpoint."""
+        descriptor = self.child.stdin.fileno()
+        while data:
+            children.checkpoint()
+            left = end - time.monotonic()
+            if left <= 0:
+                raise ProcessFailure("TIMEOUT", f"{self.program} did not read its request within {timeout} seconds")
+            _, ready, _ = select.select([], [descriptor], [], min(children.SLICE, left))
+            if not ready:
+                continue
+            try:
+                data = data[os.write(descriptor, data):]
+            except BlockingIOError:
+                continue
+            except OSError:
+                raise ProcessFailure("EXIT", f"{self.program} ended with status {self.child.poll()} "
+                                             f"before it read its request")
 
     def ask(self, request: dict, timeout: float) -> dict:
-        """The response to `request`, with its id checked."""
-        try:
-            self.child.stdin.write((json.dumps(request, sort_keys=True, separators=(",", ":")) + "\n").encode())
-            self.child.stdin.flush()
-        except (BrokenPipeError, OSError):
-            raise ProcessFailure("EXIT", f"{self.program} ended with status {self.child.poll()}")
+        """The response to `request`, with its id checked. The write and the answer share `timeout`."""
         end = time.monotonic() + timeout
+        self.write((json.dumps(request, sort_keys=True, separators=(",", ":")) + "\n").encode(), end, timeout)
         descriptor = self.child.stdout.fileno()
         while b"\n" not in self.buffer:
             children.checkpoint()
@@ -266,9 +286,12 @@ class Session:
                                        f"got {json.dumps(response.get('id'))}")
         return response
 
-    def close(self) -> int | None:
-        """Close standard input, give the process a moment to end, then kill its group and reap it.
-        Returns its exit status, or None when it had to be killed."""
+    def close(self, grace: float = 5) -> int | None:
+        """Close standard input, read the rest of the output for up to `grace` seconds, then kill the
+        group and reap the process. Returns its exit status, or None when it had to be killed.
+
+        Bytes after the last answer, even part of a line, set `trailing` to a message. A run that
+        reads `trailing` treats it as a fault of the program."""
         status = None
         try:
             self.child.stdin.close()
@@ -278,12 +301,32 @@ class Session:
             # After a recorded signal the process is killed at once. The signal still stops the run
             # at the caller's next checkpoint.
             if not children.stopped():
-                status = children.wait(self.child, 5)
+                rest = self.drain(time.monotonic() + grace)
+                if rest is not None:
+                    status = children.wait(self.child, max(0.0, grace))
+                surplus = self.buffer + (rest or b"")
+                if surplus.strip():
+                    self.trailing = f"{self.program} wrote output after its last answer: {surplus[:200]!r}"
         except (subprocess.TimeoutExpired, children.Stopped):
             status = None
         finally:
             children.reap(self.child)
         return status
+
+    def drain(self, end: float) -> bytes | None:
+        """The output until its end, read in slices with a checkpoint, or None at `end`."""
+        descriptor, rest = self.child.stdout.fileno(), b""
+        while True:
+            children.checkpoint()
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            ready, _, _ = select.select([descriptor], [], [], min(children.SLICE, left))
+            if ready:
+                chunk = os.read(descriptor, 1 << 20)
+                if not chunk:
+                    return rest
+                rest += chunk
 
 
 # ---------------------------------------------------------------------------

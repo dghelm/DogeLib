@@ -843,9 +843,10 @@ A failure of a reference check still fails the run.
 
 In the third-program mode every program of these drivers starts through `scripts/children.py`, the references too.
 A signal stops the run at the next checkpoint, and every child is reaped.
-`compare_subsidy_seeds.py` then keeps one process of each program in each worker.
-Its option `--timeout` limits each answer of a program, 3,600 seconds by default.
-In this mode a worker ends after one job.
+`compare_subsidy_seeds.py` then keeps one process of each program in each worker, also when the third program gets no request.
+Its option `--timeout` limits each answer of a program, 3,600 seconds by default, and the write of each request shares that limit.
+Output after a program's last answer fails the run.
+In this mode the workers start from the server of the `forkserver` method of Python's `multiprocessing`, and each worker ends after one job.
 
 ### Coverage, summary and exit status
 

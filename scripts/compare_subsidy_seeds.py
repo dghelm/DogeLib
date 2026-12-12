@@ -86,35 +86,39 @@ class Sessions:
 def run_range(job: tuple) -> dict:
     """Compare the seeds `first` to `first + count - 1` at both heights.
 
-    A job of the third-program mode has a fifth element: the path, arguments and name of the third
-    program, and the time limit of one answer. The result then has the key `third` with its counts
-    and failures."""
-    if len(job) == 5:
+    A job of the third-program mode has two more elements: the time limit of one answer, and the
+    path, arguments and name of the third program, or None when the third program gets no request.
+    Every program of such a job runs as a session of scripts/children.py inside a guard. With a third
+    program, the result has the key `third` with its counts and failures."""
+    if len(job) == 6:
         try:
             with children.guard():
                 return compare_range_of(*job)
         except children.Stopped as stop:
             # The guard has reaped the programs. The main process stops the run on this mark.
             return {"stopped": stop.signum}
-    return compare_range_of(*job, None)
+    return compare_range_of(*job, None, None)
 
 
-def compare_range_of(oracle: str, harness: str, first: int, count: int, third) -> dict:
+def compare_range_of(oracle: str, harness: str, first: int, count: int, timeout, third) -> dict:
     result = {"cases": 0, "failures": [], "redraws": {str(h): {} for h in HEIGHTS}, "boost": []}
-    if third is None:
+    programs, references, peer = [], None, None
+    if timeout is None:
         programs = [subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
                     for program in (oracle, harness)]
 
         def answer(index, request):
             return ask(programs[index], request)
     else:
-        programs = []
-        references = Sessions((oracle, harness), third[3])
+        references = Sessions((oracle, harness), timeout)
         answer = references.ask
+    if third is not None:
         result["third"] = {"counts": {}, "baseline": {}, "failures": [], "failure_count": 0, "metadata": {}}
         try:
             peer = third_program.Session(third[0], third[1])
         except third_program.ProcessFailure as error:
+            # A program that does not start fails the run once. Each batch then counts as not run.
+            third_failure(result["third"], error.code, str(error))
             peer = error
     try:
         for start in range(first, first + count, BATCH):
@@ -124,7 +128,7 @@ def compare_range_of(oracle: str, harness: str, first: int, count: int, third) -
                            "cases": [{"height": height, "prev_hash_hex": prev_hash_hex(seed)} for seed in seeds]}
                 ours, core = answer(0, request), answer(1, request)
                 if third is not None:
-                    peer = compare_third(result["third"], third[2], peer, request, ours, core, third[3])
+                    peer = compare_third(result["third"], third[2], peer, request, ours, core, timeout)
                 result["cases"] += len(seeds)
                 a, b = ours.get("ok"), core.get("ok")
                 a, b = (a if isinstance(a, dict) else {}), (b if isinstance(b, dict) else {})
@@ -154,16 +158,20 @@ def compare_range_of(oracle: str, harness: str, first: int, count: int, third) -
             if status != 0:
                 result["failures"].append({"error": f"{program.args[0]} ended with status {status}",
                                            "first_seed": first})
-        if third is not None:
+        if references is not None:
             for session in references.sessions:
                 status = session.close()
                 if status != 0:
                     result["failures"].append({"error": f"{session.program} ended with status {status}",
                                                "first_seed": first})
-            if isinstance(peer, third_program.Session):
-                status = peer.close()
-                if status != 0:
-                    third_failure(result["third"], "EXIT", f"{peer.program} ended with status {status}")
+                if session.trailing:
+                    result["failures"].append({"error": session.trailing, "first_seed": first})
+        if isinstance(peer, third_program.Session):
+            status = peer.close()
+            if status != 0:
+                third_failure(result["third"], "EXIT", f"{peer.program} ended with status {status}")
+            if peer.trailing:
+                third_failure(result["third"], "COUNT", peer.trailing)
     return result
 
 
@@ -303,19 +311,26 @@ def run(args, third) -> int:
         elif not third.handshake(min(args.timeout, 120)):
             third.coverage.count(OP, "stream", "not_run", number=requests)
         else:
-            peer = (third.program, third.args, third.name, args.timeout)
+            peer = (third.program, third.args, third.name)
 
     started = time.time()
     # Each job is a whole number of requests, so a worker returns to the pool often.
     step = BATCH * 16
-    jobs = [(args.oracle, args.harness, first, min(step, args.first + args.count - first)) + ((peer,) if peer else ())
+    # In the third-program mode every job runs its references through children.py, also when the
+    # third program gets no request.
+    jobs = [(args.oracle, args.harness, first, min(step, args.first + args.count - first))
+            + ((args.timeout, peer) if third else ())
             for first in range(args.first, args.first + args.count, step)]
     summary = {"first_seed": args.first, "seeds": args.count, "heights": list(HEIGHTS), "cases": 0,
                "failures": 0, "redraws": {str(h): {} for h in HEIGHTS}, "boost": []}
     reports = []
     # In the third-program mode a worker ends after one job. A worker that a stop reached inside a job
     # returns its mark and ends, so the pool can end too.
-    with multiprocessing.Pool(args.jobs, maxtasksperchild=1 if peer else None) as pool:
+    # The workers of the third-program mode start from the server of `forkserver`, not by `fork`. A
+    # worker made by `fork` would inherit the main process's guard of children.py: its handlers,
+    # which only record a signal, its registry of children and its lock.
+    context = multiprocessing.get_context("forkserver") if third else multiprocessing
+    with context.Pool(args.jobs, maxtasksperchild=1 if third else None) as pool:
         for done, result in enumerate(results(pool, jobs), start=1):
             if "stopped" in result:
                 raise children.Stopped(result["stopped"])

@@ -54,15 +54,18 @@ def stub(role: str, mode: str, oracle: str, arguments: list[str]) -> int:
     """Answer each request line with the oracle's response, in the projection of `role`.
 
     Modes of the third program: `none`, `value` (one subsidy one coin higher, once), `redraws`
-    (keeps the oracle's redraws), `bad_redraws` (a malformed redraws field) and `hang` (no answer
-    to `block.subsidy`)."""
+    (keeps the oracle's redraws), `bad_redraws` (a malformed redraws field), `hang` (no answer
+    to `block.subsidy`), `trailing` (one more line after the last answer to `block.subsidy`) and
+    `vanish` (the executable removes itself after `oracle.version`, the end of the handshake, so no
+    later start succeeds)."""
     form = "dogelib-oracle/1" + {"core": "-core-projection", "third": "-third-stub"}[role]
     if "--version" in arguments:
         print(json.dumps({"format": form}))
         return 0
     child = subprocess.Popen([oracle], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    changed = False
+    changed = subsidy = False
     for line in sys.stdin:
+        subsidy = subsidy or json.loads(line)["op"] == "block.subsidy"
         if role == "third" and mode == "hang" and json.loads(line)["op"] == "block.subsidy":
             time.sleep(1000)
         child.stdin.write(line)
@@ -83,7 +86,12 @@ def stub(role: str, mode: str, oracle: str, arguments: list[str]) -> int:
         if role == "third" and mode == "bad_redraws" and "subsidies" in ok:
             ok["redraws"] = ["x"]
         print(json.dumps(response), flush=True)
+        if role == "third" and mode == "vanish" and json.loads(line)["op"] == "oracle.version":
+            os.unlink(os.environ["THIRD_STUB_PATH"])
     child.stdin.close()
+    # The handshake's run gets no surplus line, so the handshake passes.
+    if role == "third" and mode == "trailing" and subsidy:
+        print("{}", flush=True)
     return child.wait()
 
 
@@ -92,10 +100,11 @@ def program(tmp: pathlib.Path, kind: str, mode: str, role: str, oracle: str) -> 
     wrapper of scripts/test_compare_core.py."""
     path = tmp / f"{kind}-{role}-{mode}"
     if kind == "lines":
-        command = f'"{sys.executable}" -I "{__file__}" --stub {role} {mode} "{oracle}"'
+        # The stand-in's own path in its command line lets `stand_ins` find the process.
+        command = f'"{sys.executable}" -I "{__file__}" --stub {role} {mode} "{oracle}" "{path}"'
     else:
         command = f'"{sys.executable}" -I "{WRAPPER}" --wrap {mode} {role} "{oracle}"'
-    path.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+    path.write_text(f'#!/bin/sh\nexport THIRD_STUB_PATH="{path}"\nexec {command} "$@"\n')
     path.chmod(0o755)
     return str(path)
 
@@ -111,7 +120,7 @@ def stand_ins(tmp: pathlib.Path) -> list[int]:
             state = (entry / "stat").read_text().rsplit(")", 1)[1].split()[0]
         except OSError:
             continue
-        if str(tmp) in text and state != "Z" and int(entry.name) != os.getpid():
+        if " --stub " in text and str(tmp) in text and state != "Z" and int(entry.name) != os.getpid():
             found.append(int(entry.name))
     return found
 
@@ -212,23 +221,36 @@ def subsidy_cases(tmp: pathlib.Path, oracle: str) -> list:
     case("bad redraws", "bad_redraws", op, 1, "THIRD_PROJECTION", "failed")
     case("undeclared", "none", "block.validate", 1, "THIRD_EMPTY", "failed",
          lambda d: None if row(d, op)["unsupported_operation"] == 2 else f"counts {row(d, op)}")
+    # The limit leaves the references time on a slow machine. CI runs about 3.5 times slower.
     case("timeout", "hang", op, 1, "TIMEOUT", "failed",
-         lambda d: None if row(d, op)["not_run"] == 2 else f"counts {row(d, op)}", extra=("--timeout", "5"))
+         lambda d: None if row(d, op)["not_run"] == 2 else f"counts {row(d, op)}", extra=("--timeout", "60"))
+    case("trailing output", "trailing", op, 1, "COUNT", "failed",
+         lambda d: None if row(d, op)["passed"] == 2 else f"counts {row(d, op)}")
 
-    def interrupted(target):
+    def did_not_start(document):
+        return sum(f["code"] == "EXIT" and f["context"] == "subsidy seeds" and "did not start" in f["message"]
+                   for f in document["failures"])
+    # The handshake passes, and the worker cannot start the program: one failure, each batch not run.
+    case("start failure", "vanish", op, 1, "EXIT", "failed",
+         lambda d: None if row(d, op)["not_run"] == 2 and did_not_start(d) == 1
+         else f"counts {row(d, op)}, failures {d['failures']}")
+
+    def interrupted(target, ops=op):
         third = program(tmp, "lines", "hang", "third", oracle)
-        summary = tmp / f"ss-signal-{target}.json"
+        summary = tmp / f"ss-signal-{target}-{ops}.json"
+        # The workers' core stand-ins, and with block.subsidy declared their third stand-ins too.
+        programs = 4 if ops == op else 2
 
         def function():
             # 2^21 seeds: two jobs, so both workers wait on the third program when the signal comes.
             process = subprocess.Popen([sys.executable, "-I", str(SCRIPTS / "compare_subsidy_seeds.py"), "--jobs", "2",
                                         "--count", str(1 << 21), oracle, core, "--third", third, "--third-format", LABEL,
-                                        "--third-ops", op, "--third-summary", str(summary)],
+                                        "--third-ops", ops, "--third-summary", str(summary)],
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                        start_new_session=True)
             deadline = time.monotonic() + 120
             # Wait until both workers have started their three programs.
-            while time.monotonic() < deadline and len(stand_ins(tmp)) < 4:
+            while time.monotonic() < deadline and len(stand_ins(tmp)) < programs:
                 time.sleep(0.2)
             time.sleep(1)
             if target == "group":
@@ -240,20 +262,69 @@ def subsidy_cases(tmp: pathlib.Path, oracle: str) -> list:
             except subprocess.TimeoutExpired:
                 os.killpg(process.pid, signal.SIGKILL)
                 process.communicate()
-                return f"subsidy seeds, signal to the {target}: the driver did not end"
+                return f"subsidy seeds, signal to the {target}, {ops}: the driver did not end"
             time.sleep(0.5)
             document = json.loads(summary.read_text()) if summary.exists() else None
             if (process.returncode != 1 or document is None or document["status"] != "failed"
-                    or document["failures"][-1]["code"] != "INTERRUPTED" or "Traceback" in out):
-                return f"subsidy seeds, signal to the {target}: exit {process.returncode}, {out[-800:]}"
+                    or "INTERRUPTED" not in {f["code"] for f in document["failures"]} or "Traceback" in out):
+                return f"subsidy seeds, signal to the {target}, {ops}: exit {process.returncode}, {out[-800:]}"
             # These cases run after all others, so any stand-in that still runs is left from this one.
             left = stand_ins(tmp)
-            return f"subsidy seeds, signal to the {target}: processes remain {left}" if left else None
-        function.__name__ = f"subsidy_signal_{target}"
+            return f"subsidy seeds, signal to the {target}, {ops}: processes remain {left}" if left else None
+        function.__name__ = f"subsidy_signal_{target}" + ("" if ops == op else "_undeclared")
         return function
 
     # The signal cases run alone, after the others, so that no other case's stand-in is counted.
-    return cases, [interrupted("driver"), interrupted("group")]
+    # Without a declared operation the workers still run their references through children.py.
+    return cases, [interrupted("driver"), interrupted("group"), interrupted("driver", "block.validate")]
+
+
+def session_cases() -> list:
+    """The persistent session of scripts/third_program.py, on small programs. They run in the main
+    thread, because children.guard sets signal handlers."""
+    import children
+    import third_program
+
+    def no_reader():
+        # A program that never reads its input: a request larger than the pipe must fail at the
+        # time limit, not block the driver.
+        started = time.monotonic()
+        error = None
+        with children.guard():
+            session = third_program.Session("/bin/sh", ["-c", "exec sleep 600"])
+            try:
+                session.ask({"id": "a", "op": "block.subsidy", "pad": "x" * (1 << 20)}, 3)
+            except third_program.ProcessFailure as failure:
+                error = failure
+            finally:
+                session.close(0)
+        took = time.monotonic() - started
+        if error is None or error.code != "TIMEOUT" or "did not read" not in str(error) or took > 30:
+            return f"session without a reader: {error!r} after {took:.0f} s"
+        return None
+
+    def trailing(name, script, expected):
+        def function():
+            with children.guard():
+                session = third_program.Session("/bin/sh", ["-c", script])
+                try:
+                    response = session.ask({"id": "a", "op": "block.subsidy"}, 30)
+                except third_program.ProcessFailure as error:
+                    session.close(0)
+                    return f"session {name}: {error!r}"
+                status = session.close()
+            if bool(session.trailing) != expected or response != {"id": "a", "ok": {}} or status != 0:
+                return f"session {name}: trailing {session.trailing!r}, response {response}, status {status}"
+            return None
+        function.__name__ = f"session_{name}"
+        return function
+
+    answer = """read line; echo '{"id":"a","ok":{}}'"""
+    no_reader.__name__ = "session_no_reader"
+    return [no_reader,
+            trailing("one_answer", answer, False),
+            trailing("surplus_line", answer + "; echo '{}'", True),
+            trailing("partial_line", answer + "; printf partial", True)]
 
 
 def cut_fixture(source: pathlib.Path, directory: pathlib.Path) -> None:
@@ -375,6 +446,7 @@ def main() -> int:
         tmp = pathlib.Path(directory)
         cases = version_bits_cases(tmp, oracle)
         subsidy, alone = subsidy_cases(tmp, oracle)
+        alone = session_cases() + alone
         cases += subsidy
         if len(arguments) == 2:
             cases += block_cases(tmp, oracle, pathlib.Path(arguments[1]).resolve())

@@ -109,6 +109,8 @@ This path repeats the signing requests and checks refusals, malformed responses,
 
 Keep saved candidates private under `build/campaign/`, as [SECURITY.md](../SECURITY.md) requires.
 Console output contains counts, without candidate requests or responses.
+A third program can answer the campaigns `existing`, `generated` and `rejection` beside the two references ([campaigns](core-harness.md#campaigns)).
+Its summary holds the messages of its failures, so `--third-summary` must also be under `build/campaign/`.
 The self-test checks six outcome classes, crash attribution within a batch, malformed output, response counts and response identifiers.
 
 It also requires semantic mutants M1 to M6 to be detected and replayed within fixed budgets.

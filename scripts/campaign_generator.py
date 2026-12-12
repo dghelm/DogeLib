@@ -368,10 +368,33 @@ def materialize(plan, prefix, signer):
                 input='generated', source_index=int(prefix.rsplit('-', 1)[-1]))
 
 
+def changed_digests(case) -> list[bool]:
+    """For each signature of a case with the relation `equal` or `changed`, whether its digest changes.
+    Mixed types require equality for each open signature. A committed signature changes only when its
+    own table column says so."""
+    return [any(FIELDS[m['field']][column(h)] for m in case['plan']['mutations'])
+            for h in case['plan']['hash_types'][:len(case['signer'])]]
+
+
+def preimage_fault(case, responses) -> bool | None:
+    """Whether the preimages of the signing requests break the relation of the case: each preimage
+    changes exactly when its digest changes. None when the relation is not `equal` or `changed`."""
+    if case['expected']['relation'] not in ('equal', 'changed'):
+        return None
+    for i, changed in enumerate(changed_digests(case)):
+        before = responses[2 * i].get('ok', {})
+        after = responses[2 * i + 1].get('ok', {})
+        if (before.get('preimage_hex') != after.get('preimage_hex')) != changed:
+            return True
+    return False
+
+
 def property_result(case, runs):
-    """Check each side against a property, keeping Q6 agreement separate."""
+    """Check each side against a property, keeping Q6 agreement separate. The relation of the
+    preimages applies to the oracle side `lean` only: Core reports none."""
     expected = case['expected']
     violations = []
+    changes = changed_digests(case) if expected['relation'] in ('equal', 'changed') else None
     for side, run in runs.items():
         responses = run['responses']
         spend = responses[-1].get('ok', {})
@@ -385,15 +408,10 @@ def property_result(case, runs):
             if relation == 'fixed' and any(r.get('plan') != 'fixed_digest' or r.get('digest_hex') != ONE
                                            for r in (before, after)):
                 kind = 'digest'
-            if relation in ('equal', 'changed'):
-                # Mixed types require equality for each open signature. A committed
-                # signature changes only when its own table column says so.
-                changed = any(FIELDS[m['field']][column(case['plan']['hash_types'][i])]
-                              for m in case['plan']['mutations'])
-                if (before.get('digest_hex') != after.get('digest_hex')) != changed:
-                    kind = 'digest'
-                if side == 'lean' and ((before.get('preimage_hex') != after.get('preimage_hex')) != changed):
-                    kind = 'digest'
+            if changes is not None and (before.get('digest_hex') != after.get('digest_hex')) != changes[i]:
+                kind = 'digest'
+        if side == 'lean' and preimage_fault(case, responses):
+            kind = 'digest'
         # Unsupported spending flags do not exclude the separate sighash requests.
         if (kind is None and not case['plan']['flags'] & ~1567 and
                 spend.get('result') != 'unsupported' and (spend.get('result') != expected['verdict'] or

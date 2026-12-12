@@ -722,3 +722,141 @@ These mutations change consumption, the read error, the remainder, request accep
 Each mutation must fail with its expected code.
 
 [The comparison](comparison-evidence.md#the-comparison) records the stream counts, request sets and finite comparison evidence.
+
+## The third program
+
+A comparison driver can add a third program to the two references, the oracle and the harness.
+The third program implements some operations of [the protocol](oracle.md#operations) and declares them.
+The references keep every check and every count of the driver.
+The third program gets only requests of its declared operations, and the driver compares each of its responses with both references.
+`scripts/third_program.py` holds the parts that the drivers share.
+In this revision, `scripts/compare_core.py` has the mode.
+
+Give these four arguments together:
+
+```text
+--third PATH            the executable of the third program, not shell text
+--third-format LABEL    the format that the program reports
+--third-ops OP[,OP...]  the operations that it implements, as the operations table names them
+--third-summary FILE    the file of the machine summary
+```
+
+A caller that needs arguments for the program gives a wrapper executable as `PATH`.
+An invalid invocation ends with status 2 before any program runs.
+Examples are a missing argument, an empty, repeated or unknown operation name and a `PATH` that is not executable.
+`--third-ops` declares what the program implements.
+It does not select requests of the references.
+
+[`--rust-compactsize`](comparison-evidence.md#compiled-rust-compactsize) is a fixed form of this mode.
+Its adapter declares `compactsize.read` alone, gets the argument `--oracle-format`, and reports the format `FORMAT-rust-compactsize`.
+The comparator refuses `--rust-compactsize` together with `--third`.
+
+### Identity and requests
+
+Before the workload, `PATH --version` must print `{"format": LABEL}`, and the request `oracle.version` must give the same object.
+This handshake is not part of the coverage.
+After a failed handshake, the driver sends the program no request.
+
+The program runs after the references, on the requests that the harness got.
+So a `block.validate` request has the same shortened block list for Core and the third program ([the arithmetic domain](oracle.md#the-arithmetic-domain)).
+The request keeps its `id`, and the summary counts the blocks sent and the blocks left out.
+The oracle decides where a request ends. The response of the third program does not.
+
+The transport is the transport of the references.
+Each run must give one JSON object for each request, in order, with the request's `id`, and end with status 0.
+Each run has the time limit of the driver.
+The program starts in a session of its own, and on every exit path the driver kills its process group and reaps it.
+
+Two kinds of request have no comparable reference result, and the third program does not get them.
+A Script request outside the assertion domain of the harness has a Core refusal and Lean's unsupported flags.
+A header sequence whose expected response is an error of the finite view has a Lean adapter error and a Core refusal.
+The coverage counts these requests as `reference_excluded`.
+
+### The projection
+
+The third program answers the projection of the harness, with these exceptions.
+Each optional field is checked when it is present, and then removed:
+
+- `diagnostic` of each operation that has a Lean diagnostic, and of each block record of `block.validate`.
+  It is a string or null.
+  On `tx.check` and `block.check` it is null exactly when the verdict is valid.
+  On a rejection of `block.contextual_check_body` and of a block record it is a string.
+  On `merkle.partial_tree_extract` it is null exactly when `extracted` is true.
+- `redraws` and `boost_version` of `block.subsidy`.
+  `redraws` must meet the rule of the oracle's redraw counts, and `boost_version` must be a string.
+  The summary records them by program. It makes no claim that two programs agree on them.
+- `preimage_hex` of `sighash.legacy`.
+  It is allowed only for plan `hash_bytes`, and its double SHA-256 must be the program's `digest_hex`.
+
+Every other field stays, so an unknown field fails the comparison.
+The comparison converts no type: `true` is not `1`.
+`out_of_domain_at` of `block.validate` must be null, as for the harness.
+A diagnostic of the third program is not evidence of a Lean constructor path.
+
+### Comparison
+
+The comparison has three pairs:
+
+- `lean_core`: the comparison of the references, unchanged.
+- `lean_third`: the comparison of the oracle with the projected third response, by the same rules as the comparison with the harness.
+  The independent expectations of the driver apply.
+- `core_third`: the responses of the harness and the third program must be equal JSON values.
+  A header sequence keeps the exclusion of child marks of the reference comparison.
+  `block.subsidy` compares the subsidies alone.
+
+A request error of the third program on a declared operation is a failure.
+A Script `unsupported` result of the third program counts as `unsupported_capability` when the oracle's rule for unsupported results accepts it.
+It has no compared verdict.
+When the oracle is unsupported and the third program gives a verdict, only `core_third` is compared, and the summary records that Lean gave no verdict.
+
+`compare_core.py` also sends the third program its auxiliary requests in their phases:
+
+- `composition`: the two calls of the Script corpus composition, with the program's own successful stack.
+  Without `script.eval`, the composition property is unavailable.
+- `adapter_limits`: the documented adapter limits of a full run. The response must equal the expectation.
+- `issuance`: with `--mainnet-blocks`, the `block.subsidy` requests of the issuance bound.
+  The bound must hold on the total values of the program's own `block.validate` response.
+  Without `block.subsidy`, the bound of the third program is unavailable.
+
+The request count of a full run stays the count of the references.
+
+### Coverage, summary and exit status
+
+For each operation and phase, the coverage partitions the requests:
+
+```text
+available = unsupported_operation + reference_excluded + not_run
+            + unsupported_capability + compared
+compared  = passed + failed
+```
+
+`unsupported_operation` counts requests of an operation that `--third-ops` does not declare.
+`not_run` counts requests after a failed handshake or a failed run of the program.
+Each pair has its own counts of compared, passed and failed requests, and the pairs overlap.
+A declared operation that the workload does not hold has a row of zeros, which is not evidence for it.
+
+The driver prints a coverage table after its usual report.
+It writes the summary to `--third-summary` through a temporary file and a rename.
+It also writes the summary when a run ends early, for example on SIGTERM.
+
+The summary has the format `dogelib-third-comparison/1`.
+It names the driver, the DogeLib revision, the workload, the references and the third program with its declared operations.
+It gives the coverage of each operation by phase, with nested work such as block records and subsidy cases.
+It lists the property groups and the failures.
+
+The status is `complete` when no request is `unsupported_operation`, `not_run` or `unsupported_capability`, and no property group is unavailable.
+It is `partial` when the comparisons agree and some requests or properties are not covered.
+It is `failed` when a check of the references or of the third program fails.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The references pass, every compared third response passes, and at least one third response was compared. |
+| 1 | A comparison, expectation, response, identity, process or time limit failed, or no third response was compared. |
+| 2 | An invalid invocation or operation declaration. |
+
+Exit status 0 shows agreement on the compared subset only.
+A CI job must read the summary, and require its operations, its counts, its properties, zero failures and its revision.
+
+`scripts/test_third_program.py` tests the mode.
+Its stand-in third program is the wrapper of `scripts/test_compare_core.py` under the format `dogelib-oracle/1-third-stub`.
+The stand-in answers the projection of the harness, so the test checks the comparator and not an independent implementation.

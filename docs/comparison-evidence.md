@@ -266,6 +266,8 @@ The comparator reads the oracle's version at runtime and passes it to the adapte
 The adapter identifies its projection as `FORMAT-rust-compactsize`.
 [BUILDING.md](../BUILDING.md#compiled-rust-compactsize-comparison) gives the commands.
 
+The mode is a fixed form of [the third program](core-harness.md#the-third-program).
+
 ## Header proof-of-work evidence
 
 The harness builds with `--disable-scrypt-sse2` and calls `scrypt_1024_1_1_256_sp_generic` for `scrypt.hash`.

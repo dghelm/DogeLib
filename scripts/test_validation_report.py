@@ -93,6 +93,7 @@ class Release(unittest.TestCase):
                                 ('core-harness-state', 'core-comparison'),
                                 ('impact-tools-self-test', 'proposal-oracle'),
                                 ('comparator-self-test', 'proposal-oracle'),
+                                ('third-program-self-test', 'proposal-oracle'),
                                 ('campaign-proposal-search', 'build'),
                                 ('rejection-search', 'core-comparison'),
                                 ('kernel-replay', 'build')):
@@ -405,6 +406,7 @@ class Reports(unittest.TestCase):
             'impact-run-records': 'python3 -I scripts/impact_records.py --check && python3 -I scripts/impact_records.py --self-test',
             'impact-run-to-145-000': 'python3 -I scripts/impact_run.py run --range genesis-145000 --request build/impact/requests/genesis-145000/request.json --revision RelativeLockTime --activation 1 --output build/impact/runs/genesis-145000 .lake/build/bin/dogelib-proposal-oracle',
             'comparator-self-test': 'python3 -I scripts/test_compare_core.py .lake/build/bin/dogelib-oracle',
+            'third-program-self-test': 'python3 -I scripts/test_third_program.py .lake/build/bin/dogelib-oracle',
             'writing-checker-tests': 'uv run --no-project --python 3.12 python -m unittest scripts/test_check_writing.py',
             'script-corpus-freshness': 'python3 -I scripts/convert_script_tests.py --check',
             'script-corpus-converter-tests': 'python3 -I scripts/test_convert_script_tests.py',

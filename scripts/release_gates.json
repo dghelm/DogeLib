@@ -41,6 +41,7 @@
     "release-block-fetch-tests",
     "lane-tool",
     "comparator-self-test",
+    "third-program-self-test",
     "subsidy-seeds-self-test",
     "core-comparison",
     "rust-compactsize-comparison",

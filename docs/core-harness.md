@@ -750,10 +750,11 @@ It does not select requests of the references.
 
 [`--rust-compactsize`](comparison-evidence.md#compiled-rust-compactsize) is a fixed form of this mode.
 Its adapter declares `compactsize.read` alone, gets the argument `--oracle-format`, and reports the format `FORMAT-rust-compactsize`.
+The comparator refuses `--rust-compactsize` together with `--third`.
+
 The mode keeps the old report. A disagreement of the adapter counts in its request set and in the total.
 The driver prints no coverage table and writes no summary.
 A failed identity check or run of the adapter ends the comparison with its old message and no totals.
-The comparator refuses `--rust-compactsize` together with `--third`.
 
 ### Identity and requests
 

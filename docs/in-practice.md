@@ -369,6 +369,7 @@ The proposal executable then runs the revision on a range, active from height 0,
 Every changed block must be a candidate, and every candidate must be a changed block.
 CI runs heights 0 to 10,000 in this way.
 Those heights hold 155,931 transactions, none has 64 bytes, and no block changes.
+Recorded runs outside CI did the same on nine ranges up to height 5,050,000, and no block changed ([recorded runs](comparison-evidence.md#recorded-runs-of-no64bytetransactions)).
 
 The result is a statement about those blocks.
 It says nothing about a later height or about an unconfirmed transaction, and an empty list is not a compatibility proof.

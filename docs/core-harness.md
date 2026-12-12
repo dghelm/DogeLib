@@ -314,6 +314,12 @@ It implements the self-test of [design record 0011](design/0011-mainnet-ranges.m
 | `short`, `S` | 9,001 to 10,000, and 100,001 to 101,000 | The snapshot that the harness writes at 9,000 or 100,000, with its committed manifest |
 | The configured ranges of design record 0011 | Section 4 of design record 0011 | The Core pass's snapshot at the range start, with its committed manifest. The request equals the request of `scripts/run_range.py` |
 
+With `--corpus DIR`, `impact_run.py request` needs no snapshot.
+It takes the range request that `scripts/conformance.py fetch` restored to DIR, and adds the path of the corpus's blocks file.
+The coins of that request are the [restricted coins](conformance.md#the-coins) of the range, and not the whole coin set.
+The expected end is the end digest of the committed expected results of the corpus.
+The recorded runs of `No64ByteTransactions` on A, B, C, D, F and H have this request ([recorded runs](comparison-evidence.md#recorded-runs-of-no64bytetransactions)).
+
 `scripts/impact_candidates.py` lists the candidate blocks of each range from that request, without DogeLib code ([the lists](../tests/proposals/impact/README.md)).
 A candidate covers spends only.
 The scripts of a spend are its `scriptSig`, the spent `scriptPubKey` and the P2SH redeem script.

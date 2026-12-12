@@ -1,0 +1,28 @@
+{
+  "blocks": 135000,
+  "blocks_sha256": "b3354074540c702ffa8f958a1276c4fb8c911a9be461d6f89e8980ef2c0c7f14",
+  "candidate_blocks": 0,
+  "candidates": [],
+  "counts": {
+    "size64_transactions": 0,
+    "sizes": {
+      "60": 0,
+      "61": 0,
+      "62": 0,
+      "63": 0,
+      "64": 0,
+      "65": 0,
+      "66": 0,
+      "67": 0,
+      "68": 0,
+      "69": 0,
+      "70": 0
+    },
+    "transactions": 8473494
+  },
+  "first": 10001,
+  "format": "dogelib-size64-candidates/1",
+  "last": 145000,
+  "range": "range-10001-145000",
+  "source": "block fixture"
+}

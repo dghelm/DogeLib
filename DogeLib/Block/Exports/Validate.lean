@@ -307,52 +307,51 @@ abbrev HookReader : Type := Args → Except Failure (Option BlockHook)
 def noHook : HookReader := fun _ => pure none
 
 /--
-One block of a `block.validate` request: the bytes `bs` at the position `run.records.size`.
-`fileHeight` is the height that a record of `blocks_file` gives, which must be the candidate height.
-The result is the next state, in which `outOfDomain` is set when the block ends the range.
-With a `hook`, the record of the block gains the field `revised`, and nothing else changes.
+The link test of one block of a `block.validate` request, with the genesis hash `g` as a parameter.
+A block with the hash `g` needs an empty view, and any other block needs a predecessor in the view.
+Such a block extends the last accepted block: its `hashPrevBlock` is the tip of the run.
+The first block of a run with a supplied view fixes the tip.
+The result is the tip that the run keeps if the checks reject the block.
+`index` is the position of the block, for the error.
 -/
-def validateStep (options : ValidateOptions) (run : ValidateRun) (bs : List UInt8) (fileHeight : Option Nat := none)
-    (hook : Option BlockHook := none) : Except Failure ValidateRun := do
-  let index := run.records.size
-  let b ← match Block.decodeComplete options.mode bs with
-    | .error (.read e) => throw (.spec ((Transaction.Exports.witnessReadErrorJson e).setObjVal! "index" (natJson index)))
-    | .error (.trailingBytes n) =>
-      throw (.spec (Json.mkObj [("kind", "trailing_bytes"), ("count", natJson n), ("index", natJson index)]))
-    | .ok b => pure b
-  let hash := b.header.pure.getHash
-  let genesis := some hash == genesisHash? .mainnet
-  let mut tip := run.tip
-  -- A block extends the last accepted block. The first block names the supplied predecessor.
-  if genesis then
-    unless run.view.isEmpty do throw (validateFailure "genesis_after_start" [("index", natJson index)])
+def stepLink (g : Option Hash256) (run : ValidateRun) (index : Nat) (b : Block) : Except Failure (Option Hash256) :=
+  if some b.header.pure.getHash == g then
+    if run.view.isEmpty then .ok run.tip
+    else .error (validateFailure "genesis_after_start" [("index", natJson index)])
+  else if run.view.isEmpty then .error (validateFailure "no_predecessor" [("index", natJson index)])
   else
-    if run.view.isEmpty then throw (validateFailure "no_predecessor" [("index", natJson index)])
-    match tip with
+    match run.tip with
     | none =>
       -- At height 1034383 the predecessor is its own ancestor at that height.
       if run.view.head?.map (·.nHeight) == some bip34Height && run.ancestor != some b.header.pure.hashPrevBlock then
-        throw (.request "bip34_ancestor_hex must be the predecessor's hash at height 1034383")
-      tip := some b.header.pure.hashPrevBlock
+        .error (.request "bip34_ancestor_hex must be the predecessor's hash at height 1034383")
+      else .ok (some b.header.pure.hashPrevBlock)
     | some t =>
-      unless t == b.header.pure.hashPrevBlock do
-        throw (validateFailure "not_linked" [("index", natJson index)])
-  let ((height, csv, seg, prevMtp), run) ← runStates run
-  -- An active CSV state needs the predecessor's own median time, and `prevMtp` is the aligned boundary's.
-  -- The walk can give that state on a made chain, never on mainnet (`csv_never_lockedIn`), so the block is outside the model.
-  if csv == .active then
-    throw (validateFailure "outside_model" [("index", natJson index), ("detail", .str "csv_active")])
-  let csvActive := csv == .active
-  let segwitActive := seg == .active
-  if let some h := fileHeight then
-    unless h == height do throw (validateFailure "file_height" [("index", natJson index)])
-  let ctx : ValidateContext := ⟨run.view, options.time, none, csvActive, segwitActive, prevMtp, run.ancestor⟩
-  -- The hook runs before the baseline check, so that it holds no reference to the coin set afterwards.
-  let revised := hook.map fun h => h options ctx run.coins b
+      if t == b.header.pure.hashPrevBlock then .ok (some t)
+      else .error (validateFailure "not_linked" [("index", natJson index)])
+
+/-- The context of `validateBlock` for the next block of `run`, from the states and the median time of `runStates`. Checkpoints are disabled. -/
+def stepContext (options : ValidateOptions) (run : ValidateRun) (csv seg : ThresholdState) (prevMtp : Int) :
+    ValidateContext :=
+  ⟨run.view, options.time, none, csv == .active, seg == .active, prevMtp, run.ancestor⟩
+
+/--
+The run after the result `result` of `validateBlock` on one block of a `block.validate` request.
+`run` is the run after `runStates`, `tip` is the tip of `stepLink`, and `index` is the position of the block.
+`revised` is the value of the hook of the request for this block, or `none` without a hook.
+An accepted block extends the view, the versions and the records, and replaces the coin set, the tip and, at `bip34Height`, the ancestor.
+A rejected block adds its record and keeps the rest, with `tip` as the tip.
+A block whose sums leave the `int64_t` range sets `outOfDomain`. Any other result outside the model is an error.
+With a value `revised`, the record of the block gains the field `revised`.
+-/
+def stepRecord (options : ValidateOptions) (run : ValidateRun) (tip : Option Hash256) (index height : Nat)
+    (revised : Option Json) (b : Block) (result : Except ValidateError ConnectResult) :
+    Except Failure ValidateRun :=
+  let hash := b.header.pure.getHash
   let withRevised := fun (record : Json) => match revised with
     | none => record
     | some value => record.setObjVal! "revised" value
-  match validateBlock Script.coreVerifier options.checkPow options.checkMerkle ctx run.coins b with
+  match result with
   | .ok result =>
     let set := if options.setDigests && height % setDigestInterval == 0 then
       some ((setDigest result.coins).1, result.coins.totalValue) else none
@@ -366,13 +365,65 @@ def validateStep (options : ValidateOptions) (run : ValidateRun) (bs : List UInt
   | .error e =>
     match e.rejectReason with
     | some reason =>
-      return { run with
+      .ok { run with
         tip := tip
         records := run.records.push (withRevised (blockRecord height hash (some (reason, e.dosScore, e.rejectCode))
           none none (.str s!"{e.step}: {reprStr e}"))) }
     | none =>
-      if e == .connect .outOfDomain then return { run with tip := tip, outOfDomain := some index }
-      else throw (validateFailure "outside_model" [("index", natJson index), ("detail", .str (reprStr e))])
+      if e == .connect .outOfDomain then .ok { run with tip := tip, outOfDomain := some index }
+      else .error (validateFailure "outside_model" [("index", natJson index), ("detail", .str (reprStr e))])
+
+/--
+The checks of one block of a `block.validate` request, after the link test and the version-bits states.
+`run` is the run after `runStates`, and `tip` is the tip of `stepLink`.
+`height`, `csv`, `seg` and `prevMtp` are the values of `runStates`, and `index` is the position of the block.
+`validateBlock` runs with `coreVerifier` and the context `stepContext`, and `stepRecord` gives the run after its result.
+The hook of the request, if any, gets the same context and the coin set before the block.
+-/
+def stepBlock (options : ValidateOptions) (run : ValidateRun) (tip : Option Hash256) (index height : Nat)
+    (csv seg : ThresholdState) (prevMtp : Int) (hook : Option BlockHook) (b : Block) : Except Failure ValidateRun :=
+  -- The hook runs before the baseline check, so that it holds no reference to the coin set afterwards.
+  let revised := hook.map fun h => h options (stepContext options run csv seg prevMtp) run.coins b
+  stepRecord options run tip index height revised b
+    (validateBlock Script.coreVerifier options.checkPow options.checkMerkle
+      (stepContext options run csv seg prevMtp) run.coins b)
+
+/--
+One block of a `block.validate` request, with the genesis hash `g` of the link test as a parameter.
+`validateStep` is this function at the hash of mainnet, and its doc comment gives the arguments and the result.
+The stages are the decoder, `stepLink`, `runStates`, the test of the CSV state and of `fileHeight`, and `stepBlock`.
+A proof about the step uses this form, in which the link test has no concrete hash.
+`validateBlock` still tests the hash of mainnet.
+-/
+def validateStepWith (g : Option Hash256) (options : ValidateOptions) (run : ValidateRun) (bs : List UInt8)
+    (fileHeight : Option Nat := none) (hook : Option BlockHook := none) : Except Failure ValidateRun := do
+  let index := run.records.size
+  let b ← match Block.decodeComplete options.mode bs with
+    | .error (.read e) => throw (.spec ((Transaction.Exports.witnessReadErrorJson e).setObjVal! "index" (natJson index)))
+    | .error (.trailingBytes n) =>
+      throw (.spec (Json.mkObj [("kind", "trailing_bytes"), ("count", natJson n), ("index", natJson index)]))
+    | .ok b => pure b
+  -- A block extends the last accepted block. The first block names the supplied predecessor.
+  let tip ← stepLink g run index b
+  let ((height, csv, seg, prevMtp), run) ← runStates run
+  -- An active CSV state needs the predecessor's own median time, and `prevMtp` is the aligned boundary's.
+  -- The walk can give that state on a made chain, never on mainnet (`csv_never_lockedIn`), so the block is outside the model.
+  if csv == .active then
+    throw (validateFailure "outside_model" [("index", natJson index), ("detail", .str "csv_active")])
+  if let some h := fileHeight then
+    unless h == height do throw (validateFailure "file_height" [("index", natJson index)])
+  stepBlock options run tip index height csv seg prevMtp hook b
+
+/--
+One block of a `block.validate` request: the bytes `bs` at the position `run.records.size`.
+`fileHeight` is the height that a record of `blocks_file` gives, which must be the candidate height.
+The result is the next state, in which `outOfDomain` is set when the block ends the range.
+With a `hook`, the record of the block gains the field `revised`, and nothing else changes.
+It is `validateStepWith` at the hash of the mainnet genesis block.
+-/
+def validateStep (options : ValidateOptions) (run : ValidateRun) (bs : List UInt8) (fileHeight : Option Nat := none)
+    (hook : Option BlockHook := none) : Except Failure ValidateRun :=
+  validateStepWith (genesisHash? .mainnet) options run bs fileHeight hook
 
 /-- The field `version_bits_states` of a run with `version_bits_heights`, and no field without it. -/
 def versionBitsField (run : ValidateRun) : List (String × Json) :=

@@ -286,10 +286,11 @@ The record proposes place A and gives place B as the alternative of decision 5:
 | --- | --- | --- |
 | The test | A test of E6, after the baseline checks of the header on each path. | A test in a revised `AuxPow.check`, between test 3 and the fold of the chain branch. |
 | What it needs | The extension E6, and no change of a baseline definition or of the order of the pin. | The height before `checkBlockHeader`. On the index path the predecessor lookup, step 3, must then come before step 2. |
-| The error of a header that fails a baseline test and has a long branch | The baseline error, such as `high-hash` with `merkleRootIncorrect`. | The error of the rule. |
+| The error of a header that fails a baseline test and has a long branch | The baseline error, such as `high-hash` with `merkleRootIncorrect`. | The error of the rule, if the run reaches the added test. A failure before it keeps its own error. Those failures are the proof of work of the parent header [R3, lines 118 to 122] and tests 1 to 3. |
 | The error of a header with an unknown predecessor | The baseline order: `high-hash` before `bad-prevblk`. | The other order: `bad-prevblk` before `high-hash`, because the lookup comes first. |
 | The fold steps of an accepted header at an active height | At most 60. | At most 60. |
-| The fold steps of a rejected header at an active height | Not bounded by the rule. The fold of test 4 has one step for each hash that the reader accepted. | At most 30. A long coinbase branch is rejected before both folds, and another header folds only the chain branch before test 4. |
+| The fold steps of a rejected header at an active height | Not bounded by the rule. The fold of test 4 has one step for each hash that the reader accepted. | At most 60. A header that passes the added test has at most 30 hashes in each branch. Both folds run before test 4 compares the Merkle root [R1, lines 95, 100 and 102], and a later test fails after both folds. |
+| The fold steps of a header with a long coinbase branch at an active height | One step for each hash of the branch, when the run reaches test 4. | None, when the run reaches the added test. A failure before it also runs no fold. |
 | The accepted headers | The same set under both places (`AuxPow.checkBounded_eq_ok_iff`, section 9.2). | |
 
 The two places accept the same headers.
@@ -494,8 +495,11 @@ It does not hold below the activation height.
 It covers the two folds and nothing else.
 The read of the header, the transaction ID of the parent coinbase, the search of its script and the scrypt digest are outside it.
 
-`AuxPow.checkBounded_long` states the other bound, of place B.
-A header with a long coinbase branch gets the error of the rule at a test that comes before both folds in the definition.
+`AuxPow.checkBounded_long` states one fact of place B.
+Its hypothesis is that tests 1 to 3 pass, so that the run reaches the added test.
+A long coinbase branch then gets the error of the rule, at a test that comes before both folds in the definition.
+A payload that fails test 1, 2 or 3 keeps the error of that test.
+Under place B, every other rejected payload has at most 30 hashes in each branch, so its two folds have at most 60 steps.
 
 ### 9.3 Block level
 
@@ -847,10 +851,10 @@ Each row is a proposal until the maintainer decides it.
 | 2 | Name | `DogeLib.Proposals.AuxPowCoinbaseBranchBound`. | `AuxPowBranchBound`, which does not say which branch. | Proposed |
 | 3 | Deciding source | The sentence of section 1 for the rule, and the pin for the baseline. No row in *Proposal documents*. The two prior texts are background (section 2.2). | Identifiers for RSKIP180 and for the Flokicoin file. Neither is a Dogecoin rule, so the record does not propose it. | Proposed |
 | 4 | The extension | E6: a test of the full header at a height, as a field of `BlockRevision`. A copy of the index path takes the same test (section 6.2). | A revised `contextualCheckBlockHeader` that takes the full header. It changes a baseline signature. | Proposed |
-| 5 | The place of the test | Place A: after the baseline header checks, and so after `AuxPow.check` and its folds. The rule-level `AuxPow.checkBounded` states place B with a target of equal acceptance (section 6.3). | Place B on both paths: the test inside the check, before the folds. It bounds the folds of a rejected header. It needs the predecessor lookup before `checkBlockHeader`, and it changes the error order of the pin. | Proposed |
+| 5 | The place of the test | Place A: after the baseline header checks, and so after `AuxPow.check` and its folds. The rule-level `AuxPow.checkBounded` states place B with a target of equal acceptance (section 6.3). | Place B on both paths: the test inside the check, before the folds. A rejected header then has at most 60 fold steps, and none when the added test rejects it. It needs the predecessor lookup before `checkBlockHeader`, and it changes the error order of the pin. | Proposed |
 | 6 | The order on each path | The block path: after the four checks of `checksBeforeConnect`, before E5. The index path: after step 6, before step 7 (section 6.5). | Directly after the contextual header check on both paths, where a patch of `ContextualCheckBlockHeader` would have it. On the index path a rejection by the rule then comes before the marks of step 6. | Proposed |
 | 7 | `fCheckPOW` false | The test runs for both values of the flag. The strictness evidence has the three parts of section 6.6. | The test only with `fCheckPOW` true. A block-level witness of strictness is then not possible in the kernel. | Proposed |
-| 8 | The genesis hash and a known hash | No test for the genesis hash on either path, and no test for a hash that the index holds. The baseline has no check there. | A test for a known hash. The index would then need the AuxPoW of each entry. | Proposed |
+| 8 | The genesis hash and a known hash | No test for the genesis hash on either path, and no test for a hash that the index holds. The baseline has no check there. | A test for a known hash. The step has the full header, and the entry gives the height, so the test needs no stored AuxPoW. It judges the AuxPoW of this call. The entry stays, because another AuxPoW of the same 80 bytes can have made it. The step then differs from the baseline step on a known hash, where the baseline has no check. | Proposed |
 | 9 | Result types of E6 | The rejections and reasons of the revision, as E4 has them. The error holds the length. | Two more type parameters for results at the header level. | Proposed |
 | 10 | Activation | One fixed height through `Activation`, with no default. The block path reads mainnet, and the index path reads the network of its context. | A signalling model first. | Proposed |
 | 11 | Compatibility claim | Block-level `SoftFork`, the exact form `auxPowCoinbaseBranchBound_eq`, two witnesses at 30 and 31 hashes, and the index-level targets of section 9.4. | The block level alone. A client that checks headers then gets no result. | Proposed |

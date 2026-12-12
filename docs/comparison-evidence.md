@@ -1333,6 +1333,10 @@ The record has a dated note with this correction.
 `impact_run.py check` passed on each of the nine saved responses.
 A record of a run on restricted coins has no coins file. Its blocks file is the blocks file of the corpus, and its expected end is the end digest of the expected results of the corpus.
 
+Each saved request holds the absolute path of its blocks file, and its record has the SHA-256 of the request.
+So `impact_records.py --check --outputs` on the runs of `A`, `B`, `C`, `D`, `F` and `H` needs the corpus fetched at the recorded path.
+The plain `--check` of CI needs no saved file.
+
 **Limits.**
 A result is a statement about the blocks of these ranges.
 Above height 155,000 the ranges are a sample of the chain, and the record predicts no count there.

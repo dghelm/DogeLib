@@ -22,9 +22,11 @@ import hashlib
 import json
 import os
 import pathlib
+import select
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -216,6 +218,117 @@ def run_stream(program: str, requests: list[dict], timeout: float, args: list[st
     return responses
 
 
+class Session:
+    """One persistent process of a program that answers one request per line, as the subsidy-seed
+    driver keeps its references. It starts through `children.spawn`, in a session of its own, so the
+    caller runs inside `children.guard`. Each answer has its own time limit, and every read waits in
+    slices with a checkpoint, and so does every write. `close` kills the process group and reaps
+    the process. Output after the last answer is a fault, which `close` records in `trailing`."""
+
+    def __init__(self, program: str, args: list[str] | None = None):
+        self.program = program
+        try:
+            self.child = children.spawn([program, *(args or [])], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL)
+        except OSError as error:
+            raise ProcessFailure("EXIT", f"{program} did not start: {type(error).__name__}: {error}")
+        self.buffer = b""
+        self.trailing = None
+        # Writes go straight to the pipe, without blocking, so that a program that stops reading
+        # cannot hold the driver past its time limit or a signal.
+        os.set_blocking(self.child.stdin.fileno(), False)
+
+    def write(self, data: bytes, end: float, timeout: float) -> None:
+        """Write `data` to the program by `end`, in slices with a checkpoint."""
+        descriptor = self.child.stdin.fileno()
+        while data:
+            children.checkpoint()
+            left = end - time.monotonic()
+            if left <= 0:
+                raise ProcessFailure("TIMEOUT", f"{self.program} did not read its request within {timeout} seconds")
+            _, ready, _ = select.select([], [descriptor], [], min(children.SLICE, left))
+            if not ready:
+                continue
+            try:
+                data = data[os.write(descriptor, data):]
+            except BlockingIOError:
+                continue
+            except OSError:
+                raise ProcessFailure("EXIT", f"{self.program} ended with status {self.child.poll()} "
+                                             f"before it read its request")
+
+    def ask(self, request: dict, timeout: float) -> dict:
+        """The response to `request`, with its id checked. The write and the answer share `timeout`."""
+        end = time.monotonic() + timeout
+        self.write((json.dumps(request, sort_keys=True, separators=(",", ":")) + "\n").encode(), end, timeout)
+        descriptor = self.child.stdout.fileno()
+        while b"\n" not in self.buffer:
+            children.checkpoint()
+            left = end - time.monotonic()
+            if left <= 0:
+                raise ProcessFailure("TIMEOUT", f"{self.program} did not answer within {timeout} seconds")
+            ready, _, _ = select.select([descriptor], [], [], min(children.SLICE, left))
+            if ready:
+                chunk = os.read(descriptor, 1 << 20)
+                if not chunk:
+                    status = children.wait(self.child, 5)
+                    raise ProcessFailure("EXIT", f"{self.program} ended with status {status} before it answered")
+                self.buffer += chunk
+        line, self.buffer = self.buffer.split(b"\n", 1)
+        try:
+            response = json.loads(line)
+        except ValueError:
+            raise ProcessFailure("MALFORMED", f"{self.program}: response to {request['id']} is not JSON: {line[:200]!r}")
+        if not isinstance(response, dict):
+            raise ProcessFailure("MALFORMED", f"{self.program}: response to {request['id']} is not an object")
+        if not json_equal(response.get("id"), request["id"]):
+            raise ProcessFailure("ID", f"{self.program}: expected id {json.dumps(request['id'])}, "
+                                       f"got {json.dumps(response.get('id'))}")
+        return response
+
+    def close(self, grace: float = 5) -> int | None:
+        """Close standard input, read the rest of the output for up to `grace` seconds, then kill the
+        group and reap the process. Returns its exit status, or None when it had to be killed.
+
+        Bytes after the last answer, even part of a line, set `trailing` to a message. A run that
+        reads `trailing` treats it as a fault of the program."""
+        status = None
+        try:
+            self.child.stdin.close()
+        except OSError:
+            pass
+        try:
+            # After a recorded signal the process is killed at once. The signal still stops the run
+            # at the caller's next checkpoint.
+            if not children.stopped():
+                rest = self.drain(time.monotonic() + grace)
+                if rest is not None:
+                    status = children.wait(self.child, max(0.0, grace))
+                surplus = self.buffer + (rest or b"")
+                if surplus.strip():
+                    self.trailing = f"{self.program} wrote output after its last answer: {surplus[:200]!r}"
+        except (subprocess.TimeoutExpired, children.Stopped):
+            status = None
+        finally:
+            children.reap(self.child)
+        return status
+
+    def drain(self, end: float) -> bytes | None:
+        """The output until its end, read in slices with a checkpoint, or None at `end`."""
+        descriptor, rest = self.child.stdout.fileno(), b""
+        while True:
+            children.checkpoint()
+            left = end - time.monotonic()
+            if left <= 0:
+                return None
+            ready, _, _ = select.select([descriptor], [], [], min(children.SLICE, left))
+            if ready:
+                chunk = os.read(descriptor, 1 << 20)
+                if not chunk:
+                    return rest
+                rest += chunk
+
+
 # ---------------------------------------------------------------------------
 # Projection
 
@@ -374,6 +487,13 @@ def core_equal(req: dict, core: dict, third: dict) -> tuple[str, str] | None:
 
 def is_unsupported(resp: dict) -> bool:
     return isinstance(resp.get("ok"), dict) and resp["ok"].get("result") == "unsupported"
+
+
+def reference_compare(req: dict, lean: dict, other: dict, name: str) -> tuple[str, str] | None:
+    """The reference comparison of scripts/compare_core.py: an oracle response against a response in
+    the Core projection, with every independent expectation that the driver registered."""
+    import compare_core
+    return compare_core.compare(req, lean, other, name)
 
 
 def judge(req: dict, lean: dict, core: dict, third: dict, compare, name: str = "third") -> Judgement:
@@ -641,6 +761,77 @@ class Third:
                 details.append(f"  {label + ':':8} {json.dumps(response)[:400]}")
             self.fail(code, context, message, details)
 
+    def judge(self, req: dict, lean: dict, core: dict, resp: dict, phase: str, context: str,
+              compare=None) -> Judgement:
+        """Judge one third response against both references, and count and report it."""
+        judgement = judge(req, lean, core, resp, compare or reference_compare, self.name)
+        self.record(req, phase, judgement, context, {"oracle": lean, "core": core, self.name: resp})
+        return judgement
+
+    def compare_requests(self, requests: list[dict], lean: list[dict], core: list[dict], phase: str,
+                         context: str, timeout: float, excluded=None, compare=None) -> dict:
+        """Run the declared requests of `requests` in one run, and judge each response.
+
+        `lean` and `core` are the responses of the references, in the order of `requests`. A request
+        that `excluded` names counts as `reference_excluded` and is not sent. Returns a dict from
+        the index of each judged request to its Judgement and the third response."""
+        excluded = excluded or (lambda req: False)
+        chosen = [i for i, r in enumerate(requests) if self.supports(r["op"]) and not excluded(r)]
+        answers = self.run([requests[i] for i in chosen], timeout, context) if self.ready else None
+        judged = {}
+        for i, req in enumerate(requests):
+            if not self.supports(req["op"]):
+                self.coverage.count(req["op"], phase, "unsupported_operation")
+            elif excluded(req):
+                self.coverage.count(req["op"], phase, "reference_excluded")
+            elif answers is None:
+                self.coverage.count(req["op"], phase, "not_run")
+        for i, resp in zip(chosen, answers or []):
+            judged[i] = (self.judge(requests[i], lean[i], core[i], resp, phase, context, compare), resp)
+        return judged
+
+    def issuance(self, req: dict, validated: dict | None, sent: list[dict], lean_answers: list[dict] | None,
+                 core_answers: list[dict] | None, timeout: float) -> None:
+        """The issuance bound of the third program on one `block.validate` request.
+
+        `validated` is the third program's projected `ok` object of that request, or None when it was
+        not compared. `sent` are the `block.subsidy` requests of the bound, and the answers are those
+        of the references. The third program answers them too, each answer is judged, and the bound
+        must hold on the third program's own total values. Without a declared `block.subsidy` the
+        property is unavailable."""
+        import oracle_block_validate as validate
+        phase, op, name = "issuance", "block.subsidy", "issuance bound"
+        if not self.supports(op):
+            self.coverage.count(op, phase, "unsupported_operation", number=len(sent))
+            self.coverage.property(name, "unavailable", f"{op} is not declared")
+            return
+        if lean_answers is None or core_answers is None:
+            self.coverage.count(op, phase, "reference_excluded", number=len(sent))
+            self.coverage.property(name, "unavailable", "a reference did not answer the subsidy requests")
+            return
+        answers = self.run(sent, timeout, f"issuance {req['id']}") if self.ready else None
+        if answers is None:
+            self.coverage.count(op, phase, "not_run", number=len(sent))
+            self.coverage.property(name, "unavailable", "the third program did not answer")
+            return
+        self.coverage.add_work(op, phase, "seed_cases", sum(len(r["cases"]) for r in sent))
+        passed = True
+        for s, x, y, t in zip(sent, lean_answers, core_answers, answers):
+            judgement = self.judge(s, x, y, t, phase, f"issuance {req['id']}")
+            passed = passed and judgement.failure is None and judgement.outcome == "compared"
+        if not passed:
+            self.coverage.property(name, "failed", "the subsidies differ")
+        elif validated is None:
+            self.coverage.property(name, "unavailable", "no compared block.validate response of the third program")
+        else:
+            projected = [project(s, t)[0] for s, t in zip(sent, answers)]
+            failure, _ = validate.issuance_bound(req, validated, sent, lean_answers, projected, self.name)
+            if failure:
+                self.fail(failure[0], f"issuance {req['id']}", f"{self.name}: {failure[1]}")
+                self.coverage.property(name, "failed", failure[1][:200])
+            else:
+                self.coverage.property(name, "passed")
+
     def status(self, baseline_failed: int) -> str:
         if self.status_override:
             return self.status_override
@@ -718,8 +909,8 @@ def guarded(third: Third | None, run) -> int:
         return status
     except BaseException as error:
         third.status_override = "failed"
-        name = f"signal {error.signum}" if isinstance(error, children.Stopped) else type(error).__name__
-        third.fail("INTERRUPTED", third.name, f"the run ended early: {name} {error}")
+        cause = f"signal {error.signum}" if isinstance(error, children.Stopped) else f"{type(error).__name__} {error}"
+        third.fail("INTERRUPTED", third.name, f"the run ended early: {cause}")
         third.write_summary(baseline_failed)
         if isinstance(error, (children.Stopped, KeyboardInterrupt)):
             return 1

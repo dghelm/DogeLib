@@ -65,6 +65,7 @@
     "request-domain-self-test",
     "mainnet-block-ranges",
     "replay-tool-self-test",
+    "third-program-driver-self-test",
     "snapshot-range-short-form",
     "core-pass-self-test",
     "conformance-corpus-self-test",

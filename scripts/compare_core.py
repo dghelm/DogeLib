@@ -1093,7 +1093,7 @@ def check_issuance(requests: list[dict], ours: list[dict], oracle: str, harness:
         if third:
             for s in sent:
                 third.coverage.baseline(s["op"], "issuance", failure is None)
-            issuance_third(third, req, sent, lean_answers, core_answers, timeout)
+            third.issuance(req, third.validated.get(req["id"]), sent, lean_answers, core_answers, timeout)
         if failure:
             failures.append(failure[0])
             print(f"FAIL {failure[0]} [{req['id']}] {failure[1]}")
@@ -1102,44 +1102,6 @@ def check_issuance(requests: list[dict], ours: list[dict], oracle: str, harness:
               f"{a['ok']['blocks'][-1]['height']}, at most the sum of the subsidies {summary['subsidy_sum']} koinu, "
               f"at {summary['bound_points']} points")
     return failures
-
-
-def issuance_third(third, req, sent, lean_answers, core_answers, timeout):
-    """The issuance check of the third program on one `block.validate` request."""
-    phase, op = "issuance", "block.subsidy"
-    cases = sum(len(r["cases"]) for r in sent)
-    if not third.supports(op):
-        third.coverage.count(op, phase, "unsupported_operation", number=len(sent))
-        third.coverage.property("issuance bound", "unavailable", f"{op} is not declared")
-        return
-    if lean_answers is None or core_answers is None:
-        third.coverage.count(op, phase, "reference_excluded", number=len(sent))
-        third.coverage.property("issuance bound", "unavailable", "a reference did not answer the subsidy requests")
-        return
-    answers = third.run(sent, timeout, f"issuance {req['id']}") if third.ready else None
-    if answers is None:
-        third.coverage.count(op, phase, "not_run", number=len(sent))
-        third.coverage.property("issuance bound", "unavailable", "the third program did not answer")
-        return
-    third.coverage.add_work(op, phase, "seed_cases", cases)
-    passed = True
-    for s, x, y, t in zip(sent, lean_answers, core_answers, answers):
-        judgement = third_program.judge(s, x, y, t, compare, third.name)
-        third.record(s, phase, judgement, f"issuance {req['id']}", {"oracle": x, "core": y, third.name: t})
-        passed = passed and judgement.failure is None and judgement.outcome == "compared"
-    validated = third.validated.get(req["id"])
-    if not passed:
-        third.coverage.property("issuance bound", "failed", "the subsidies differ")
-    elif validated is None:
-        third.coverage.property("issuance bound", "unavailable", "no compared block.validate response of the third program")
-    else:
-        projected = [third_program.project(s, t)[0] for s, t in zip(sent, answers)]
-        failure, _ = issuance_bound(req, validated, sent, lean_answers, projected, third.name)
-        if failure:
-            third.fail(failure[0], f"issuance {req['id']}", f"{third.name}: {failure[1]}")
-            third.coverage.property("issuance bound", "failed", failure[1][:200])
-        else:
-            third.coverage.property("issuance bound", "passed")
 
 
 def check_versions(oracle: str, harness: str, timeout: float, oracle_format: str = ORACLE_FORMAT) -> list[str]:

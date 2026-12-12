@@ -152,6 +152,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_replay_blocks.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle build/mainnet-blocks
 
+      # The third-program mode of four validation drivers, with a stand-in
+      # harness and a stand-in third program. The replay and range cases use
+      # heights 0 to 100 of the downloaded range.
+      - name: third-program driver self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_third_drivers.py .lake/build/bin/dogelib-oracle build/mainnet-blocks/genesis-10000
+
       # Design record 0011, stage 1, exit condition 5: the snapshot path on
       # the downloaded heights 0 to 10,000. Core writes the coin-set snapshot
       # at height 9,000, and both programs run heights 9,001 to 10,000 from

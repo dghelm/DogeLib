@@ -269,6 +269,10 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
     elif mode == "pubkey_valid":
         mutate_first(responses, lambda r: "valid" in r.get("ok", {}),
                      lambda r: r["ok"].__setitem__("valid", not r["ok"]["valid"]))
+    elif mode == "version_bits_csv":
+        # Another known state, so that only the comparison can find it.
+        mutate_first(responses, lambda r: "csv" in r.get("ok", {}),
+                     lambda r: r["ok"].__setitem__("csv", "active" if r["ok"]["csv"] != "active" else "failed"))
     elif mode == "subsidy_value":
         # One coin more at a random-subsidy height stays inside Core's range.
         mutate_first(responses, lambda r: (r.get("ok", {}).get("subsidies") or [None])[0] == "6841600000000",

@@ -19,6 +19,11 @@ The password comes from the environment variable DOGE_RPCPASSWORD, or the file
 The period is 10,080 blocks. The targets are period boundaries: a few below the CSV start
 (2016-05-01), several through the window, and a few at or after the CSV timeout (2017-05-01).
 A target request sends the headers from the genesis block to that boundary, oldest first.
+
+With --third PATH, --third-format LABEL, --third-ops OP[,OP...] and --third-summary FILE, a third
+program also answers each request of `block.version_bits_state`, in the walk and in the self-test
+(docs/core-harness.md, "The third program"). Its response must give both known states and equal
+both references, and in the self-test the expectation too. The mode does not fetch headers.
 """
 import argparse
 import json
@@ -31,6 +36,10 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from fetch_blocks import read_password, PASSWORD_FILE, DEFAULT_URL, DEFAULT_USER  # noqa: E402
+import children  # noqa: E402
+import third_program  # noqa: E402
+
+OP = "block.version_bits_state"
 
 PERIOD = 10080
 CSV_START = 1462060800
@@ -49,6 +58,12 @@ CHECKPOINTS = {
 
 def run_op(program: str, request: dict, timeout: float) -> dict:
     data = json.dumps(request) + "\n"
+    if children.guarded():
+        # The third-program mode: the program starts through children.py, as the third program does.
+        try:
+            return json.loads(third_program.run_program(program, [], data, timeout).splitlines()[0])
+        except third_program.ProcessFailure as error:
+            raise SystemExit(str(error)) from None
     proc = subprocess.run([program], input=data, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0:
         raise SystemExit(f"{program} exited {proc.returncode}: {proc.stderr[:400]}")
@@ -120,25 +135,51 @@ def valid_states(ok) -> bool:
             and ok["csv"] in STATES and ok["segwit"] in STATES)
 
 
-def compare_at(oracle: str, harness: str, headers: list[dict], targets: list[int], timeout: float) -> int:
+def third_compare(expected: dict | None = None):
+    """The comparison of a third response with the oracle's: both known states, the oracle's
+    states, and in the self-test the expected states."""
+    def compare(req, lean, other, name):
+        if set(other) != {"id", "ok"} or not valid_states(other["ok"]):
+            return "VERSION_BITS", f"{name} must return the known states csv and segwit"
+        if expected is not None and other["ok"] != expected:
+            return "VERSION_BITS", f"{name} gives {other['ok']}, and the expectation is {expected}"
+        return third_program.reference_compare(req, lean, other, name)
+    return compare
+
+
+def compare_third(third, request: dict, ours: dict, core: dict, agree: bool, timeout: float,
+                  expected: dict | None = None) -> None:
+    """The third program on one request, after the references."""
+    if third is None:
+        return
+    third.coverage.baseline(OP, "stream", agree)
+    third.compare_requests([request], [ours], [core], "stream", f"version bits {request['id']}", timeout,
+                           compare=third_compare(expected))
+
+
+def compare_at(oracle: str, harness: str, headers: list[dict], targets: list[int], timeout: float,
+               third=None) -> int:
     failures = 0
     for target in targets:
         chain = headers[:target]  # the genesis block to the predecessor at index target-1
-        request = {"id": str(target), "op": "block.version_bits_state", "chain": chain}
-        ours = run_op(oracle, request, timeout).get("ok")
-        core = run_op(harness, request, timeout).get("ok")
+        request = {"id": str(target), "op": OP, "chain": chain}
+        ours_response = run_op(oracle, request, timeout)
+        core_response = run_op(harness, request, timeout)
+        ours, core = ours_response.get("ok"), core_response.get("ok")
         if not valid_states(ours) or not valid_states(core):
             print(f"height {target - 1}: oracle {ours} core {core} ERROR")
             failures += 1
+            compare_third(third, request, ours_response, core_response, False, timeout)
             continue
         agree = ours == core
         print(f"height {target - 1}: oracle {ours} core {core} {'AGREE' if agree else 'DIFF'}")
         if not agree:
             failures += 1
+        compare_third(third, request, ours_response, core_response, agree, timeout)
     return failures
 
 
-def self_test(oracle: str, harness: str, timeout: float) -> int:
+def self_test(oracle: str, harness: str, timeout: float, third=None) -> int:
     """Synthetic non-signalling chains, without the node, for the gate's self-test."""
     def chain(n, t0):
         return [{"version": 1, "time": t0 + 60 * i} for i in range(n)]
@@ -147,13 +188,15 @@ def self_test(oracle: str, harness: str, timeout: float) -> int:
              ("after timeout", chain(2 * PERIOD, 1500000000), {"csv": "failed", "segwit": "failed"})]
     failures = 0
     for name, c, expected in cases:
-        request = {"id": name, "op": "block.version_bits_state", "chain": c}
-        ours = run_op(oracle, request, timeout).get("ok")
-        core = run_op(harness, request, timeout).get("ok")
+        request = {"id": name, "op": OP, "chain": c}
+        ours_response = run_op(oracle, request, timeout)
+        core_response = run_op(harness, request, timeout)
+        ours, core = ours_response.get("ok"), core_response.get("ok")
         ok = ours == core == expected
         print(f"{name}: oracle {ours} core {core} expected {expected} {'OK' if ok else 'FAIL'}")
         if not ok:
             failures += 1
+        compare_third(third, request, ours_response, core_response, ok, timeout, expected)
     return failures
 
 
@@ -167,12 +210,22 @@ def main(argv=None) -> int:
                         help="the greatest height to fetch, a period boundary past the CSV timeout")
     parser.add_argument("--timeout", type=float, default=1200.0)
     parser.add_argument("--self-test", action="store_true")
+    third_program.add_arguments(parser)
     args = parser.parse_args(argv)
+    third = third_program.from_arguments(parser, args, "compare_version_bits_walk",
+                                         {"mode": "self_test" if args.self_test else "walk"})
+    return third_program.guarded(third, lambda: run(args, third))
 
+
+def run(args, third) -> int:
+    """The comparison; returns the number of disagreements of the references."""
+    if third:
+        third.references = {"lean": {"program": args.oracle}, "core": {"program": args.harness}}
+        third.handshake(args.timeout)
     if args.self_test:
-        failures = self_test(args.oracle, args.harness, args.timeout)
+        failures = self_test(args.oracle, args.harness, args.timeout, third)
         print("PASS" if failures == 0 else f"FAIL: {failures}")
-        return 1 if failures else 0
+        return failures
 
     password = read_password(os.environ, PASSWORD_FILE.expanduser())
     import base64
@@ -185,9 +238,9 @@ def main(argv=None) -> int:
     targets = sorted(set([boundaries[0], boundaries[len(boundaries) // 2]] +
                          window[:: max(1, len(window) // 8)] + [boundaries[-1]]))
     print(f"comparing at {len(targets)} period boundaries")
-    failures = compare_at(args.oracle, args.harness, headers, targets, args.timeout)
+    failures = compare_at(args.oracle, args.harness, headers, targets, args.timeout, third)
     print("PASS" if failures == 0 else f"FAIL: {failures} disagreements")
-    return 1 if failures else 0
+    return failures
 
 
 if __name__ == "__main__":

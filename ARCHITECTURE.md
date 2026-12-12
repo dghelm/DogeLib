@@ -171,7 +171,7 @@ Two checks enforce this direction:
 - `Framework.Script`: copies of `evalLoop`, `evalScript` and `verifyScript` that take the instruction step as a parameter. They also take the proposal's error type and type of unsupported reasons. Agreement theorems in `ProposalProofs` prove that each copy, with the baseline step, equals its baseline definition. A change to the baseline loop that the copy does not follow fails the build.
 - `Framework.Activation`: the activation model. A revised definition takes `active : Bool`, and a block-level `Activation` gives each network one activation height or none.
 - `Framework.Compatibility`: the compatibility classes of design record 0007, section 8, and the legacy projection.
-- `Framework.Block`: the block level of a proposed revision (design record 0011, section 10.1, and extensions E1 to E4 of design record 0012, section 6.3). `BlockRevision` parameterizes four parts: the spend check, script flags (E1), a non-coinbase transaction test (E2), and `ContextualCheckBlock` lock-time arguments (E3). The outcome types of `txTest` and `connectBlockWith` carry the revision's rejections and unsupported reasons (E4). `connectBlockWith` and `validateBlockWith` return `BlockOutcome` through embedding maps of the baseline errors. Agreement theorems prove that each copy, with the baseline revision, equals its baseline definition.
+- `Framework.Block`: the block level of a proposed revision (design record 0011, section 10.1, extensions E1 to E4 of design record 0012, section 6.3, and extension E5 of design record 0017, section 6.2). `BlockRevision` parameterizes five parts. Four are the spend check, script flags (E1), a non-coinbase transaction test (E2) and `ContextualCheckBlock` lock-time arguments (E3). The fifth is a test of each transaction of the block, the coinbase included (E5). The outcome types of `txTest`, `blockTxTest` and `connectBlockWith` carry the revision's rejections and unsupported reasons (E4). `connectBlockWith` and `validateBlockWith` return `BlockOutcome` through embedding maps of the baseline errors. Agreement theorems prove that each copy, with the baseline revision, equals its baseline definition.
 
 A proposal lives under `DogeLib.Proposals.<Name>`, and `DogeLib/Proposals.lean` imports it.
 Its proof tree is a root of `ProposalProofs`, and `DogeLib/Proposals/Proofs.lean` imports it.
@@ -180,7 +180,7 @@ A proposal never gets a row in the baseline tables of [COVERAGE.md](COVERAGE.md)
 The proposal executable `dogelib-proposal-oracle` answers `block.validate` and `block.contextual_check_body` with the argument `revision` ([docs/oracle.md](docs/oracle.md#the-proposal-executable)).
 For `block.validate`, `Block.Exports.blockValidateWith` takes an optional hook that adds `revised` to each block record and changes nothing else.
 For `block.contextual_check_body`, `ProposalExports` adds `revised` from `contextualBodyWith` without changing the baseline response.
-`Exports` defines no hook and names no proposal, and `ProposalExports` supplies each named revision (`RelativeLockTime`).
+`Exports` defines no hook and names no proposal, and `ProposalExports` supplies each named revision (`RelativeLockTime` and `No64ByteTransactions`).
 The test build `proposal-test-oracle` runs the same code with the two test-only examples of `ProposalExamples` added to its revisions.
 
 ### Operation boundary: block-level proposals
@@ -190,17 +190,18 @@ The test build `proposal-test-oracle` runs the same code with the two test-only 
   - Each named proposal in `Proposals` supplies a `BlockRevision` and error embeddings.
   - No baseline library (`DogeLib`, `Proofs`, or `Exports`) imports `Proposals`, `ProposalProofs`, or `ProposalExports`.
 - Owns:
-  - `Proposals.Framework` owns `BlockRevision`, `SpendCheck`, `TxTest`, `BlockOutcome`, `ConnectEmbedding`, `ValidateEmbedding`, `Activation`, and `VerifyOutcome`.
+  - `Proposals.Framework` owns `BlockRevision`, `SpendCheck`, `TxTest`, `BlockTxTest`, `BlockOutcome`, `ConnectEmbedding`, `ValidateEmbedding`, `Activation`, and `VerifyOutcome`.
   - Baseline `Block`, `Transaction`, and `Script` own `Block`, `Transaction`, `CoinSet`, `Coin`, `ValidateContext`, `ConnectContext`, `ConnectResult`, `InputContext`, `ScriptError`, and `Unsupported`.
 - Operations:
   - The spend check evaluates one legacy transaction input against its spent output script and script flags.
   - The script-flags hook returns the verification flags for one block height and activation state.
   - The transaction test checks each non-coinbase transaction after input lookup and before signature-operation counts.
   - The lock-time hook supplies `csvActive` and the median time past to `ContextualCheckBlock`.
+  - The block transaction test (E5) checks each transaction of the block, the coinbase included, with the height and the index and without coins. Block validation runs it after its four checks that precede `ConnectBlock` and before `connectBlockWith`. `connectBlockWith` does not read it.
   - Baseline defaults leave each unoverridden part identical to the baseline `Block` specification.
 - Laws:
   - With the baseline revision, block connection and block validation equal the embedded baseline results for every context and embedding.
-  - With `active` false, a revision whose four parts match baseline defaults equals the embedded baseline result.
+  - With `active` false, a revision whose five parts match baseline defaults equals the embedded baseline result.
   - When a revision restricts spend acceptance and matches the P2SH flag, baseline connection accepts every block that revised connection accepts. The resulting coin set and changes match.
   - Under those two connection conditions and a non-greater lock-time cutoff when contextual header checks pass, baseline validation accepts every revised-accepted block.
   - When every entry of a block list meets those two connection conditions, baseline connection accepts any list that revised connection accepts. Both reach the same final coin set.
@@ -213,6 +214,7 @@ The test build `proposal-test-oracle` runs the same code with the two test-only 
   - When a script check fails and its flags include a non-mandatory flag, it runs again without those flags. If the second run accepts, the rejection is not mandatory, and if it rejects, the rejection is mandatory. Either rejection keeps the error of the first run. If the second run is unsupported, the result is that unsupported result. A failure with no non-mandatory flag is a mandatory rejection at once.
 - Guarantees:
   - In an accepted non-genesis block, each non-coinbase transaction found its inputs in the coin set before it. It also passed the transaction test and the script loop.
+  - In a block that block validation accepts, the E5 test accepted each transaction at its index and at the height of the context (`validateBlockWithActive_ok_e5`).
   - Block-level theorems cover one block (or a supplied list of blocks for connection alone) on a supplied chain view and coin set.
   - They make no claim about chain selection, fork choice, convergence, liveness, or network-wide soft-fork safety.
 - Assumes:
@@ -238,6 +240,7 @@ DogeLib takes no position on the activation of this proposal.
 `DogeLib.Proposals.No64ByteTransactions` is the proposed revision of [design record 0017](docs/design/0017-no-64-byte-transactions.md): no transaction of a block has a base serialization of exactly 64 bytes.
 Its theorems are under `DogeLib/Proposals/No64ByteTransactions/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/No64ByteTransactions.lean`.
 The library has stages 1 and 2 of the record. They are the rule, extension E5 of the block level, the block-level soft-fork theorem and the corollaries for a Merkle branch.
+`dogelib-proposal-oracle` names the revision (stage 3), and [ROADMAP.md](ROADMAP.md#no-transactions-of-64-bytes) gives the state of the recorded runs of stage 4.
 DogeLib takes no position on the activation of this proposal.
 
 ### Test-only framework examples

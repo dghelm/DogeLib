@@ -43,6 +43,10 @@ They replace earlier Codex reads after [#173](https://github.com/dghelm/DogeLib/
 | Sequence locks of BIP 68, for the proposed revision `RelativeLockTime` | [sequencelocks.md](sequencelocks.md) | [briefs/sequencelocks.md](briefs/sequencelocks.md) | 1 documentation-only |
 | The size test and the rule of the proposed revision `No64ByteTransactions` | [size64.md](size64.md) | [briefs/size64.md](briefs/size64.md) | None |
 
+No read covers the chain composition of `DogeLib/Block/ValidateChain.lean`: `chainContext`, `validateChainStep` and `validateChain`.
+The scope of the connect read ends at `validateBlock`, which checks one block in a context that the caller supplies.
+Its DogeLib revision `91f3b63` does not contain that file.
+
 No read found a consensus-divergent discrepancy.
 Each finding but two is a *domain boundary*: an input outside the domain on which a definition or an adapter corresponds to Core.
 The version-bits read and the sequence locks read each have one finding about documentation alone.

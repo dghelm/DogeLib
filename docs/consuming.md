@@ -124,6 +124,11 @@ The caller supplies both.
 
 A comparison with the oracle covers only the inputs that the project sends.
 
+The comparison drivers of the repository can also run such an implementation as a *third program* next to the oracle and the Core harness.
+The implementation declares the operations that it implements, and the driver compares each of its responses with both references.
+[The third program](core-harness.md#the-third-program) gives the arguments, the drivers that have the mode, and the summary.
+[The comparison with a third program](soundness/oracle-and-harness.md#the-comparison-with-a-third-program) says what a summary with the status `complete` does and does not show.
+
 ## Changes between releases
 
 In 0.x releases, DogeLib can change a public name, a theorem statement, an oracle operation or a record shape.

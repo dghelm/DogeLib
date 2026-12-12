@@ -79,7 +79,7 @@ Each comparison below is finite, and it covers only the inputs that it sent ([B4
 - **The bug-finding campaign.** The campaign of design record 0009 found no fault in Core or in DogeLib, and its regression fixtures come from planted faults ([docs/campaign.md](docs/campaign.md)).
 - **The conformance corpus and the negative corpus.** They give requests and Core's expected results for nine mainnet ranges, and for 274 cases that Core rejects, with a checker. Another implementation can test itself against them ([docs/conformance.md](docs/conformance.md)).
 
-[docs/reviews/README.md](docs/reviews/README.md) also records twelve AI model reads of Lean definitions against Core source, each at the revision it names.
+[docs/reviews/README.md](docs/reviews/README.md) also records thirteen AI model reads of Lean definitions against Core source, each at the revision it names.
 A read executes nothing, and it is not a human audit.
 
 ## Try it
@@ -147,7 +147,7 @@ The optional package `Refinement/` owns Aeneas and Mathlib, and the optional pac
 | Scope and status | [ROADMAP.md](ROADMAP.md) | Completed milestones, open work, and project decisions |
 | Scope and status | [SOURCES.md](SOURCES.md) | Pinned reference revisions and source-to-operation mappings |
 | Trust and proofs | [SOUNDNESS.md](SOUNDNESS.md) | Trust gaps A to D and index to per-area files under `docs/soundness/` |
-| Trust and proofs | [docs/reviews/README.md](docs/reviews/README.md) | Twelve AI model reads against Core source, each at the revision it names (not human audits) |
+| Trust and proofs | [docs/reviews/README.md](docs/reviews/README.md) | Thirteen AI model reads against Core source, each at the revision it names (not human audits) |
 | Trust and proofs | [docs/in-practice.md](docs/in-practice.md) | Worked examples: vetting a soft fork, Merkle duplication, and Core disagreements |
 | Use DogeLib | [docs/consuming.md](docs/consuming.md) | Pin a release, choose the library to import, and the limits that a consumer inherits |
 | Oracle and Core tests | [docs/oracle.md](docs/oracle.md) | Wire format `dogelib-oracle/1`, 40 operations, and proposal hooks |

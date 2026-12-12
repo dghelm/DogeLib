@@ -200,6 +200,9 @@ def metadata(oracle, harness, timeout, deadline=None):
 # The property groups of a generated case for the third program, in the summary.
 GENERATED_PROPERTY = 'generated property'
 PREIMAGE_PROPERTY = 'preimage relation'
+# The errors of a property check on a third response of the wrong shape, such as `ok: null`. A failed
+# comparison already counts such a response; the property then fails too, and the run goes on.
+MALFORMED = (KeyError, TypeError, ValueError, AttributeError, IndexError)
 
 
 def count_requests(third, requests, phase, outcome):
@@ -245,20 +248,33 @@ def third_property(third, case, judged, offset):
         third_unavailable(third, [case], 'a request of the case has no compared third result')
         return
     raw = [entry[1] for entry in entries]
-    projected = [third_program.project(r, x)[0] for r, x in zip(requests, raw)]
     context = f"generated case {case['case_index']}"
-    violation = property_result(case, {'third': {'responses': projected}})
-    if violation:
-        third.fail('PROPERTY', context, f"{third.name}: {violation[2]}")
-        third.coverage.property(GENERATED_PROPERTY, 'failed', violation[3])
+    try:
+        projected = [third_program.project(r, x)[0] for r, x in zip(requests, raw)]
+        violation = property_result(case, {'third': {'responses': projected}})
+    except MALFORMED as error:
+        third.fail('MALFORMED', context, f'{third.name}: the generated property cannot read a response: {error!r}')
+        third.coverage.property(GENERATED_PROPERTY, 'failed', 'malformed third response')
+        violation = None
     else:
-        third.coverage.property(GENERATED_PROPERTY, 'passed')
-    signing = [x for r, x in zip(requests, raw) if r['op'] == 'sighash.legacy']
+        if violation:
+            third.fail('PROPERTY', context, f"{third.name}: {violation[2]}")
+            third.coverage.property(GENERATED_PROPERTY, 'failed', violation[3])
+        else:
+            third.coverage.property(GENERATED_PROPERTY, 'passed')
     if case['expected']['relation'] not in ('equal', 'changed'):
         return
+    signing = [x for r, x in zip(requests, raw) if r['op'] == 'sighash.legacy']
     if not all(isinstance(x.get('ok'), dict) and 'preimage_hex' in x['ok'] for x in signing):
         third.coverage.property(PREIMAGE_PROPERTY, 'unavailable', f'{third.name} supplied no preimage_hex')
-    elif preimage_fault(case, raw):
+        return
+    try:
+        broken = preimage_fault(case, raw)
+    except MALFORMED as error:
+        third.fail('MALFORMED', context, f'{third.name}: the preimage relation cannot read a response: {error!r}')
+        third.coverage.property(PREIMAGE_PROPERTY, 'failed', 'malformed third response')
+        return
+    if broken:
         third.fail('PROPERTY', context, f"{third.name}: the preimages break the relation {case['expected']['relation']}")
         third.coverage.property(PREIMAGE_PROPERTY, 'failed', case['expected']['property'])
     else:
@@ -528,7 +544,8 @@ def run_campaign(args, cases=None, revisions=None, third=None):
                 batch_counts[results[0][1][0]] += 1
             return left and right
         if third:
-            third_batch(third, batch, requests, runs, args.timeout)
+            third.contain(f"campaign case {batch[0]['case_index']}", third_batch, third, batch, requests, runs,
+                          args.timeout)
         completed += len(batch)
         q6_requests += len(requests)
         counts['pass_count'] += len(batch) - len(results)

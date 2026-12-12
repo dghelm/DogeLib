@@ -14,6 +14,9 @@ campaigns in this process on a small selection of their cases:
   reason, a changed rejected position of a header and a changed twin each fail and name the pair;
 - a spend verdict that all three programs change in the same way fails the generated property of
   the third program;
+- a third response with `ok: null` or `blocks: null` fails its property, and the references still
+  complete every case and save their candidates;
+- the reason of a failed property and the printed table hold no value of a response;
 - a third program that exits or stalls fails, and no stand-in remains;
 - `--third` with `--campaign proposal` is an invalid invocation.
 """
@@ -86,6 +89,10 @@ def change(r, resp):
         ok['failed_at'] += 1
     if mode == 'twin' and op == 'block.validate' and rid.endswith('-r4') and ok.get('blocks'):
         ok['blocks'][0]['changes_digest_hex'] = '00' * 32
+    if mode == 'null-ok' and op == 'script.verify_legacy':
+        resp['ok'] = None
+    if mode == 'null-blocks' and op == 'block.validate' and not rid.endswith(('-r3', '-r4')):
+        ok['blocks'] = None
     return resp
 
 for r in requests:
@@ -283,6 +290,17 @@ def generated_checks(tmp, oracle, harness, signer):
           properties(third)[GENERATED_PROPERTY].get('failed', 0) > 0 and
           rows_failed(third, 'script.verify_legacy', 'stream') == 0,
           'generated: a verdict shared with both references fails the independent property')
+    saved = summary['saved']
+
+    # A third response with `ok: null` fails the comparison and the property. The references still
+    # complete every case and save each of their candidates.
+    summary, third, _ = generated_run(tmp, 'null-ok', lean, core, signer, harness, 'null-ok', both, cases)
+    found = properties(third)
+    check(summary['completed'] == len(cases) and len(summary['saved']) == len(saved) > 0 and
+          (pathlib.Path(summary['output']) / 'summary.json').exists() and
+          found[GENERATED_PROPERTY].get('failed', 0) > 0 and any(f['code'] == 'MALFORMED' for f in third.failures),
+          f"generated: ok null of the third program fails its property and keeps the references' "
+          f"{len(summary['saved'])} saved candidates")
 
 
 def rows_failed(third, op, phase) -> int:
@@ -362,6 +380,18 @@ def rejection_checks(tmp, oracle, harness):
     summary, third, _ = rejection_run(tmp, 'position', oracle, trap, trap, 'position', cases)
     check(properties(third)[P['R2']].get('failed', 0) > 0 and rows_failed(third, 'block.header_sequence', 'stream') > 0,
           'rejection: a changed rejected position of a header fails')
+    reasons = {e['reason'] for e in third.coverage.properties if e['state'] == 'failed'}
+    lines = [line for line in third.coverage.table(reasons=not third.private) if line.strip().startswith('property ')]
+    check(reasons == {'the third response breaks the property'} and lines and
+          all(line.endswith((' passed', ' failed', ' unavailable')) for line in lines),
+          f'rejection: the reason of a failed property and the printed table hold no response value ({reasons})')
+
+    summary, third, _ = rejection_run(tmp, 'null-blocks', oracle, trap, trap, 'null-blocks', cases)
+    found = properties(third)
+    check(summary['completed'] == len(cases) and summary['failures'] == 0 and
+          (pathlib.Path(summary['output']) / 'summary.json').exists() and
+          found[P['R2']].get('failed', 0) > 0 and any(f['code'] == 'MALFORMED' for f in third.failures),
+          'rejection: blocks null of the third program fails R2, and the references complete every case')
 
     summary, third, _ = rejection_run(tmp, 'twin', oracle, trap, trap, 'twin', cases)
     check(properties(third)[P['R4']].get('failed', 0) > 0 and rows_failed(third, 'block.validate', 'twin') > 0 and

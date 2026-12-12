@@ -646,8 +646,9 @@ class Coverage:
     def compared(self) -> int:
         return sum(row["compared"] for phases in self.rows.values() for row in phases.values())
 
-    def table(self) -> list[str]:
-        """The human coverage table: one line per operation and phase."""
+    def table(self, reasons: bool = True) -> list[str]:
+        """The human coverage table: one line per operation and phase. Without `reasons`, each
+        property line gives its name, count and state only, and the reasons stay in the summary."""
         lines = ["third program coverage by operation and phase:",
                  f"  {'operation':30} {'phase':14} {'available':>9} {'undeclared':>10} {'excluded':>8} "
                  f"{'not run':>7} {'unsupp.':>7} {'compared':>8} {'passed':>7} {'failed':>6}"]
@@ -658,7 +659,7 @@ class Coverage:
                              f"{row['reference_excluded']:8} {row['not_run']:7} {row['unsupported_capability']:7} "
                              f"{row['compared']:8} {row['passed']:7} {row['failed']:6}")
         for entry in self.properties:
-            reason = f" ({entry['reason']})" if entry["reason"] else ""
+            reason = f" ({entry['reason']})" if entry["reason"] and reasons else ""
             lines.append(f"  property {entry['name']}: {entry['count']} {entry['state']}{reason}")
         return lines
 
@@ -725,6 +726,16 @@ class Third:
             print(f"FAIL {code} [{context}] {message}")
             for line in details or []:
                 print(line)
+
+    def contain(self, context: str, function, *args):
+        """Call `function(*args)` for a check of a driver on third responses, and return its result.
+        A response of an unexpected shape that the check cannot read records the failure MALFORMED and
+        returns None, so that the driver's own accounting of the references goes on."""
+        try:
+            return function(*args)
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+            self.fail("MALFORMED", context, f"{self.name}: a check cannot read a response: {error!r}")
+            return None
 
     def handshake(self, timeout: float) -> bool:
         """Check --version and `oracle.version`, outside the workload. Records a failure and returns
@@ -904,7 +915,7 @@ class Third:
             return 1 if baseline_failed or self.failure_count else 0
         if self.coverage.compared() == 0 and self.status_override is None:
             self.fail("THIRD_EMPTY", self.name, "no third result was compared")
-        for line in self.coverage.table():
+        for line in self.coverage.table(reasons=not self.private):
             print(line)
         print(f"third program: {self.coverage.compared()} compared, {self.failure_count} failures, "
               f"status {self.status(baseline_failed)}")

@@ -905,6 +905,9 @@ The field `diagnostic_paths` of the workload counts the constructor paths that t
 
 The campaigns print counts only, never a request or a response of a candidate.
 So a failure line of the third program gives its code and its context, and its message is in the summary.
+The coverage table gives the name, the count and the state of each property group, and the reasons are in the summary too.
+A third response that a property check cannot read, such as one with `ok: null`, fails the check with the code `MALFORMED`.
+The references still complete the case and save their candidates.
 The summary stays private with the saved candidates, so `--third-summary` must be under `build/campaign/`.
 
 ### Coverage, summary and exit status

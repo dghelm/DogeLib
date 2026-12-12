@@ -2092,13 +2092,22 @@ def third_projected(case: dict, entries: list) -> dict | None:
     return third_program.project(case['requests'][-1], entries[-1][1])[0]
 
 
-def third_property(third, key: str, context: str, fault: str | None) -> None:
-    """Record one property group of the third program: passed without `fault`, else failed."""
+def third_property(third, key: str, context: str, check) -> None:
+    """Run one property check of the third program, `check`, which returns a fault or None, and record
+    the group: passed without a fault, else failed. A response of the wrong shape, such as `blocks:
+    null`, fails the group, and the run goes on. The fault text can hold values of a response, so it
+    goes to the private failure list and not to the reason of the group, which the coverage table prints."""
+    try:
+        fault = check()
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
+        third.fail('MALFORMED', context, f'{third.name}: {THIRD_PROPERTIES[key]} cannot read a response: {error!r}')
+        third.coverage.property(THIRD_PROPERTIES[key], 'failed', 'malformed third response')
+        return
     if fault is None:
         third.coverage.property(THIRD_PROPERTIES[key], 'passed')
         return
     third.fail(key, context, f'{third.name}: {fault}')
-    third.coverage.property(THIRD_PROPERTIES[key], 'failed', fault[:200])
+    third.coverage.property(THIRD_PROPERTIES[key], 'failed', 'the third response breaks the property')
 
 
 def third_case(third, case: dict, result, entries: list) -> None:
@@ -2126,25 +2135,37 @@ def third_case(third, case: dict, result, entries: list) -> None:
         return
     context = f"rejection case {case['case_index']}"
     req = case['requests'][-1]
-    found = records(op, last)
-    if 'R2' in keys:
+
+    def found():
+        values = records(op, last)
+        if not isinstance(values, list) or not all(isinstance(r, dict) for r in values):
+            raise TypeError('the records are not a list of objects')
+        return values
+
+    def r2():
+        values = found()
         target = len(req['blocks_hex']) - 1 - (1 if p.get('then_real') else 0) if op == 'block.validate' else 0
-        fault = None
-        if not meets(op, found[target] if len(found) > target else None, p['expected']):
-            fault = 'R2: the response differs from the rule of the directed class'
-        elif op == 'block.validate' and not all(r.get('valid') for r in found[:target]):
-            fault = 'R2: a block of the seed was rejected'
-        third_property(third, 'R2', context, fault)
-    if 'TEXT' in keys:
+        if not meets(op, values[target] if len(values) > target else None, p['expected']):
+            return 'R2: the response differs from the rule of the directed class'
+        if op == 'block.validate' and not all(r.get('valid') for r in values[:target]):
+            return 'R2: a block of the seed was rejected'
+        return None
+
+    def text():
         import campaign_headers
         # The third program's result is in the Core projection, so its site comes from its marks,
         # score and code, as Core's does.
         fault = campaign_headers.text_fault({}, last)
-        third_property(third, 'TEXT', context, fault and fault[1].replace('core:', 'the result:', 1))
-    if 'R3' in keys:
+        return fault and fault[1].replace('core:', 'the result:', 1)
+
+    def r3():
         import campaign_states as cs
-        kind = cs.committed_fault((found or [None])[-1], apply(p).ctx.state.meta['expected'])
-        third_property(third, 'R3', context, kind and f'R3: the real block differs from its line of expected.jsonl ({kind})')
+        kind = cs.committed_fault((found() or [None])[-1], apply(p).ctx.state.meta['expected'])
+        return kind and f'R3: the real block differs from its line of expected.jsonl ({kind})'
+
+    for key, check in (('R2', r2), ('TEXT', text), ('R3', r3)):
+        if key in keys:
+            third_property(third, key, context, check)
 
 
 def third_twins(third, batch: list[dict], twins: dict, lean: dict, core: dict, errors: dict, judged: dict,
@@ -2187,14 +2208,16 @@ def third_twins(third, batch: list[dict], twins: dict, lean: dict, core: dict, e
                 continue
             other = third_program.project(twin, entry[1])[0]
             context = f"rejection case {case['case_index']} {kind} twin"
-            if key == 'R4':
-                fault = (None if cs.project(main) == cs.project(other) else
-                         'R4: the restricted coins and the whole set give other projected records')
-            else:
+
+            def r4(main=main, other=other):
+                return (None if cs.project(main) == cs.project(other) else
+                        'R4: the restricted coins and the whole set give other projected records')
+
+            def r3(main=main, other=other):
                 fields = ('set_digest_hex', 'set_coins')
-                fault = (None if all((main.get('ok') or {}).get(f) == (other.get('ok') or {}).get(f) for f in fields) else
-                         'R3: the coins after the rejected candidate and the real block differ from the real block alone')
-            third_property(third, key, context, fault)
+                return (None if all((main.get('ok') or {}).get(f) == (other.get('ok') or {}).get(f) for f in fields) else
+                        'R3: the coins after the rejected candidate and the real block differ from the real block alone')
+            third_property(third, key, context, r4 if key == 'R4' else r3)
 
 
 # ---------------------------------------------------------------------------
@@ -2539,13 +2562,14 @@ def run(args, cases=None, revisions=None, third=None) -> dict:
         judged = {}
         if third:
             context = f"rejection cases {batch[0]['case_index']} to {batch[-1]['case_index']}"
-            judged = third_requests(third, requests, harness_requests, lean['responses'], core['responses'],
-                                    'stream', context, args.timeout)
+            judged = third.contain(context, third_requests, third, requests, harness_requests, lean['responses'],
+                                   core['responses'], 'stream', context, args.timeout) or {}
             offsets, offset = {}, 0
             for case in batch:
                 offsets[case['case_index']] = (offset, len(case['requests']))
                 offset += len(case['requests'])
-            third_twins(third, batch, twins, lean_twins, core_twins, twin_errors, judged, offsets, args.timeout)
+            third.contain(context, third_twins, third, batch, twins, lean_twins, core_twins, twin_errors, judged,
+                          offsets, args.timeout)
         offset = 0
         for case in batch:
             size = len(case['requests'])
@@ -2571,7 +2595,8 @@ def run(args, cases=None, revisions=None, third=None) -> dict:
             except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
                 result = ('crash', 'undetermined', f'malformed response: {error}', 'MALFORMED', 'R1')
             if third:
-                third_case(third, case, result, [judged.get(offset + j) for j in range(size)])
+                third.contain(f"rejection case {case['case_index']}", third_case, third, case, result,
+                              [judged.get(offset + j) for j in range(size)])
             kind = result[0] if result else None
             if kind is None and case['plan'].get('known'):
                 kind = 'known'

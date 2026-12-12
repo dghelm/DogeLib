@@ -18,7 +18,7 @@ the name of the list, and the name of the directory without `--name`.
 
 **The size.** The *base serialization* of a transaction is its serialization without witness
 data: the version, the inputs, the outputs and the lock time (SOURCES.md, D4,
-src/primitives/transaction.h, lines 344 to 369, with `SERIALIZE_TRANSACTION_NO_WITNESS`). For a
+src/primitives/transaction.h, lines 245 to 272, with `SERIALIZE_TRANSACTION_NO_WITNESS`). For a
 transaction in the base format it is the bytes of the transaction in the block. For a transaction
 in the extended format, the script takes away the marker byte, the flag byte and the witness
 stacks. The script finds the end of each field itself, and fails on a transaction whose bytes do

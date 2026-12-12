@@ -1,7 +1,8 @@
 # A bound on the AuxPoW coinbase branch as a proposed revision
 
-**Status:** Proposed on 2026-12-12 for maintainer adoption.
-Section 13 lists the decisions that the maintainer must make.
+**Status:** Adopted on 2026-12-12, with the decisions that section 13 records.
+This record is frozen.
+Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-12
 **Companions:** [Design record 0004](0004-header-proof-of-work.md), [design record 0007](0007-proposed-revisions.md), [design record 0008](0008-header-sequence-validation.md), [design record 0010](0010-block-validity.md), [design record 0011](0011-mainnet-ranges.md), [design record 0012](0012-relative-lock-time.md), [design record 0015](0015-light-client-proofs.md), [design record 0017](0017-no-64-byte-transactions.md), [sources](../../SOURCES.md), [coverage](../../COVERAGE.md), [soundness](../../SOUNDNESS.md) and [the soundness of headers](../soundness/headers.md).
@@ -921,28 +922,28 @@ The gate of the recorded runs goes under `not_run`, with its reason.
 ## 13. Decisions
 
 **Date:** 2026-12-12. **Decision maker:** Maintainer.
-Each row is a proposal until the maintainer decides it.
+The maintainer adopted each proposal as its status states.
 
 | Number | Topic | Proposal | Alternative | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Form of this scope | A design record of its own, 0018, with one rule. | An amendment of design record 0017, or one record for every AuxPoW rule. | Proposed |
-| 2 | Name | `DogeLib.Proposals.AuxPowCoinbaseBranchBound`. | `AuxPowBranchBound`, which does not say which branch. | Proposed |
-| 3 | Deciding source | The sentence of section 1 for the rule, and the pin for the baseline. No row in *Proposal documents*. The two prior texts are background (section 2.2). | Identifiers for RSKIP180 and for the Flokicoin file. Neither is a Dogecoin rule, so the record does not propose it. | Proposed |
-| 4 | The extension | E6: a test of the full header at a height, as a field of `BlockRevision`. A copy of the index path takes the same test (section 6.2). | A revised `contextualCheckBlockHeader` that takes the full header. It changes a baseline signature. | Proposed |
-| 5 | The place of the test | Place A: after the baseline header checks, and so after `AuxPow.check` and its folds. The rule-level `AuxPow.checkBounded` states place B with a target of equal acceptance (section 6.3). | Place B on both paths: the test inside the check, before the folds. A rejected header then has at most 60 fold steps, and none when the added test rejects it. It needs the predecessor lookup before `checkBlockHeader`, and it changes the error order of the pin. | Proposed |
-| 6 | The order on each path | The block path: after the four checks of `checksBeforeConnect`, before E5. The index path: after step 6, before step 7 (section 6.5). | Directly after the contextual header check on both paths, where a patch of `ContextualCheckBlockHeader` would have it. On the index path a rejection by the rule then comes before the marks of step 6. | Proposed |
-| 7 | `fCheckPOW` false | The test runs for both values of the flag. The strictness evidence has the three parts of section 6.6. | The test only with `fCheckPOW` true. A block-level witness of strictness is then not possible in the kernel. | Proposed |
-| 8 | The genesis hash and a known hash | No test for the genesis hash on either path, and no test for a hash that the index holds. The baseline has no check there. | A test for a known hash. The step has the full header, and the entry gives the height, so the test needs no stored AuxPoW. It judges the AuxPoW of this call. The entry stays, because another AuxPoW of the same 80 bytes can have made it. The step then differs from the baseline step on a known hash, where the baseline has no check. | Proposed |
-| 9 | Result types of E6 | The rejections and reasons of the revision, as E4 has them. The error holds the length. | Two more type parameters for results at the header level. | Proposed |
-| 10 | Activation | One fixed height through `Activation`, with no default. The block path reads mainnet, and the index path reads the network of its context. | A signalling model first. | Proposed |
-| 11 | Compatibility claim | Block-level `SoftFork`, the exact form `auxPowCoinbaseBranchBound_eq`, two witnesses at 30 and 31 hashes, and the index-level targets of section 9.4. | The block level alone. A client that checks headers then gets no result. | Proposed |
-| 12 | The baseline lemma | `AuxPow.check_pad` in the baseline proof library. It has no content of the proposal. | All targets in the proposal library. | Proposed |
-| 13 | The bound of 60 | `branchTest_folds_le` as a bound on two list lengths, for a header that the baseline check and the test accept. Section 9.2 states what it does not cover. | A model of cost with a count of steps. | Proposed |
-| 14 | Evidence | Known answers by hand, and the mined blocks with the unpatched Core harness for the premise. Also a patched Core build as a second implementation of the revised rule. The harness build makes it under an option, from a patch in this repository. It is compared with the proposal executable on the made and the mined blocks (section 10.5). | No patched build, as design record 0017, decision 14, had it. The first form of this record proposed that, and the maintainer chose the patched build. | Proposed |
-| 15 | The mined block | Two blocks on a made mainnet view at a height of at least 371,337, mined once outside CI, in a directory of their own (section 10.2). | Blocks in `tests/block/made-chain`. That chain is below height 371,337, where no header can carry an AuxPoW. | Proposed |
-| 16 | Ranges | Range B in CI, and C, D, E1, E2, F and H as recorded runs. No run below height 371,337. | A run on every range of design record 0017, which adds runs without a case of the rule. | Proposed |
-| 17 | The counts | The measurements of section 10.3 are not results until the count tool gives them. The tool decides on a difference. | The measurements as results of this record. | Proposed |
-| 18 | Order of stages | The extension and the rule, then the soft fork on both paths. Then the executable with the mined block, the count tool and the run in CI. Then the recorded runs. | One lane for the count tool before stage 1. | Proposed |
+| 1 | Form of this scope | A design record of its own, 0018, with one rule. | An amendment of design record 0017, or one record for every AuxPoW rule. | Adopted |
+| 2 | Name | `DogeLib.Proposals.AuxPowCoinbaseBranchBound`. | `AuxPowBranchBound`, which does not say which branch. | Adopted |
+| 3 | Deciding source | The sentence of section 1 for the rule, and the pin for the baseline. No row in *Proposal documents*. The two prior texts are background (section 2.2). | Identifiers for RSKIP180 and for the Flokicoin file. Neither is a Dogecoin rule, so the record does not propose it. | Adopted |
+| 4 | The extension | E6: a test of the full header at a height, as a field of `BlockRevision`. A copy of the index path takes the same test (section 6.2). | A revised `contextualCheckBlockHeader` that takes the full header. It changes a baseline signature. | Adopted |
+| 5 | The place of the test | Place A: after the baseline header checks, and so after `AuxPow.check` and its folds. The rule-level `AuxPow.checkBounded` states place B with a target of equal acceptance (section 6.3). | Place B on both paths: the test inside the check, before the folds. A rejected header then has at most 60 fold steps, and none when the added test rejects it. It needs the predecessor lookup before `checkBlockHeader`, and it changes the error order of the pin. | Adopted |
+| 6 | The order on each path | The block path: after the four checks of `checksBeforeConnect`, before E5. The index path: after step 6, before step 7 (section 6.5). | Directly after the contextual header check on both paths, where a patch of `ContextualCheckBlockHeader` would have it. On the index path a rejection by the rule then comes before the marks of step 6. | Adopted |
+| 7 | `fCheckPOW` false | The test runs for both values of the flag. The strictness evidence has the three parts of section 6.6. | The test only with `fCheckPOW` true. A block-level witness of strictness is then not possible in the kernel. | Adopted |
+| 8 | The genesis hash and a known hash | No test for the genesis hash on either path, and no test for a hash that the index holds. The baseline has no check there. | A test for a known hash. The step has the full header, and the entry gives the height, so the test needs no stored AuxPoW. It judges the AuxPoW of this call. The entry stays, because another AuxPoW of the same 80 bytes can have made it. The step then differs from the baseline step on a known hash, where the baseline has no check. | Adopted |
+| 9 | Result types of E6 | The rejections and reasons of the revision, as E4 has them. The error holds the length. | Two more type parameters for results at the header level. | Adopted |
+| 10 | Activation | One fixed height through `Activation`, with no default. The block path reads mainnet, and the index path reads the network of its context. | A signalling model first. | Adopted |
+| 11 | Compatibility claim | Block-level `SoftFork`, the exact form `auxPowCoinbaseBranchBound_eq`, two witnesses at 30 and 31 hashes, and the index-level targets of section 9.4. | The block level alone. A client that checks headers then gets no result. | Adopted |
+| 12 | The baseline lemma | `AuxPow.check_pad` in the baseline proof library. It has no content of the proposal. | All targets in the proposal library. | Adopted |
+| 13 | The bound of 60 | `branchTest_folds_le` as a bound on two list lengths, for a header that the baseline check and the test accept. Section 9.2 states what it does not cover. | A model of cost with a count of steps. | Adopted |
+| 14 | Evidence | Known answers by hand, and the mined blocks with the unpatched Core harness for the premise. Also a patched Core build as a second implementation of the revised rule. The harness build makes it under an option, from a patch in this repository. It is compared with the proposal executable on the made and the mined blocks (section 10.5). | No patched build, as design record 0017, decision 14, had it. The first form of this record proposed that, and the maintainer chose the patched build. | Adopted |
+| 15 | The mined block | Two blocks on a made mainnet view at a height of at least 371,337, mined once outside CI, in a directory of their own (section 10.2). | Blocks in `tests/block/made-chain`. That chain is below height 371,337, where no header can carry an AuxPoW. | Adopted |
+| 16 | Ranges | Range B in CI, and C, D, E1, E2, F and H as recorded runs. No run below height 371,337. | A run on every range of design record 0017, which adds runs without a case of the rule. | Adopted |
+| 17 | The counts | The measurements of section 10.3 are not results until the count tool gives them. The tool decides on a difference. | The measurements as results of this record. | Adopted |
+| 18 | Order of stages | The extension and the rule, then the soft fork on both paths. Then the executable with the mined block, the count tool and the run in CI. Then the recorded runs. | One lane for the count tool before stage 1. | Adopted |
 
 ## 14. Remaining risks
 

@@ -178,6 +178,24 @@ Adoption of the record establishes no result.
 | 3 | The proposal executable, the candidate script and the runs in CI | Implemented: `dogelib-proposal-oracle` names the revision, and `scripts/size64_candidates.py` writes the lists. The runs of heights 0 to 10,000 and of the short range are CI gates. No block of them has a transaction of 64 bytes |
 | 4 | The recorded runs and the counts | Implemented: the revision from height 0 changes no block of the nine ranges S, A, B, C, D, E1, E2, F and H. Six of the runs have the restricted coins of the conformance corpus. The candidate script reproduces both counts of the record, with one correction of its wording ([recorded runs](docs/comparison-evidence.md#recorded-runs-of-no64bytetransactions)) |
 
+### A bound on the AuxPoW coinbase branch
+
+[Design record 0018](docs/design/0018-auxpow-coinbase-branch-bound.md) defines a proposed revision of the header rules.
+From an activation height, a block is invalid if the coinbase branch of its AuxPoW has more than 30 hashes.
+Core at the pin bounds the chain branch at 30 hashes and has no bound for the coinbase branch.
+The record states one extension of the block level of a proposed revision, a copy of the header index path with the same test, the theorem targets and the evidence.
+The test runs after the baseline header checks, so a header with a long branch is still folded before the rule rejects it.
+
+The maintainer adopted the record on 2026-12-12, with all 18 decisions of its section 13.
+Adoption of the record establishes no result.
+
+| Stage | Content | State |
+| --- | --- | --- |
+| 1 | Extension E6 of the block level, the index path with a test, the rule, the rule-level theorems, and the inactive equality, the restriction and `auxPowCoinbaseBranchBound_enforced` | Not started |
+| 2 | The block-level soft fork with its two witnesses, and the index-level targets | Not started |
+| 3 | The proposal executable, the mined blocks, the patched build of the Core harness, the count tool and the run of range B in CI | Not started |
+| 4 | The recorded runs and the counts | Not started |
+
 ### Unscheduled
 
 No candidate is unscheduled.

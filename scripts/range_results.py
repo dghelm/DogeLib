@@ -163,8 +163,10 @@ def results(range_name: str, request_file: Path, blocks_file: Path, program: lis
         empty = Path(scratch) / "empty.bin"
         empty.write_bytes(b"")
         start = ask(program, {**request, "id": "start", "blocks_file": str(empty)}, keep, "start", runner)
+    # The start must be complete before the range request runs, which can take hours.
     if start.get("blocks") != []:
         raise ResultsError("the start response has a block record")
+    set_fields(start, "start")
     ok = ask(program, {**request, "id": "range", "blocks_file": str(blocks_file.resolve())}, keep, "range", runner)
     return result_lines(head, start, ok, heights, blocks_file)
 

@@ -15,7 +15,8 @@ line, must fail with status 2: a file with no block record, and a file without i
 The wrapper `scripts/range_results.py` and the comparison of `scripts/conformance.py` run a made
 responder program on three made blocks. Both must accept a response with one record for each
 block, and refuse a response with no record, a response without the last record, and one with
-the records in another order.
+the records in another order. The wrapper also refuses a start response whose `set_coins` is a
+string, and then sends no range request.
 
 The committed `tests/conformance/release.json` must pass the checks of
 `scripts/conformance.py`, and each planted fault of a copy must fail them.
@@ -153,6 +154,8 @@ with open(request["blocks_file"], "rb") as stream:
     while head := stream.read(8):
         heights.append(int.from_bytes(head[:4], "little"))
         stream.seek(int.from_bytes(head[4:], "little"), 1)
+if MODE == "bad-start" and heights:
+    open(request["blocks_file"] + ".range-sent", "w").close()
 if MODE == "empty":
     heights = []
 elif MODE == "truncated":
@@ -165,7 +168,8 @@ blocks = [{"height": h, "hash_hex": "%%064x" %% h, "hash_display": "%%064x" %% h
 if ORACLE:
     blocks = [{**block, "diagnostic": None} for block in blocks]
 print(json.dumps({"id": request["id"], "ok": {"blocks": blocks, "out_of_domain_at": None,
-                                               "set_digest_hex": "22" * 32, "set_coins": len(blocks),
+                                               "set_digest_hex": "22" * 32,
+                                               "set_coins": str(len(blocks)) if MODE == "bad-start" else len(blocks),
                                                "set_value": "0"}}))
 """
 MADE_HEIGHTS = (1001, 1002, 1003)
@@ -204,6 +208,14 @@ def test_incomplete(scratch: Path) -> None:
     out = conformance.compare("made", scratch / "made", responder(scratch, "full", oracle=True),
                               responder(scratch, "full"), None, False, log=lambda _: None)
     check(out["blocks"] == len(MADE_HEIGHTS), "the comparison does not accept two full responses")
+    marker = Path(str(blocks.resolve()) + ".range-sent")
+    try:
+        range_results.results("made", request, blocks, [responder(scratch, "bad-start")])
+        check(False, "the wrapper accepts a start response with set_coins as a string")
+    except range_results.ResultsError as error:
+        check("start" in str(error), f"the wrapper refuses a malformed start response with {error}")
+    check(not marker.exists(), "the wrapper sends the range request after a malformed start response")
+    print("wrapper, malformed start response: refused before the range request")
     for mode in ("empty", "truncated", "reordered"):
         try:
             range_results.results("made", request, blocks, [responder(scratch, mode)])

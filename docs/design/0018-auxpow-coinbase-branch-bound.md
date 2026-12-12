@@ -582,6 +582,7 @@ That holds for the rule: the pin has no code of it.
 It does not hold for the premise of the rule.
 The premise is a statement about the pin: Core accepts a header whose coinbase branch has more than 30 hashes.
 The Core harness can test that statement without a patch (section 10.2).
+A patched build of the harness is a second implementation of the rule itself, and section 10.5 states its limits.
 
 ### 10.1 Known answers
 
@@ -643,17 +644,19 @@ It compares the bytes and tests the digest against the target, with no search.
 CI runs that mode and never mines.
 
 **What the block shows.**
-Three programs judge the two blocks with both flags true:
+Four programs judge the two blocks with both flags true:
 
 | Program | Block with 31 hashes | Block with 30 hashes |
 | --- | --- | --- |
 | The Core harness, unpatched, with `block.check_pow` and `block.validate` | Accepted. | Accepted. |
 | `dogelib-oracle`, the baseline | Accepted, with the same block record. | Accepted, with the same block record. |
 | The proposal executable with the revision active | Rejected with `coinbase_branch_too_long` and the length 31. | Accepted. |
+| The patched harness of section 10.5, with the same activation height | Rejected by the added test. | Accepted. |
 
 The first two rows are a comparison with Core's own code.
 They show the premise of the rule for one header: the pin accepts it.
 The expected verdicts of the third row come from the sentence of the rule.
+The fourth row is a comparison with another implementation, not with Core.
 The harness can refuse the made view for `block.validate`.
 In that case stage 3 uses `block.check_pow` and `block.contextual_check` for the header, and the pull request says so.
 
@@ -741,25 +744,80 @@ A count of history says nothing about the software of a miner today.
 The parent coinbase and its branch come from the software of a mining pool.
 A past block does not show what that software does next.
 
-### 10.5 No patched Core
+### 10.5 The Core harness, unpatched and patched
 
 Design record 0017, decision 14, had no comparison with Core and no patched build.
-This record differs in one part and agrees in the other.
+This record has both, for two separate claims.
 
-**It uses the unpatched harness.**
+**The unpatched harness tests the premise.**
 The premise of the rule is a behaviour of the pin, and section 10.2 compares it on the mined block.
+That comparison is a Core comparison.
 Design record 0017 had no such premise to compare.
 
-**It uses no patched harness.**
-The record gives four reasons:
+**A patched build is a second implementation of the revised rule.**
+The repository holds a patch of Core's source at the pin, and the harness build applies it under an option.
 
-1. No Dogecoin implementation of the rule exists. A patch for the harness would come from the author of the Lean rule. Design record 0007 calls that a comparison with another implementation, never a Core comparison (design record 0011, section 10.5, option W3).
-2. The rule is one comparison of a length with a constant. The count tool reads that length from the bytes without DogeLib code. The verdicts of the made headers come from the sentence of the rule. A patch would add no independent reading.
-3. A patch must choose a place for the test, and section 6.3 shows that the pin does not fix one. A patched harness would present one choice as the behaviour of Core.
-4. The harness stands for the pin. The argument `force_csv_active` of design record 0012 turns on code that the pin holds. A patch of the rule adds code that the pin does not hold.
+*The patch.*
+The patch is a minimal change of `src/validation.cpp`, with a change of `src/auxpow.cpp` or its header only if the test needs one.
+It adds one test to `ContextualCheckBlockHeader`, the function of the pin that has the height and the full header (section 3.4).
+A header at or above an activation height, with an AuxPoW whose `vMerkleBranch` has more than 30 hashes, is rejected.
+The rejection has a reason that only the patch has, and the harness reports it under that name.
+
+The activation height is an argument of the request, as `force_csv_active` is, and not a chain parameter.
+Without the argument, the patched code runs no test.
+
+*The build.*
+The patch is a file of the DogeLib repository.
+`scripts/build_core_harness.sh` applies it to the pinned source under an option of its own, and builds a separate program beside `core-oracle`.
+The unpatched programs keep their bytes and their names.
+No gate of the baseline uses the patched program.
+The patch is never pushed to a repository of Dogecoin Core, and it is not a proposal for Core.
+
+*What it is compared on.*
+The patched program and the proposal executable get the same requests, with the same activation height:
+
+- The made blocks of the two witnesses, with 30 and with 31 hashes, with `check_pow` false.
+- The two mined blocks of section 10.2, with both flags true.
+- The same four blocks with no activation height.
+
+On each request the two programs must give one verdict.
+For a rejection, both must name the rule as the cause.
+With no activation height, each response of the patched program must equal the response of the unpatched harness.
+The comparison has these requests alone.
+It runs no range, for the reasons of design record 0011, section 10.5, option W3.
+
+Each of the four blocks fails no test other than the rule.
+So the comparison does not depend on the order of the tests.
+The patch has the test at step 5 of `AcceptBlockHeader`, and the revision has it after the header checks (section 6.5).
+The two orders accept the same headers, and they can report another error for a header that fails two tests.
+The comparison has no such header.
+
+*What a disagreement means.*
+A disagreement fails the gate.
+It is not a disagreement with Core, because the pin has no code of the rule.
+It shows that two implementations of one sentence differ.
+The cause can be the Lean definition, the proposal executable, the patch, or the request.
+The sentence of section 1 decides which side is wrong, and the pull request records the cause.
+
+An agreement has limits too.
+No theorem relates the patch to the Lean definition.
+One project wrote both, so the patch is not an independent reading of the rule.
+Design record 0007 calls this a comparison with another implementation, never a Core comparison.
+Every document that reports the result uses that label.
+An agreement does not show what a Dogecoin release with the rule would do.
+
+**Why this differs from design record 0017.**
+The record gives three reasons:
+
+1. The rule of design record 0017 has an external document with test vectors, BIP 54, and a reference implementation in another project. This rule has neither (section 2.2). Without a patch, the only second reading of the rule is the hand-derived verdict of each made header.
+2. The size test of design record 0017 reads the bytes of one transaction. This rule stands in the acceptance of a header. Its result depends on the reader of the AuxPoW, on the height from the predecessor and on the path with `fCheckPOW` false. The patched build runs Core's own reader and Core's own checks around the one added test, on the same bytes.
+3. Section 3.4 is a reading of where the pin has the height and the full header. A patch that compiles and gives the verdicts tests that reading.
+
+The patch must choose a place for the test, and the pin does not fix one (section 6.3).
+The record states the choice here, so that no reader takes the patched program for the behaviour of Core.
 
 A node implementation of the rule can later be a third program of the comparison drivers ([the third program](../core-harness.md#the-third-program)).
-That is a comparison with another implementation, and it needs no change of this record.
+That needs no change of this record.
 
 ## 11. Stages and exit conditions
 
@@ -789,12 +847,13 @@ It adds the lines of R7 and R9 to SOURCES.md, and the rows to COVERAGE.md.
 ### Stage 3: the executable, the mined block, the count tool and the run in CI
 
 1. The proposal executable answers for the revision. With no activation height, each `revised` object equals the baseline record. `dogelib-oracle` refuses the argument.
-2. The mined blocks of section 10.2 are committed with their provenance, and the `--check` mode passes in CI. The three programs give the verdicts of the table of section 10.2.
-3. The count tool and its self-test exist. The self-test builds headers with made branch lengths and hand-derived counts, and it fails on each planted fault.
-4. The count tool gives the counts of the three full-header fixtures and of range B. The known answers of the second row of section 10.1 use them.
-5. `impact_run.py` and `impact_candidates.py` take the revision. A self-test loads a tracked list of this revision, and no committed list of an earlier revision changes.
-6. The list of range B is committed before its run. Every changed block is a candidate, every candidate is a changed block, and every change goes from accepted to rejected.
-7. The gate *Impact tools self-test* gets a planted candidate: a made block in the form of a range request whose header has 31 hashes.
+2. The mined blocks of section 10.2 are committed with their provenance, and the `--check` mode passes in CI. The four programs give the verdicts of the table of section 10.2.
+3. The patch of section 10.5 is committed, and the harness build makes the patched program under its option. The comparison of section 10.5 passes, and it fails on a planted fault of each side. Without the option, the build gives the programs of today.
+4. The count tool and its self-test exist. The self-test builds headers with made branch lengths and hand-derived counts, and it fails on each planted fault.
+5. The count tool gives the counts of the three full-header fixtures and of range B. The known answers of the second row of section 10.1 use them.
+6. `impact_run.py` and `impact_candidates.py` take the revision. A self-test loads a tracked list of this revision, and no committed list of an earlier revision changes.
+7. The list of range B is committed before its run. Every changed block is a candidate, every candidate is a changed block, and every change goes from accepted to rejected.
+8. The gate *Impact tools self-test* gets a planted candidate: a made block in the form of a range request whose header has 31 hashes.
 
 ### Stage 4: the recorded runs and the counts
 
@@ -815,6 +874,7 @@ The record proposes these rows. The script names are proposals:
 | Branch count of the full-header fixtures | `python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-auxpow-activation-full-headers --check`, and the same for the two other fixtures | `ci` / `tools` | 3 |
 | Mined AuxPoW blocks | `python3 -I scripts/mined_auxpow_block.py --check` | `ci` / `tools` | 3 |
 | Mined AuxPoW blocks in Core | The comparison of the two blocks in the harness and the oracle | `core` / `compare` | 3 |
+| Patched harness and the revision | The harness build with the option of the patch, then the comparison of section 10.5 with `dogelib-proposal-oracle` | A job of the `core` workflow | 3 |
 | Impact run on range B, `AuxPowCoinbaseBranchBound` | The fetch of range B, then the count with `--check`, then `impact_run.py run --revision AuxPowCoinbaseBranchBound --activation 0` with `dogelib-proposal-oracle` | A job of the `core` workflow | 3 |
 | Impact runs on the ranges, `AuxPowCoinbaseBranchBound` | The same steps for each of C, D, E1, E2, F and H, with `--baseline` | No | 4 |
 
@@ -829,7 +889,8 @@ The gate of the recorded runs goes under `not_run`, with its reason.
 - A bundle of this rule with another revision, its order of tests and its joint activation.
 - Node policy: relay, mining, block templates and a limit on resources for a header below the activation height.
 - A bound in the reader of a header. The rule is a test of a decoded header, and the baseline reader does not change.
-- A patched Core build, a node and a regtest network (section 10.5).
+- A patched Core build on a range or as a source of the rule. The patched build of section 10.5 judges four blocks.
+- A node and a regtest network.
 - A claim about the cost of a check in time or memory. Section 9.2 bounds two list lengths.
 - A change to `AuxPow.check`, to `acceptBlockHeader` or to any other baseline definition or theorem statement.
 - A claim about which headers the mainnet chain holds, beyond the counts that the count tool gives.
@@ -860,7 +921,7 @@ Each row is a proposal until the maintainer decides it.
 | 11 | Compatibility claim | Block-level `SoftFork`, the exact form `auxPowCoinbaseBranchBound_eq`, two witnesses at 30 and 31 hashes, and the index-level targets of section 9.4. | The block level alone. A client that checks headers then gets no result. | Proposed |
 | 12 | The baseline lemma | `AuxPow.check_pad` in the baseline proof library. It has no content of the proposal. | All targets in the proposal library. | Proposed |
 | 13 | The bound of 60 | `branchTest_folds_le` as a bound on two list lengths, for a header that the baseline check and the test accept. Section 9.2 states what it does not cover. | A model of cost with a count of steps. | Proposed |
-| 14 | Evidence | Known answers by hand, the mined blocks with the unpatched Core harness, and no patched Core (section 10.5). | A patched Core build as a second implementation. | Proposed |
+| 14 | Evidence | Known answers by hand, and the mined blocks with the unpatched Core harness for the premise. Also a patched Core build as a second implementation of the revised rule. The harness build makes it under an option, from a patch in this repository. It is compared with the proposal executable on the made and the mined blocks (section 10.5). | No patched build, as design record 0017, decision 14, had it. The first form of this record proposed that, and the maintainer chose the patched build. | Proposed |
 | 15 | The mined block | Two blocks on a made mainnet view at a height of at least 371,337, mined once outside CI, in a directory of their own (section 10.2). | Blocks in `tests/block/made-chain`. That chain is below height 371,337, where no header can carry an AuxPoW. | Proposed |
 | 16 | Ranges | Range B in CI, and C, D, E1, E2, F and H as recorded runs. No run below height 371,337. | A run on every range of design record 0017, which adds runs without a case of the rule. | Proposed |
 | 17 | The counts | The measurements of section 10.3 are not results until the count tool gives them. The tool decides on a difference. | The measurements as results of this record. | Proposed |
@@ -884,6 +945,8 @@ Each row is a proposal until the maintainer decides it.
 | An empty report is read as proof that activation changes nothing. | Section 10.4. The ranges are a sample, and a past block does not show what the software of a pool does next. |
 | A Dogecoin implementation of the rule later differs from the revision, in its place or its error. | Sections 6.3 and 6.5 record the choices, and `AuxPow.checkBounded_eq_ok_iff` covers the other place. Another rule gets another name (design record 0007, section 5). |
 | The soft-fork theorem holds for a revision that rejects everything. | The use witness with 30 hashes, `branchTest_eq_ok_iff` and `auxPowCoinbaseBranchBound_eq`. |
+| The patched harness is read as the behaviour of Core, or as a patch that Dogecoin should take. | Section 10.5. The label is a comparison with another implementation. The program has its own name, no baseline gate uses it, and the patch stays in this repository. |
+| The patch and the Lean rule share a misreading, because one project wrote both. | Section 10.5 states it. The count tool and the hand-derived verdicts do not use the patch. |
 | The record is read as support for activation. | Sections 1 and 12. The record states the rule and takes no position. |
 
 This record changes no pin, and it asks for no exception to the trust policy.
@@ -893,6 +956,6 @@ Five of its decisions need the maintainer.
 Decision 4 changes the layer of design records 0011, 0012 and 0017, and it adds a copy of the index path of design record 0008.
 Decisions 5 and 6 fix the place of the test, which the pin does not fix.
 Decision 12 adds a theorem to the baseline proof library for a proposal's use.
-Decision 14 uses the Core harness for the premise of a proposal, and no patched build.
+Decision 14 uses the Core harness for the premise of a proposal, and a patched build as a second implementation of the rule.
 
 Adoption of the record establishes no target theorem, and it does not authorize the merge of a later implementation.

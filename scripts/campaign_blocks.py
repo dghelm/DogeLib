@@ -2023,6 +2023,181 @@ def judge(case: dict, result, ours: list, theirs: list, own: list, a: list, b: l
 
 
 # ---------------------------------------------------------------------------
+# The third program (docs/core-harness.md, "The third program")
+#
+# The third program gets the requests and the twins of each completed batch, as the harness gets
+# them (`harness_request`). Each response is compared with both references. R2, the table of
+# section 3.2 for header cases, R3 and R4 then apply to the third program's own responses. The run's
+# exit conditions, sites and inventory stay those of the two references: third participation is not
+# a run of this gate with the third program in the place of the oracle.
+
+# The property groups of the third program, in the summary.
+THIRD_PROPERTIES = {'R2': 'R2 of the directed case', 'TEXT': 'score and code of the site of section 3.2',
+                    'R3': 'R3 against the expected results', 'R3_TWIN': 'R3 after a rejected candidate',
+                    'R4': 'R4 on the restricted coins and the whole set'}
+
+
+def third_paths(third, op: str, values: list) -> None:
+    """Count the constructor paths of the diagnostics that the third program supplied, apart from the
+    references' inventory. A diagnostic that names no path counts as one without a path."""
+    report = third.workload.setdefault('diagnostic_paths', {'inventory': {}, 'outside_inventory': {},
+                                                            'without_path': 0, 'inventory_reached': 0,
+                                                            'inventory_size': sum(map(len, INVENTORY.values()))})
+    for value in values:
+        if value is None:
+            continue
+        path = path_of(value)
+        if path is None:
+            report['without_path'] += 1
+            continue
+        key = 'inventory' if path in INVENTORY.get(op, ()) else 'outside_inventory'
+        name = f'{op} {path}'
+        report[key][name] = report[key].get(name, 0) + 1
+    report['inventory_reached'] = len(report['inventory'])
+
+
+def third_requests(third, requests: list[dict], sent: list[dict], ours: list[dict], core: list[dict], phase: str,
+                   context: str, timeout: float) -> dict:
+    """Compare the third program with both references on requests that both references answered.
+
+    A request that both references refuse by a rule of the argument domain counts as
+    `reference_excluded`. Returns the judgements of `Third.compare_requests` by request index."""
+    refused = {r['id'] for r, x, y in zip(requests, ours, core)
+               if refusal_rule(r) is not None and 'error' in x and 'error' in y}
+    for r, x, y in zip(requests, ours, core):
+        third.coverage.baseline(r['op'], phase, compare_core(r, x, y) is None)
+    judged = third.compare_requests(requests, ours, core, phase, context, timeout,
+                                    excluded=lambda r: r['id'] in refused, sent=sent)
+    import third_program
+    for i, (judgement, response) in judged.items():
+        req = requests[i]
+        third_paths(third, req['op'], judgement.notes.get('diagnostic_values', []))
+        if req['op'] == 'block.validate' and 'blocks_hex' in req:
+            third.coverage.add_work(req['op'], phase, 'blocks_requested', len(req['blocks_hex']))
+            third.coverage.add_work(req['op'], phase, 'blocks_sent', len(sent[i]['blocks_hex']))
+            third.coverage.add_work(req['op'], phase, 'blocks_excluded', len(req['blocks_hex']) - len(sent[i]['blocks_hex']))
+        if req['op'] == 'block.validate' and judgement.outcome == 'compared' and judgement.failure is None:
+            ok = third_program.project(req, response)[0].get('ok')
+            if isinstance(ok, dict):
+                third.coverage.add_work(req['op'], phase, 'block_records_compared', len(ok.get('blocks', [])))
+    return judged
+
+
+def third_projected(case: dict, entries: list) -> dict | None:
+    """The third program's projected response to the last request of a case, or None when a request of
+    the case has no compared result."""
+    import third_program
+    if any(entry is None or entry[0].outcome != 'compared' for entry in entries):
+        return None
+    return third_program.project(case['requests'][-1], entries[-1][1])[0]
+
+
+def third_property(third, key: str, context: str, fault: str | None) -> None:
+    """Record one property group of the third program: passed without `fault`, else failed."""
+    if fault is None:
+        third.coverage.property(THIRD_PROPERTIES[key], 'passed')
+        return
+    third.fail(key, context, f'{third.name}: {fault}')
+    third.coverage.property(THIRD_PROPERTIES[key], 'failed', fault[:200])
+
+
+def third_case(third, case: dict, result, entries: list) -> None:
+    """R2, the table of section 3.2 and R3 against the expected results on one case's third response.
+
+    `result` is the outcome of the references. A property is unavailable when the operation is not
+    declared, the third program has no compared result, or the references excluded the case."""
+    p = case['plan']
+    op = p['op']
+    keys = ((['R2'] if p['mode'] == 'directed' else []) + (['TEXT'] if op == 'block.header_sequence' else [])
+            + (['R3'] if op == 'block.validate' and (p.get('committed') or p.get('then_real')) else []))
+    if not keys:
+        return
+    reason = None
+    if not third.supports(op):
+        reason = f'{op} not declared'
+    elif result is not None and result[0] in EXCLUSIONS:
+        reason = f'the references excluded the case: {result[0]}'
+    last = None if reason else third_projected(case, entries)
+    if reason is None and last is None:
+        reason = 'a request of the case has no compared third result'
+    if reason:
+        for key in keys:
+            third.coverage.property(THIRD_PROPERTIES[key], 'unavailable', reason)
+        return
+    context = f"rejection case {case['case_index']}"
+    req = case['requests'][-1]
+    found = records(op, last)
+    if 'R2' in keys:
+        target = len(req['blocks_hex']) - 1 - (1 if p.get('then_real') else 0) if op == 'block.validate' else 0
+        fault = None
+        if not meets(op, found[target] if len(found) > target else None, p['expected']):
+            fault = 'R2: the response differs from the rule of the directed class'
+        elif op == 'block.validate' and not all(r.get('valid') for r in found[:target]):
+            fault = 'R2: a block of the seed was rejected'
+        third_property(third, 'R2', context, fault)
+    if 'TEXT' in keys:
+        import campaign_headers
+        # The third program's result is in the Core projection, so its site comes from its marks,
+        # score and code, as Core's does.
+        fault = campaign_headers.text_fault({}, last)
+        third_property(third, 'TEXT', context, fault and fault[1].replace('core:', 'the result:', 1))
+    if 'R3' in keys:
+        import campaign_states as cs
+        kind = cs.committed_fault((found or [None])[-1], apply(p).ctx.state.meta['expected'])
+        third_property(third, 'R3', context, kind and f'R3: the real block differs from its line of expected.jsonl ({kind})')
+
+
+def third_twins(third, batch: list[dict], twins: dict, lean: dict, core: dict, errors: dict, judged: dict,
+                offsets: dict, timeout: float) -> None:
+    """The third program on the twins of R3 and R4 of a batch, and R3 and R4 on its own responses.
+
+    A twin with `coins_file` runs alone, with its own time limit, as it does for the references."""
+    import campaign_states as cs
+    import third_program
+    from oracle_block_validate import harness_request
+    flat = [(case, kind, r) for case in batch for kind, r in twins.get(case['case_index'], [])]
+    usable = [(case, kind, r) for case, kind, r in flat
+              if case['case_index'] not in errors and r['id'] in lean and r['id'] in core]
+    for case, kind, r in flat:
+        if (case, kind, r) not in usable:
+            third.coverage.count(r['op'], 'twin', 'reference_excluded' if third.supports(r['op']) else 'unsupported_operation')
+    answers = {}
+    light = [x for x in usable if 'coins_file' not in x[2]]
+    groups = ([light] if light else []) + [[x] for x in usable if 'coins_file' in x[2]]
+    for group in groups:
+        requests = [r for _, _, r in group]
+        ours, theirs = [lean[r['id']] for r in requests], [core[r['id']] for r in requests]
+        sent = [harness_request(r, x) for r, x in zip(requests, ours)]
+        judged_twins = third_requests(third, requests, sent, ours, theirs, 'twin', 'rejection twins', timeout)
+        answers.update((requests[i]['id'], entry) for i, entry in judged_twins.items())
+    for case in batch:
+        own = twins.get(case['case_index'], [])
+        if not own:
+            continue
+        index, size = offsets[case['case_index']]
+        main = third_projected(case, [judged.get(index + j) for j in range(size)])
+        for kind, twin in own:
+            key = 'R4' if kind == 'r4' else 'R3_TWIN'
+            entry = answers.get(twin['id'])
+            if not third.supports('block.validate'):
+                third.coverage.property(THIRD_PROPERTIES[key], 'unavailable', 'block.validate not declared')
+                continue
+            if main is None or entry is None or entry[0].outcome != 'compared':
+                third.coverage.property(THIRD_PROPERTIES[key], 'unavailable', 'no compared third result of the case and its twin')
+                continue
+            other = third_program.project(twin, entry[1])[0]
+            context = f"rejection case {case['case_index']} {kind} twin"
+            if key == 'R4':
+                fault = (None if cs.project(main) == cs.project(other) else
+                         'R4: the restricted coins and the whole set give other projected records')
+            else:
+                fields = ('set_digest_hex', 'set_coins')
+                fault = (None if all((main.get('ok') or {}).get(f) == (other.get('ok') or {}).get(f) for f in fields) else
+                         'R3: the coins after the rejected candidate and the real block differ from the real block alone')
+            third_property(third, key, context, fault)
+
+
+# ---------------------------------------------------------------------------
 # The run
 
 
@@ -2193,8 +2368,10 @@ def batches(cases: list[dict], size: int):
         yield batch
 
 
-def run(args, cases=None, revisions=None) -> dict:
-    """Run the cases, or make them from `args`. The reducer passes the revisions that it probed once."""
+def run(args, cases=None, revisions=None, third=None) -> dict:
+    """Run the cases, or make them from `args`. The reducer passes the revisions that it probed once.
+    With `third`, a `third_program.Third`, the third program answers each completed batch and its
+    twins after both references, within the program time limit and not the campaign budget."""
     import campaign
     import platform
     started = time.monotonic()
@@ -2344,6 +2521,9 @@ def run(args, cases=None, revisions=None) -> dict:
                 return left and right
             kind = 'crash' if any(e['code'] != 'TIMEOUT' for _, e in errors) else 'timeout'
             side = errors[0][0] if len(errors) == 1 else 'both'
+            if third:
+                import campaign
+                campaign.count_requests(third, requests, 'stream', 'reference_excluded')
             counts[kind] += 1
             completed += 1
             record_case(report, batch[0], None, None, kind)
@@ -2356,6 +2536,16 @@ def run(args, cases=None, revisions=None) -> dict:
         if twinned is None:
             return False
         twins, lean_twins, core_twins, twin_errors = twinned
+        judged = {}
+        if third:
+            context = f"rejection cases {batch[0]['case_index']} to {batch[-1]['case_index']}"
+            judged = third_requests(third, requests, harness_requests, lean['responses'], core['responses'],
+                                    'stream', context, args.timeout)
+            offsets, offset = {}, 0
+            for case in batch:
+                offsets[case['case_index']] = (offset, len(case['requests']))
+                offset += len(case['requests'])
+            third_twins(third, batch, twins, lean_twins, core_twins, twin_errors, judged, offsets, args.timeout)
         offset = 0
         for case in batch:
             size = len(case['requests'])
@@ -2380,6 +2570,8 @@ def run(args, cases=None, revisions=None) -> dict:
                     record_twins(report, case, ours[-1], theirs[-1], own, a, b)
             except (KeyError, TypeError, ValueError, AttributeError, IndexError) as error:
                 result = ('crash', 'undetermined', f'malformed response: {error}', 'MALFORMED', 'R1')
+            if third:
+                third_case(third, case, result, [judged.get(offset + j) for j in range(size)])
             kind = result[0] if result else None
             if kind is None and case['plan'].get('known'):
                 kind = 'known'
@@ -2419,6 +2611,11 @@ def run(args, cases=None, revisions=None) -> dict:
                    saved=saved, revisions=revisions, batch_size=args.batch_size, timeout=args.timeout,
                    elapsed_seconds=time.monotonic() - started, report=report)
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    if third:
+        third.workload.update(selected=len(cases), completed=completed, output=str(output))
+        if completed < len(cases):
+            third.coverage.property('campaign workload', 'unavailable',
+                                    f'{len(cases) - completed} cases did not complete within the budget')
     return summary
 
 

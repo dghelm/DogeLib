@@ -20,6 +20,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / 'scripts'))
 import children  # noqa: E402
+import third_program  # noqa: E402
 from compare_core import RunError, compare, compare_refused
 from oracle_pubkey import signature_spends
 from oracle_script import harness_refused, locktime_sets
@@ -193,6 +194,91 @@ def metadata(oracle, harness, timeout, deadline=None):
                 versions=versions, CORE_SIGNER_BLOB=None)
 
 
+# ---------------------------------------------------------------------------
+# The third program (docs/core-harness.md, "The third program")
+
+# The property groups of a generated case for the third program, in the summary.
+GENERATED_PROPERTY = 'generated property'
+PREIMAGE_PROPERTY = 'preimage relation'
+
+
+def count_requests(third, requests, phase, outcome):
+    """Count each request with `outcome`, or as `unsupported_operation` when its operation is not declared."""
+    for request in requests:
+        third.coverage.count(request['op'], phase, outcome if third.supports(request['op']) else 'unsupported_operation')
+
+
+def third_unavailable(third, cases, reason):
+    """Mark the property groups of the generated cases of `cases` unavailable."""
+    for case in cases:
+        if 'expected' in case and case.get('input') != 'proposal':
+            third.coverage.property(GENERATED_PROPERTY, 'unavailable', reason)
+            third.coverage.property(PREIMAGE_PROPERTY, 'unavailable', reason)
+
+
+def third_stream(third, requests, runs, phase, context, timeout):
+    """Compare the third program with both references on `requests`, which both references answered.
+
+    A request that the harness refuses by its assertion-domain guard counts as `reference_excluded`.
+    Returns the judgements of `Third.compare_requests` by request index."""
+    lean, core = runs['lean']['responses'], runs['core']['responses']
+    failed = {i for i, _ in assess(requests, runs)}
+    for i, request in enumerate(requests):
+        third.coverage.baseline(request['op'], phase, i not in failed)
+    return third.compare_requests(requests, lean, core, phase, context, timeout, excluded=harness_refused)
+
+
+def third_property(third, case, judged, offset):
+    """The property groups of one generated case on the third program's responses.
+
+    The generated property checks the signing digests and the spend's verdict. The relation of the
+    preimages applies only when the third program supplied every preimage of the case. A group is
+    unavailable when an operation of the case is not declared or a request has no compared result."""
+    from campaign_generator import preimage_fault, property_result
+    requests = case_requests(case)
+    missing = sorted({r['op'] for r in requests if not third.supports(r['op'])})
+    if missing:
+        third_unavailable(third, [case], f"{', '.join(missing)} not declared")
+        return
+    entries = [judged.get(offset + j) for j in range(len(requests))]
+    if any(entry is None or entry[0].outcome not in ('compared', 'unsupported_capability') for entry in entries):
+        third_unavailable(third, [case], 'a request of the case has no compared third result')
+        return
+    raw = [entry[1] for entry in entries]
+    projected = [third_program.project(r, x)[0] for r, x in zip(requests, raw)]
+    context = f"generated case {case['case_index']}"
+    violation = property_result(case, {'third': {'responses': projected}})
+    if violation:
+        third.fail('PROPERTY', context, f"{third.name}: {violation[2]}")
+        third.coverage.property(GENERATED_PROPERTY, 'failed', violation[3])
+    else:
+        third.coverage.property(GENERATED_PROPERTY, 'passed')
+    signing = [x for r, x in zip(requests, raw) if r['op'] == 'sighash.legacy']
+    if case['expected']['relation'] not in ('equal', 'changed'):
+        return
+    if not all(isinstance(x.get('ok'), dict) and 'preimage_hex' in x['ok'] for x in signing):
+        third.coverage.property(PREIMAGE_PROPERTY, 'unavailable', f'{third.name} supplied no preimage_hex')
+    elif preimage_fault(case, raw):
+        third.fail('PROPERTY', context, f"{third.name}: the preimages break the relation {case['expected']['relation']}")
+        third.coverage.property(PREIMAGE_PROPERTY, 'failed', case['expected']['property'])
+    else:
+        third.coverage.property(PREIMAGE_PROPERTY, 'passed')
+
+
+def third_batch(third, batch, requests, runs, timeout):
+    """The third program on one completed batch of the existing or generated campaign."""
+    if any('responses' not in run for run in runs.values()):
+        count_requests(third, requests, 'stream', 'reference_excluded')
+        third_unavailable(third, batch, 'a reference did not answer')
+        return
+    judged = third_stream(third, requests, runs, 'stream', f"campaign case {batch[0]['case_index']}", timeout)
+    offset = 0
+    for case in batch:
+        if 'expected' in case and case.get('input') != 'proposal':
+            third_property(third, case, judged, offset)
+        offset += len(case_requests(case))
+
+
 def case_requests(case):
     """Keep stage-1 single requests and generated request groups in send order."""
     return case.get('requests', [case['request']] if 'request' in case else [])
@@ -248,8 +334,9 @@ def execute_signer(program, requests, timeout):
     return signed
 
 
-def prepare_generated(args, plans, timeout):
-    """Sign a batch and check every signing digest before constructing spends."""
+def prepare_generated(args, plans, timeout, third=None):
+    """Sign a batch and check every signing digest before constructing spends. With `third`, the third
+    program also answers the signing digests that both references and the signer agree on."""
     from campaign_generator import signing_requests, materialize
     signing = [signing_requests(case['plan'], f"generated-{case['case_index']}") for case in plans]
     flat = [r for group in signing for r in group]
@@ -268,6 +355,8 @@ def prepare_generated(args, plans, timeout):
     if any(run['responses'][i].get('ok', {}).get('digest_hex') != e['response']['ok']['digest_hex']
            for run in runs.values() for i, e in enumerate(entries)):
         return None, entries, dict(preflight_requests=checks, oracle_runs=runs, signer_digest=True)
+    if third:
+        third_stream(third, checks, runs, 'signer_digest', 'signing digest preflight', args.timeout)
     offset, cases = 0, []
     for case, requests in zip(plans, signing):
         size = len(requests)
@@ -278,10 +367,12 @@ def prepare_generated(args, plans, timeout):
     return cases, entries, runs
 
 
-def run_campaign(args, cases=None, revisions=None):
+def run_campaign(args, cases=None, revisions=None, third=None):
     """Run bounded batches, isolate stream failures and save complete evidence locally.
 
     The reducer passes the revisions that it probed once, so that each candidate skips the version probes.
+    With `third`, a `third_program.Third`, the third program answers each completed batch after both
+    references, within the program time limit and not the campaign budget.
     """
     started = time.monotonic()
     deadline = started + args.seconds
@@ -366,7 +457,9 @@ def run_campaign(args, cases=None, revisions=None):
         if generated and pending:
             if len(pending) != len(batch):
                 return visit([case for case in batch if case not in pending], history) and visit(pending, history)
-            built, entries, evidence = prepare_generated(args, batch, min(args.timeout, max(0.001, deadline - time.monotonic())))
+            # Without a third program the call keeps its three arguments, which test doubles replace.
+            built, entries, evidence = prepare_generated(args, batch, min(args.timeout, max(0.001, deadline - time.monotonic())),
+                                                         *([third] if third else []))
             if time.monotonic() >= deadline:
                 return False
             if built is None:
@@ -388,6 +481,11 @@ def run_campaign(args, cases=None, revisions=None):
                 counts[result[0]] += 1
                 completed += 1
                 save(batch, result, evidence, history)
+                if third:
+                    signing = [dict({k: v for k, v in e['request'].items() if k != 'key_ids'}, op='sighash.legacy')
+                               for e in entries]
+                    count_requests(third, signing, 'signer_digest', 'reference_excluded')
+                    third_unavailable(third, batch, 'the signing preflight failed')
                 return True
             batch = built
             for entry in entries:
@@ -429,6 +527,8 @@ def run_campaign(args, cases=None, revisions=None):
                 save(batch, results[0][1], runs, history)
                 batch_counts[results[0][1][0]] += 1
             return left and right
+        if third:
+            third_batch(third, batch, requests, runs, args.timeout)
         completed += len(batch)
         q6_requests += len(requests)
         counts['pass_count'] += len(batch) - len(results)
@@ -505,6 +605,11 @@ def run_campaign(args, cases=None, revisions=None):
                    saved=saved, revisions=revisions, batch_size=args.batch_size,
                    timeout=args.timeout, batches_executed=attempts, elapsed_seconds=time.monotonic() - started)
     (output / 'summary.json').write_text(json.dumps(summary, indent=2) + '\n')
+    if third:
+        third.workload.update(selected=selected, completed=completed, output=str(output))
+        if completed < selected:
+            third.coverage.property('campaign workload', 'unavailable',
+                                    f'{selected - completed} cases did not complete within the budget')
     return summary
 
 
@@ -687,6 +792,7 @@ def main():
                      help='rejection: the free header plans, within --cases after the directed plans')
     run.add_argument('--inputs', nargs='+', choices=INPUTS, default=list(INPUTS[:3]))
     run.add_argument('--output', required=True, help='parent directory for fresh runs under build/campaign/')
+    third_program.add_arguments(run)
     again = commands.add_parser('replay')
     again.add_argument('--signer', help='replay signing requests for a signer failure, or re-sign at L3')
     again.add_argument('--level', choices=('L1', 'L3', 'pin', 'B1', 'B3'),
@@ -758,28 +864,51 @@ def dispatch(parser, args):
         output = pathlib.Path(args.output).resolve()
         if not output.is_relative_to(ROOT / 'build/campaign'):
             parser.error('--output must be under this worktree\'s build/campaign/')
-        if args.campaign == 'rejection':
-            from campaign_blocks import DeadlineExpired, run as run_blocks
-            try:
-                summary = run_blocks(args)
-            except DeadlineExpired as error:
-                print(f'campaign: {error}', file=sys.stderr)
-                return 1
-            report = summary['report']
-            # Public logs hold counts and the exit conditions, never candidate requests or responses.
-            print(json.dumps({**{k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures',
-                                                          'exhausted', 'elapsed_seconds')},
-                              'payload_changed': report['payload_changed'], 'exit': report['exit']}))
-            return 1 if summary['failures'] or summary['exhausted'] or not report['exit']['pass'] else 0
-        summary = run_campaign(args)
-        # Public logs contain counts, never candidate requests or responses.
-        print(json.dumps({k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures', 'exhausted')}))
-        # Flags 0 make every case of the section 8.1 space supported, so an unsupported result means that the search checked nothing.
-        unchecked = args.campaign == 'proposal' and summary['counts']['unsupported']
-        return 1 if summary['failures'] or summary['exhausted'] or unchecked else 0
+        workload = dict(campaign=args.campaign, seed=args.seed, cases=args.cases, seconds=args.seconds,
+                        inputs=args.inputs if args.campaign == 'existing' else None,
+                        ranges=args.ranges if args.campaign == 'rejection' else None)
+        third = third_program.from_arguments(parser, args, 'campaign', workload)
+        if third and not third.summary_path.resolve().is_relative_to(ROOT / 'build/campaign'):
+            # The summary holds the messages of the third program's failures, which stay private.
+            parser.error('--third-summary must be under this worktree\'s build/campaign/')
+        if third is None:
+            return run_command(args)
+        if args.campaign == 'proposal':
+            parser.error('--third is not an option of --campaign proposal, whose harness slot runs proposal-replay')
+        third.references = {'lean': {'program': args.oracle}, 'core': {'program': args.harness}}
+        # Public logs hold counts, never candidate requests or responses.
+        third.private = True
+        if args.signer:
+            third.references['signer'] = {'program': args.signer}
+        return third_program.guarded(third, lambda: run_command(args, third))
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, http.client.HTTPException) as error:
         print(f'campaign: {error}', file=sys.stderr)
         return 2
+
+
+def run_command(args, third=None):
+    """The command `run`: 1 after a failure of the references or an exhausted budget, else 0."""
+    if third:
+        third.handshake(min(args.timeout, 120))
+    if args.campaign == 'rejection':
+        from campaign_blocks import DeadlineExpired, run as run_blocks
+        try:
+            summary = run_blocks(args, third=third)
+        except DeadlineExpired as error:
+            print(f'campaign: {error}', file=sys.stderr)
+            return 1
+        report = summary['report']
+        # Public logs hold counts and the exit conditions, never candidate requests or responses.
+        print(json.dumps({**{k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures',
+                                                      'exhausted', 'elapsed_seconds')},
+                          'payload_changed': report['payload_changed'], 'exit': report['exit']}))
+        return 1 if summary['failures'] or summary['exhausted'] or not report['exit']['pass'] else 0
+    summary = run_campaign(args, third=third)
+    # Public logs contain counts, never candidate requests or responses.
+    print(json.dumps({k: summary[k] for k in ('output', 'completed', 'counts', 'batch_counts', 'failures', 'exhausted')}))
+    # Flags 0 make every case of the section 8.1 space supported, so an unsupported result means that the search checked nothing.
+    unchecked = args.campaign == 'proposal' and summary['counts']['unsupported']
+    return 1 if summary['failures'] or summary['exhausted'] or unchecked else 0
 
 
 if __name__ == '__main__':

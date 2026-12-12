@@ -76,6 +76,10 @@
     "impact-tools-self-test",
     "impact-run-to-10-000",
     "impact-runs-short-range",
+    "size-rule-impact-run-to-10-000",
+    "size-rule-impact-run-short-range",
+    "size-candidates-self-test",
+    "size-count-of-the-rule-change-blocks",
     "impact-run-records"
   ],
   "not_run": {

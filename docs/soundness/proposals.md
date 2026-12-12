@@ -466,6 +466,8 @@ For a block that the active revision accepted, statement 1 of the first corollar
 - That `BranchCollision` is false. It stays in both corollaries, and DogeLib does not assume a property of SHA-256.
 - That any software enforces the rule, or that a header with enough work is the header of a block that the revised rules accepted ([what the conclusions do not give](../design/0015-light-client-proofs.md#7-what-the-conclusions-do-not-give)).
 - A statement about a block below an activation height, where the revision is inactive.
+- That no block of mainnet holds a transaction of 64 bytes. The impact runs of the revision cover heights 0 to 10,000, and a run is a statement about its blocks ([coverage](../coverage/proposals.md#proposed-revision-no64bytetransactions)).
+- That the `revised` objects of the proposal executable agree with any other software. Core at the pin has no code of the rule, so no comparison supports them.
 - That Core's serializer writes the bytes of `Codec.encode`. The comparisons of `tx.decode_base` with Core support that on their requests.
 - A property of the network, of fork choice, of convergence or of liveness.
 

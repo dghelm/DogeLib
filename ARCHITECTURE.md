@@ -237,7 +237,7 @@ DogeLib takes no position on the activation of this proposal.
 
 `DogeLib.Proposals.No64ByteTransactions` is the proposed revision of [design record 0017](docs/design/0017-no-64-byte-transactions.md): no transaction of a block has a base serialization of exactly 64 bytes.
 Its theorems are under `DogeLib/Proposals/No64ByteTransactions/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/No64ByteTransactions.lean`.
-The library has stage 1 of the record: the rule, extension E5 of the block level and three block-level theorems.
+The library has stages 1 and 2 of the record. They are the rule, extension E5 of the block level, the block-level soft-fork theorem and the corollaries for a Merkle branch.
 DogeLib takes no position on the activation of this proposal.
 
 ### Test-only framework examples

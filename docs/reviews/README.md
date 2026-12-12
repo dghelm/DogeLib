@@ -15,12 +15,14 @@ Each record gives the reader, the date, the DogeLib and Core revisions, the scop
 Each read covers its scope at the revision that it names, and line numbers in a record refer to those revisions.
 Every read compares against Dogecoin Core `e0a1c157791544e818c901bd9341896965afbf9d`.
 
-Eight reads are by GPT-6 through Codex.
+Nine reads are by GPT-6 through Codex.
 Five of them (`script.md`, `auxpow.md`, `retarget.md`, `headerseq.md` and `crypto.md`) are of 2026-11-11, at DogeLib `865754b`.
 The block subsidy read (`subsidy.md`) is of 2026-11-13, at DogeLib `4cd73bc`, and it also reads Boost 1.70.0.
 The version-bits and `ContextualCheckBlock` read (`contextualbody.md`) is of 2026-11-13, at DogeLib `cc15d98`.
 The sequence locks read (`sequencelocks.md`) is of 2026-11-20, at DogeLib `58a30eb`.
 It reads a definition of the proposed revision `RelativeLockTime` against Core's code of a rule that never runs on mainnet.
+The read of the rule of `No64ByteTransactions` (`size64.md`) is of 2026-12-11, at DogeLib `c580dc8`.
+Core has no code of that rule. The read compares the size test with Core's base serialization, and the rule with one sentence of BIP 54.
 
 Four reads (`sighash.md`, `readers.md`, `blockcheck.md` and `connect.md`) are by Gemini 4 through Antigravity, of 2026-12-09, at DogeLib `91f3b63`.
 They replace earlier Codex reads after [#173](https://github.com/dghelm/DogeLib/pull/173) and [#183](https://github.com/dghelm/DogeLib/pull/183) changed definitions in those scopes:
@@ -39,6 +41,7 @@ They replace earlier Codex reads after [#173](https://github.com/dghelm/DogeLib/
 | Version bits and `ContextualCheckBlock` | [contextualbody.md](contextualbody.md) | [briefs/contextualbody.md](briefs/contextualbody.md) | 3 domain boundaries, 1 documentation-only |
 | Coin set, `CheckTxInputs`, sigop cost, `ConnectBlock` and block validation | [connect.md](connect.md) | [briefs/connect.md](briefs/connect.md) | 3 domain boundaries |
 | Sequence locks of BIP 68, for the proposed revision `RelativeLockTime` | [sequencelocks.md](sequencelocks.md) | [briefs/sequencelocks.md](briefs/sequencelocks.md) | 1 documentation-only |
+| The size test and the rule of the proposed revision `No64ByteTransactions` | [size64.md](size64.md) | [briefs/size64.md](briefs/size64.md) | None |
 
 No read found a consensus-divergent discrepancy.
 Each finding but two is a *domain boundary*: an input outside the domain on which a definition or an adapter corresponds to Core.

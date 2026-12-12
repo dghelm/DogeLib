@@ -1,7 +1,9 @@
 module
 
+public import DogeLib.Block.Proofs.ConnectProperties
 public import DogeLib.Proposals.Framework.Proofs.Block
 public import DogeLib.Proposals.No64ByteTransactions
+public import DogeLib.Script.Proofs.Number
 public import DogeLib.Transaction.Proofs.EncodeLength
 
 /-!
@@ -15,6 +17,7 @@ Rule-level and block-level theorems of design record 0017 for `blockRevision`.
 - `size64_iff_shape`: take a transaction with at least one input and one output. `size64` is true exactly when it has one input, one output, and scripts whose lengths have the sum 4. It is `Transaction.encode_length_eq_64_iff`.
 - `blockTxTest_eq_ok_iff`: the target `size64_test_iff` of section 9.2. The test accepts exactly when `active` is false or the transaction does not have 64 bytes.
 - `coinbase_size64`: the target of section 9.2. A coinbase of 64 bytes that `checkTransaction` accepts has one input and one output. Its `scriptSig` has 2, 3 or 4 bytes, and its `scriptPubKey` has the other bytes of the 4.
+- `coinbase_size64_bip34`: the target of section 9.2. Take a block that `checkBlock` and `contextualCheckBlockBody` accept at a height of at least 1,034,383. If its coinbase has 64 bytes, the height is below 2^23, the `scriptSig` is the height prefix of BIP34 and the `scriptPubKey` is empty.
 
 ## Block level
 
@@ -120,6 +123,66 @@ theorem coinbase_size64 {tx : Transaction} {fCheckDuplicateInputs : Bool}
       · split at hok
         · cases hok
         · omega
+
+/--
+The target `coinbase_size64_bip34` of design record 0017, section 9.2.
+Take a block that `checkBlock` accepts, for each network and each pair of flags.
+Let `contextualCheckBlockBody` accept it at a height of at least `bip34Height`, 1,034,383, for each cutoff and each pair of version-bits states.
+Let the base serialization of its first transaction `tx`, the coinbase, have 64 bytes.
+Then `tx` has one input and one output, and the height is below 2^23, which is 8,388,608.
+The `scriptSig` is exactly the height prefix of BIP34, which has 4 bytes, and the `scriptPubKey` is empty.
+So from height 8,388,608 no block that passes both checks has a coinbase of 64 bytes.
+-/
+theorem coinbase_size64_bip34 {network : WorkNetwork} {fCheckPOW fCheckMerkleRoot csvActive segwitActive : Bool}
+    {height : Nat} {prevMedianTimePast : Int} {b : Block} {tx : Transaction} {rest : List Transaction}
+    (hfirst : b.transactions = tx :: rest)
+    (hcheck : checkBlock network fCheckPOW fCheckMerkleRoot b = .ok ())
+    (hbody : contextualCheckBlockBody height prevMedianTimePast csvActive segwitActive b = .ok ())
+    (hheight : bip34Height ≤ height) (h64 : (Codec.encode tx).length = 64) :
+    ∃ i o, tx.inputs.val = [i] ∧ tx.outputs.val = [o] ∧ height < 2 ^ 23 ∧
+      i.scriptSig.bytes.val = coinbaseHeightPrefix height ∧ o.scriptPubKey.bytes.val = [] := by
+  obtain ⟨first, others, hb, hcb, _⟩ := checkBlock_ok_coinbase hcheck
+  rw [hfirst] at hb
+  obtain ⟨rfl, _⟩ := List.cons.inj hb
+  have hok : checkTransaction tx true = .ok () :=
+    checkBlock_ok_transactions hcheck tx (by rw [hfirst]; exact List.mem_cons_self)
+  obtain ⟨i, o, hi, ho, h2, h4, hsum⟩ := coinbase_size64 hok hcb h64
+  have hprefix : (coinbaseHeightPrefix height).isPrefixOf i.scriptSig.bytes.val = true := by
+    unfold contextualCheckBlockBody at hbody
+    simp only at hbody
+    split at hbody
+    · cases hbody
+    · split at hbody
+      · cases hbody
+      · rename_i cb tail hvtx
+        have hcbtx : cb.tx = tx := by
+          have h := hfirst
+          simp only [Block.transactions, hvtx, List.map_cons] at h
+          exact (List.cons.inj h).1
+        rw [hcbtx, hi] at hbody
+        simp only at hbody
+        split at hbody
+        · cases hbody
+        · rename_i hn
+          have := Classical.not_and_iff_not_or_not.mp hn
+          rcases this with h | h
+          · exact absurd hheight h
+          · simpa using h
+  have hpre := List.isPrefixOf_iff_prefix.mp hprefix
+  have hlen := hpre.length_le
+  have hplen : (coinbaseHeightPrefix height).length = (ScriptNum.encode (height : Int)).length + 1 := by
+    simp [coinbaseHeightPrefix]
+  have h3 : ¬ (ScriptNum.encode (height : Int)).length ≤ 2 := by
+    rw [ScriptNum.encode_length_le_iff]
+    have : bip34Height = 1034383 := rfl
+    simp only [Int.natAbs_natCast]
+    omega
+  have hl4 : i.scriptSig.bytes.val.length = (coinbaseHeightPrefix height).length := by omega
+  have henc : (ScriptNum.encode (height : Int)).length ≤ 3 := by omega
+  rw [ScriptNum.encode_length_le_iff] at henc
+  simp only [Int.natAbs_natCast] at henc
+  refine ⟨i, o, hi, ho, by omega, (hpre.eq_of_length hl4.symm).symm, ?_⟩
+  exact List.eq_nil_of_length_eq_zero (by omega)
 
 /-! ## The inactive equality -/
 

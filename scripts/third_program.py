@@ -22,13 +22,13 @@ import hashlib
 import json
 import os
 import pathlib
-import signal
 import subprocess
 import sys
 import tempfile
-import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import children  # noqa: E402
 
 SUMMARY_FORMAT = "dogelib-third-comparison/1"
 
@@ -154,7 +154,8 @@ def from_arguments(parser, args, driver: str, workload: dict | None = None, lega
             raise Usage("--third cannot combine with a legacy third-program flag such as --rust-compactsize")
         if not all(v is not None for v in given):
             raise Usage("--third, --third-format, --third-ops and --third-summary go together")
-        program = pathlib.Path(args.third)
+        # An absolute path, so that `./peer` does not become `peer`, which Popen looks up in PATH.
+        program = pathlib.Path(os.path.abspath(args.third))
         if not program.is_file() or not os.access(program, os.X_OK):
             raise Usage(f"--third {args.third} is not an executable file")
         if not args.third_format:
@@ -178,51 +179,21 @@ class ProcessFailure(Exception):
         self.code = code
 
 
-def kill_group(pgid: int) -> None:
-    try:
-        os.killpg(pgid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
-def stop(proc: subprocess.Popen) -> None:
-    """Kill the process group of `proc`, close its pipes and reap it.
-
-    The drain of the pipes is bounded, because a descendant in another session can hold them open."""
-    kill_group(proc.pid)
-    proc.kill()
-    try:
-        proc.communicate(timeout=5)
-    except (subprocess.TimeoutExpired, ValueError, OSError):
-        pass
-    for stream in (proc.stdin, proc.stdout, proc.stderr):
-        try:
-            if stream:
-                stream.close()
-        except OSError:
-            pass
-    proc.wait()
-
-
 def run_program(program: str, args: list[str], data: str, timeout: float) -> str:
     """Run `program` with `data` on standard input and return its standard output.
 
-    The program starts in a session of its own. On every exit path its process group gets SIGKILL
-    and the program is reaped, so no child that it started remains."""
-    proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, start_new_session=True)
+    The program starts through `children.spawn`, in a session of its own, so the caller runs inside
+    `children.guard`. On every exit path `children.run` kills its process group and reaps it, so no
+    child that it started remains. A recorded signal raises `children.Stopped` at a checkpoint."""
     try:
-        out, err = proc.communicate(data, timeout=timeout)
-    except BaseException as error:
-        stop(proc)
-        if isinstance(error, subprocess.TimeoutExpired):
-            raise ProcessFailure("TIMEOUT", f"{program} did not finish within {timeout} seconds")
-        raise
-    # The program has ended and is reaped. A child that it left in its group ends here.
-    kill_group(proc.pid)
-    if proc.returncode != 0:
-        raise ProcessFailure("EXIT", f"{program} exited with status {proc.returncode}: {err.strip()[:500]}")
-    return out
+        done = children.run([program, *args], data=data, timeout=timeout, text=True)
+    except subprocess.TimeoutExpired:
+        raise ProcessFailure("TIMEOUT", f"{program} did not finish within {timeout} seconds")
+    except OSError as error:
+        raise ProcessFailure("EXIT", f"{program} did not start: {type(error).__name__}: {error}")
+    if done.returncode != 0:
+        raise ProcessFailure("EXIT", f"{program} exited with status {done.returncode}: {done.stderr.strip()[:500]}")
+    return done.stdout
 
 
 def run_stream(program: str, requests: list[dict], timeout: float, args: list[str] | None = None) -> list[dict]:
@@ -564,8 +535,9 @@ class Coverage:
 
 
 def source_revision() -> dict:
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True)
+    """The DogeLib revision of the working tree, inside `children.guard`."""
+    revision = children.run(["git", "rev-parse", "HEAD"], cwd=ROOT, timeout=60, text=True)
+    dirty = children.run(["git", "status", "--porcelain"], cwd=ROOT, timeout=60, text=True)
     return {"revision": revision.stdout.strip() or None, "dirty": bool(dirty.stdout)}
 
 
@@ -576,7 +548,8 @@ class Third:
     gets --oracle-format. `name` labels the program in failure lines."""
 
     def __init__(self, program: str, label: str, operations: list[str], summary: pathlib.Path | None,
-                 driver: str, workload: dict | None = None, args: list[str] | None = None, name: str = "third"):
+                 driver: str, workload: dict | None = None, args: list[str] | None = None, name: str = "third",
+                 legacy: bool = False):
         self.program = program
         self.label = label
         self.operations = list(operations)
@@ -585,6 +558,8 @@ class Third:
         self.workload = dict(workload or {})
         self.args = list(args or [])
         self.name = name
+        # A legacy flag of a driver, such as --rust-compactsize, which keeps the driver's old report.
+        self.legacy = legacy
         self.coverage = Coverage(self.operations)
         self.failures = []
         self.failure_count = 0
@@ -595,6 +570,8 @@ class Third:
         self.ready = False
         # Projected `ok` objects of `block.validate` by request id, for the issuance check of a driver.
         self.validated = {}
+        # The source revision, which `guarded` reads at the start of the run.
+        self.source = {"revision": None, "dirty": None}
 
     def supports(self, op: str) -> bool:
         return op in self.operations
@@ -649,11 +626,15 @@ class Third:
             self.fail(error.code, context, str(error))
             return None
 
-    def record(self, req: dict, phase: str, judgement: Judgement, context: str, responses: dict) -> None:
-        """Count one judgement, and print and record its failure."""
+    def record(self, req: dict, phase: str, judgement: Judgement, context: str, responses: dict,
+               report: bool = True) -> None:
+        """Count one judgement, and print and record its failure. Without `report`, the caller
+        reports the failure itself, as the legacy CompactSize mode does."""
         self.coverage.count(req["op"], phase, judgement.outcome, judgement.pairs, judgement.failure is not None)
         self.coverage.note_metadata(req["op"], judgement.notes)
-        if judgement.failure:
+        if judgement.failure and not report:
+            self.failure_count += 1
+        elif judgement.failure:
             code, message = judgement.failure
             details = [f"  request: {json.dumps(req)[:400]}"]
             for label, response in responses.items():
@@ -674,7 +655,7 @@ class Third:
         return {
             "format": SUMMARY_FORMAT,
             "driver": self.driver,
-            "source": source_revision(),
+            "source": self.source,
             "workload": self.workload,
             "references": self.references,
             "third": {"program": self.program, "format": self.label, "operations": self.operations},
@@ -706,6 +687,9 @@ class Third:
         """Print the coverage table, write the summary and return the driver's exit status in third mode."""
         if self.coverage.compared() == 0 and self.status_override is None:
             self.fail("THIRD_EMPTY", self.name, "no third result was compared")
+        if self.legacy:
+            # A legacy mode keeps its old report, which ends with the driver's total.
+            return 1 if baseline_failed or self.failure_count else 0
         for line in self.coverage.table():
             print(line)
         print(f"third program: {self.coverage.compared()} compared, {self.failure_count} failures, "
@@ -718,28 +702,24 @@ def guarded(third: Third | None, run) -> int:
     """Run a driver body `run`, which returns the number of baseline failures, and finish the third program.
 
     Without a third program the result is the old exit status: 1 when a baseline check failed.
-    With one, the summary is also written when the body raises or the run gets SIGTERM or SIGINT;
-    the status is then `failed`."""
+    With one, the body runs inside `children.guard`, so every process of the references and of the
+    third program starts through children.py. SIGTERM, SIGHUP or SIGINT stops the run at the next
+    checkpoint, and the guard reaps every child. The summary is then written with the status
+    `failed`, and so it is when the body raises."""
     if third is None:
         return 1 if run() else 0
-    previous = {}
-
-    def interrupted(signum, frame):
-        raise KeyboardInterrupt(signal.Signals(signum).name)
-
-    for signum in (signal.SIGTERM, signal.SIGINT):
-        previous[signum] = signal.signal(signum, interrupted)
     baseline_failed = 0
     try:
-        baseline_failed = run()
-        return third.finish(baseline_failed)
+        with children.guard():
+            third.source = source_revision()
+            baseline_failed = run()
+            status = third.finish(baseline_failed)
+        return status
     except BaseException as error:
         third.status_override = "failed"
-        third.fail("INTERRUPTED", third.name, f"the run ended early: {type(error).__name__} {error}")
+        name = f"signal {error.signum}" if isinstance(error, children.Stopped) else type(error).__name__
+        third.fail("INTERRUPTED", third.name, f"the run ended early: {name} {error}")
         third.write_summary(baseline_failed)
-        if isinstance(error, KeyboardInterrupt):
+        if isinstance(error, (children.Stopped, KeyboardInterrupt)):
             return 1
         raise
-    finally:
-        for signum, handler in previous.items():
-            signal.signal(signum, handler)

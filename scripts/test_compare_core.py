@@ -945,6 +945,19 @@ def main() -> int:
                 result = compare(oracle, unchanged, ["--rust-compactsize", adapter])
                 if result.returncode != (1 if code else 0) or (code and code not in fail_codes(result)):
                     return f"Rust {mode}: {tail(result, 1500)}", None
+                # The legacy report: a disagreement of the adapter counts in its set and in the total,
+                # with the adapter's response. A process fault of the adapter fails before the total.
+                lines = result.stdout.splitlines()
+                total = [line for line in lines if line.startswith("total:")]
+                sets = [int(line.rsplit(" ", 2)[-2]) for line in lines
+                        if line.startswith(("fixtures:", "compactsize:")) and line.endswith(" disagreements")]
+                if code in (None, "MISMATCH", "REQUEST_ERROR"):
+                    wanted = 0 if code is None else 1
+                    if (total != [f"total: 404 stream requests, {wanted} failures"] or sum(sets) != wanted
+                            or len(sets) != 2 or (wanted and not any(l.startswith("  rust:") for l in lines))
+                            or (wanted and not any(l.startswith(f"FAIL {code} [fixtures] ") and "_third" not in l
+                                                   for l in lines))):
+                        return f"Rust {mode}: legacy counts {total} {sets}", None
                 return None, f"Rust {mode}: {code or 'positive control'}"
             return run
 

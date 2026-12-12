@@ -742,6 +742,7 @@ Give these four arguments together:
 ```
 
 A caller that needs arguments for the program gives a wrapper executable as `PATH`.
+The driver makes `PATH` absolute, so `./peer` names the file in the working directory and not a program in the search path.
 An invalid invocation ends with status 2 before any program runs.
 Examples are a missing argument, an empty, repeated or unknown operation name and a `PATH` that is not executable.
 `--third-ops` declares what the program implements.
@@ -749,6 +750,8 @@ It does not select requests of the references.
 
 [`--rust-compactsize`](comparison-evidence.md#compiled-rust-compactsize) is a fixed form of this mode.
 Its adapter declares `compactsize.read` alone, gets the argument `--oracle-format`, and reports the format `FORMAT-rust-compactsize`.
+The mode keeps the old report. A disagreement of the adapter counts in its request set and in the total.
+The driver prints no coverage table and writes no summary.
 The comparator refuses `--rust-compactsize` together with `--third`.
 
 ### Identity and requests
@@ -765,7 +768,9 @@ The oracle decides where a request ends. The response of the third program does 
 The transport is the transport of the references.
 Each run must give one JSON object for each request, in order, with the request's `id`, and end with status 0.
 Each run has the time limit of the driver.
-The program starts in a session of its own, and on every exit path the driver kills its process group and reaps it.
+In this mode every program of the run starts through `scripts/children.py`, the references too.
+Each program starts in a session of its own, and on every exit path the driver kills its process group and reaps it.
+SIGTERM, SIGHUP or SIGINT stops the run at the next checkpoint of a wait, and the driver then reaps every child.
 
 Two kinds of request have no comparable reference result, and the third program does not get them.
 A Script request outside the assertion domain of the harness has a Core refusal and Lean's unsupported flags.
@@ -812,6 +817,7 @@ When the oracle is unsupported and the third program gives a verdict, only `core
 `compare_core.py` also sends the third program its auxiliary requests in their phases:
 
 - `composition`: the two calls of the Script corpus composition, with the program's own successful stack.
+  When the oracle is unsupported on the first call, the second calls of Core and the third program are compared.
   Without `script.eval`, the composition property is unavailable.
 - `adapter_limits`: the documented adapter limits of a full run. The response must equal the expectation.
 - `issuance`: with `--mainnet-blocks`, the `block.subsidy` requests of the issuance bound.
@@ -837,7 +843,7 @@ A declared operation that the workload does not hold has a row of zeros, which i
 
 The driver prints a coverage table after its usual report.
 It writes the summary to `--third-summary` through a temporary file and a rename.
-It also writes the summary when a run ends early, for example on SIGTERM.
+It also writes the summary when a run ends early, for example on SIGTERM during a call of a reference.
 
 The summary has the format `dogelib-third-comparison/1`.
 It names the driver, the DogeLib revision, the workload, the references and the third program with its declared operations.

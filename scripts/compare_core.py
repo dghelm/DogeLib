@@ -90,6 +90,7 @@ from oracle_block_validate import (block_validate_sets, compare as compare_valid
                                    mainnet_validate_sets, mainnet_validate_counts,
                                    issuance_requests, issuance_bound,
                                    QUICK_SETS as VALIDATE_QUICK_SETS)
+import children
 import third_program
 from oracle_block_check import block_check_sets, corpus_requests as check_corpus_requests, compare as compare_block_check, reasons_reached, reasons_missing, LABELS as CHECK_LABELS, QUICK_SET as CHECK_QUICK_SET, mainnet_range_sets, mainnet_range_counts, BlockAssets
 
@@ -158,7 +159,15 @@ class RunError(Exception):
 def run_program(program: str, args: list[str], data: str, timeout: float) -> str:
     """Run `program` with `data` on standard input and return its standard output.
 
-    The program and any children it starts are killed when the timeout passes."""
+    The program and any children it starts are killed when the timeout passes. In the third-program
+    mode the run is inside `children.guard`, and the program starts through children.py: a signal
+    stops the run at a checkpoint, and the guard reaps the program and its process group."""
+    if children.guarded():
+        try:
+            out = third_program.run_program(program, args, data, timeout)
+        except third_program.ProcessFailure as error:
+            raise RunError(error.code, str(error)) from None
+        return out
     proc = subprocess.Popen([program, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True)
     try:
@@ -205,7 +214,8 @@ def run_oracle(program: str, requests: list[dict], timeout: float, split: bool) 
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         others = pool.submit(run_stream, program, [r for i, r in enumerate(requests) if i not in chosen], timeout)
         replayed = iter(run_stream(program, [requests[i] for i in replay], timeout))
-        rest = iter(others.result())
+        # In the third-program mode the main thread waits for the worker in slices, with checkpoints.
+        rest = iter(children.results([others])[0] if children.guarded() else others.result())
     return [next(replayed) if i in chosen else next(rest) for i in range(len(requests))]
 
 
@@ -1242,7 +1252,9 @@ def compose_third(third, records, first, sides, baseline, timeout):
     """The two-call composition of the third program, with its own successful stack.
 
     Each record counts once under `script.eval` in the phase `composition`. The judgement is the
-    one of the second call, or of the first call when that call fails or is not accepted."""
+    one of the second call, or of the first call when that call fails or is not accepted. Only the
+    pairs that a judgement checks are counted: a record whose Lean call is unsupported counts
+    `core_third` alone."""
     phase, op = "composition", "script.eval"
     for passed in baseline:
         third.coverage.baseline(op, phase, passed)
@@ -1265,7 +1277,11 @@ def compose_third(third, records, first, sides, baseline, timeout):
     for record, req, a, b, t in zip(records, first, sides[0][0], sides[1][0], initial):
         judgement = third_program.judge(req, a, b, t, compare, third.name)
         responses = {"oracle": a, "core": b, third.name: t}
-        if judgement.failure is None and judgement.outcome == "compared" and a.get("ok", {}).get("result") == "accepted":
+        # The second call follows the third program's own accepted first call. The first call already
+        # agrees with Core, so Core made its second call too. When Lean's first call is unsupported,
+        # `judge` compares the second calls of Core and the third program alone.
+        if (judgement.failure is None and judgement.outcome == "compared"
+                and t.get("ok", {}).get("result") == "accepted" and req["id"] in final):
             final_req = {**req, "bytes_hex": record["scriptPubKey_hex"]}
             final_a = sides[0][1].get(req["id"], a)
             final_b = sides[1][1].get(req["id"], b)
@@ -1349,11 +1365,14 @@ def reference_excluded(req: dict) -> bool:
     return False
 
 
-def stream_third(third, requests, owner, sent, ours, core, timeout):
+def stream_third(third, requests, owner, sent, ours, core, timeout, legacy=False):
     """Run the third program on its declared, comparable stream requests and judge each response.
 
     `sent` are the requests that the harness got, so a `block.validate` request has the same
-    shortened block list for Core and the third program (`harness_request`)."""
+    shortened block list for Core and the third program (`harness_request`). Returns the judgements
+    by stream index, and the responses by stream index. With `legacy`, the caller reports each failure in its per-set counts, as
+    `--rust-compactsize` did before the third-program mode."""
+    judgements = {}
     chosen = [i for i, r in enumerate(requests) if third.supports(r["op"]) and not reference_excluded(r)]
     answers = third.run([sent[i] for i in chosen], timeout, "stream") if third.ready else None
     answers = dict(zip(chosen, answers)) if answers is not None else None
@@ -1370,7 +1389,8 @@ def stream_third(third, requests, owner, sent, ours, core, timeout):
             continue
         t = answers[i]
         judgement = third_program.judge(req, a, b, t, compare, third.name)
-        third.record(req, "stream", judgement, name, {"oracle": a, "core": b, third.name: t})
+        judgements[i] = judgement
+        third.record(req, "stream", judgement, name, {"oracle": a, "core": b, third.name: t}, report=not legacy)
         if op == "block.validate":
             if "blocks_hex" in req:
                 third.coverage.add_work(op, "stream", "blocks_requested", len(req["blocks_hex"]))
@@ -1381,6 +1401,7 @@ def stream_third(third, requests, owner, sent, ours, core, timeout):
             if judgement.failure is None and judgement.outcome == "compared" and isinstance(projected.get("ok"), dict):
                 third.coverage.add_work(op, "stream", "block_records_compared", len(projected["ok"]["blocks"]))
                 third.validated[req["id"]] = projected["ok"]
+    return judgements, answers or {}
 
 
 def main() -> int:
@@ -1413,15 +1434,19 @@ def main() -> int:
         # The legacy CompactSize mode: a third program that declares compactsize.read alone, on the
         # CompactSize reader requests only. Its format and argument come from the oracle's version.
         third = third_program.Third(args.rust_compactsize, "", ["compactsize.read"], None, "compare_core",
-                                    {"mode": "compactsize"}, name="rust")
+                                    {"mode": "compactsize"}, name="rust", legacy=True)
     return third_program.guarded(third, lambda: run(args, third))
 
 
 def run(args, third) -> int:
     """The comparison. Returns the number of failures of the two references."""
-    revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True)
-    print(f"DogeLib revision: {revision.stdout.strip()}" + (" (dirty tree)" if dirty.stdout else ""))
+    if third:
+        # `guarded` read the revision through children.py.
+        revision, dirty = third.source["revision"], third.source["dirty"]
+    else:
+        revision = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        dirty = bool(subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout)
+    print(f"DogeLib revision: {revision}" + (" (dirty tree)" if dirty else ""))
     print("Expected Core source revision: e0a1c157791544e818c901bd9341896965afbf9d")
     print("Seeds: transaction mutations 20261104, Script evaluation 20261105, legacy spends 20261106, targeted timelocks 20261107, header PoW 20261108, contextual headers 20261109, header sequences 20261110")
 
@@ -1500,9 +1525,11 @@ def run(args, third) -> int:
     except RunError as e:
         print(f"FAIL {e.code} {e}")
         return 1
+    legacy = bool(args.rust_compactsize)
+    judgements, third_answers = {}, {}
     if third:
         # The third program runs after the references, on the requests that the harness got.
-        stream_third(third, requests, owner, sent, ours, core, args.timeout)
+        judgements, third_answers = stream_third(third, requests, owner, sent, ours, core, args.timeout, legacy)
 
     per_set = {name: [len(reqs), 0] for name, reqs in sets}
     outcomes = {name: {} for name, _ in sets}
@@ -1537,6 +1564,12 @@ def run(args, third) -> int:
                 reached[name] += 1
             else:
                 result = ("TARGETED_OPCODE", "Core outcome does not establish that the target opcode was reached")
+        if result is None and legacy and i in judgements:
+            # The legacy CompactSize mode counts a disagreement of the adapter in its set and total,
+            # with the message of the old comparison against the oracle.
+            if judgements[i].failure:
+                result = (compare(req, a, third_answers[i], "rust") if i in third_answers else None) \
+                    or judgements[i].failure
         if result is None:
             if not harness_refused(req) and a.get("ok", {}).get("result") != "unsupported":
                 agreements[name] += 1
@@ -1550,6 +1583,8 @@ def run(args, third) -> int:
             print(f"  request: {json.dumps(req)[:400]}")
             print(f"  oracle:  {json.dumps(a)[:400]}")
             print(f"  core:    {json.dumps(b)[:400]}")
+            if legacy and i in judgements:
+                print(f"  rust:    {json.dumps(third_answers.get(i))[:400]}")
     if sanity_expected is not None and sanity_checks != sanity_expected:
         failures.append("TX_VALID_CORE_COUNT")
         print(f"FAIL TX_VALID_CORE_COUNT {sanity_checks} acceptance checks, expected {sanity_expected}")

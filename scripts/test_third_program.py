@@ -31,6 +31,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import children  # noqa: E402
 import third_program as tp  # noqa: E402
 
 COMPARE = ROOT / "scripts" / "compare_core.py"
@@ -244,9 +245,81 @@ def helper_tests(tmp: pathlib.Path) -> None:
 
     # Process faults of the third program: each fails with its code, and no child remains.
     # The failure lines that the helper prints for these planted faults go to a buffer.
-    with contextlib.redirect_stdout(io.StringIO()):
+    # The runs of a third program start through children.py, so they run inside its guard.
+    with contextlib.redirect_stdout(io.StringIO()), children.guard():
         planted_faults(tmp, stub)
+        relative_path(tmp, stub)
+        composition_without_lean(tmp)
     print("ok   helper: operations, arguments, projection, accounting, process faults, exit status and summary")
+
+
+def relative_path(tmp: pathlib.Path, stub: str) -> None:
+    """`--third ./peer` names the file in the working directory, not a program in PATH."""
+    import argparse
+    directory = tmp / "relative"
+    directory.mkdir()
+    (directory / "peer").write_text(pathlib.Path(stub).read_text())
+    (directory / "peer").chmod(0o755)
+    parser = argparse.ArgumentParser()
+    tp.add_arguments(parser)
+    before = os.getcwd()
+    os.chdir(directory)
+    try:
+        args = parser.parse_args(["--third", "./peer", "--third-format", "label/1", "--third-ops", "compactsize.read",
+                                  "--third-summary", "summary.json"])
+        third = tp.from_arguments(parser, args, "test")
+        os.environ.pop("STUB_MODE", None)
+        ready = third.handshake(30)
+    finally:
+        os.chdir(before)
+    check(third.program == str(directory / "peer") and ready,
+          f"--third ./peer: program {third.program}, handshake {ready}, {third.failures}")
+
+
+# A third program that answers script.eval from a table of the file in COMPOSE_TABLE, by bytes_hex.
+COMPOSE = r'''
+if "--version" in sys.argv:
+    print(json.dumps({"format": "label/1"}))
+    sys.exit(0)
+table = json.load(open(os.environ["COMPOSE_TABLE"]))
+with open(os.environ["COMPOSE_TABLE"] + ".log", "a") as log:
+    for line in sys.stdin:
+        request = json.loads(line)
+        log.write(line)
+        answer = {"format": "label/1"} if request["op"] == "oracle.version" else table[request["bytes_hex"]]
+        print(json.dumps({"id": request["id"], "ok": answer}))
+'''
+
+
+def composition_without_lean(tmp: pathlib.Path) -> None:
+    """The second composition call when Lean's first call is unsupported: Core and the third program
+    are compared, and only the pair core_third counts."""
+    import compare_core
+    from oracle_script import evaluation
+    peer = program(tmp, "compose", COMPOSE)
+    record = {"source_index": 0, "scriptSig_hex": "ac", "scriptPubKey_hex": "51", "effective_flags_mask": 0}
+    first = [{**evaluation(bytes.fromhex("ac")), "id": "composition-0"}]
+    lean = {"id": "composition-0", "ok": {"result": "unsupported", "reason": "signature_opcode", "opcode": 172}}
+    accepted = {"result": "accepted", "script_error": "OK", "stack_hex": ["01"]}
+    core_first = {"id": "composition-0", "ok": accepted}
+    core_final = {"id": "composition-0", "ok": {"result": "accepted", "script_error": "OK", "stack_hex": ["01", "01"]}}
+    sides = [([lean], {}), ([core_first], {"composition-0": core_final})]
+    for label, second, failing in (("agreeing", core_final["ok"], False),
+                                   ("disagreeing", {"result": "rejected", "script_error": "EVAL_FALSE"}, True)):
+        table = tmp / f"compose-{label}.json"
+        table.write_text(json.dumps({"ac": accepted, "51": second}))
+        os.environ["COMPOSE_TABLE"] = str(table)
+        third = tp.Third(peer, "label/1", ["script.eval"], None, "test")
+        third.handshake(30)
+        compare_core.compose_third(third, [record], first, sides, [True], 30)
+        row = third.coverage.operations()["script.eval"]["phases"]["composition"]
+        calls = [json.loads(line)["bytes_hex"] for line in pathlib.Path(str(table) + ".log").read_text().splitlines()
+                 if json.loads(line)["op"] == "script.eval"]
+        check(calls == ["ac", "51"] and row["compared"] == 1 and row["failed"] == int(failing)
+              and row["pairs"]["lean_third"]["compared"] == 0
+              and row["pairs"]["core_third"] == {"compared": 1, "passed": int(not failing), "failed": int(failing)},
+              f"composition without a Lean verdict, {label}: calls {calls}, {row}")
+    os.environ.pop("COMPOSE_TABLE")
 
 
 def planted_faults(tmp: pathlib.Path, stub: str) -> None:
@@ -474,14 +547,30 @@ def driver_cases(tmp: pathlib.Path, oracle: str) -> list:
         return None
 
     @case
-    def interrupted():
-        third = wrapper(tmp, "hang", "third", oracle)
-        summary = tmp / "sigterm.json"
-        env = {**os.environ, "THIRD_STUB_OPS": "compactsize.read", "COMPARE_SELFTEST_PIDFILE": str(tmp / "sigterm.pid")}
+    def relative_third():
+        # --third ./third-none from the directory of the wrapper: the file there, not a program in PATH.
+        wrapper(tmp, "none", "third", oracle)
+        summary = tmp / "relative.json"
+        result = subprocess.run([sys.executable, "-I", str(COMPARE), "--quick", "--third", "./third-none",
+                                 "--third-format", LABEL, "--third-ops", "compactsize.read", "--third-summary", str(summary),
+                                 oracle, core], capture_output=True, text=True, cwd=tmp, timeout=600,
+                                env={**os.environ, "THIRD_STUB_OPS": "compactsize.read"})
+        doc = json.loads(summary.read_text()) if summary.exists() else None
+        if (result.returncode != 0 or doc is None or doc["third"]["program"] != str(tmp / "third-none")
+                or doc["operations"]["compactsize.read"]["compared"] != 404):
+            return f"relative third: {tail(result)}"
+        return None
+
+    def interrupt(label, role):
+        # SIGTERM while a program waits: the third program in its handshake, or the harness in its version call.
+        third = wrapper(tmp, "hang" if role == "third" else "none", "third", oracle)
+        harness = wrapper(tmp, "hang", "core", oracle) if role == "core" else core
+        summary = tmp / f"sigterm-{label}.json"
+        pidfile = tmp / f"sigterm-{label}.pid"
+        env = {**os.environ, "THIRD_STUB_OPS": "compactsize.read", "COMPARE_SELFTEST_PIDFILE": str(pidfile)}
         proc = subprocess.Popen([sys.executable, "-I", str(COMPARE), "--quick", "--timeout", "300", "--third", third,
                                  "--third-format", LABEL, "--third-ops", "compactsize.read", "--third-summary", str(summary),
-                                 oracle, core], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
-        pidfile = tmp / "sigterm.pid"
+                                 oracle, harness], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
         deadline = time.monotonic() + 120
         while not pidfile.exists() and time.monotonic() < deadline:
             time.sleep(0.2)
@@ -490,12 +579,14 @@ def driver_cases(tmp: pathlib.Path, oracle: str) -> list:
         out, _ = proc.communicate(timeout=60)
         doc = json.loads(summary.read_text()) if summary.exists() else None
         if proc.returncode != 1 or doc is None or doc["status"] != "failed" or doc["failures"][-1]["code"] != "INTERRUPTED":
-            return f"interrupted: exit {proc.returncode}, {out[-800:]}"
+            return f"interrupted {label}: exit {proc.returncode}, {out[-800:]}"
         time.sleep(0.2)
         if not gone(int(pidfile.read_text())):
-            return "interrupted: the child of the third program still runs"
+            return f"interrupted {label}: the child of the {role} program still runs"
         return None
 
+    cases.append(lambda: interrupt("third", "third"))
+    cases.append(lambda: interrupt("reference", "core"))
     return cases
 
 
@@ -559,7 +650,8 @@ def main() -> int:
         helper_tests(tmp)
         if arguments:
             oracle = str(pathlib.Path(arguments[0]).resolve())
-            auxiliary_tests(tmp, oracle)
+            with children.guard():
+                auxiliary_tests(tmp, oracle)
             cases = driver_cases(tmp, oracle)
             started = time.monotonic()
             # The full-stream case runs first, beside the short cases.

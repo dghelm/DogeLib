@@ -83,7 +83,7 @@ FAILURES = []
 MODULES = ['case_results', 'campaign', 'campaign_blocks', 'campaign_coverage', 'campaign_production', 'campaign_node_blocks',
            'core_coverage',
            'campaign_triage_blocks', 'campaign_reduce_blocks', 'campaign_states', 'campaign_headers',
-           'derive_states', 'negative_corpus', 'request_domain']
+           'derive_states', 'negative_corpus', 'request_domain', 'third_program']
 # The signals that every entry point must handle. The test states them, so that a module without one fails.
 SIGNALS = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
 BOUNDARIES = ['before spawn', 'before Popen', 'after Popen', 'before registration', 'on entry to cleanup',

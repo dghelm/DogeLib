@@ -72,18 +72,25 @@ def block_heights(path: Path) -> list[int]:
     return heights
 
 
-def ask(program: list[str], request: dict, keep: Path | None, name: str) -> dict:
-    """Send one request to a new process of `program`, and return the `ok` object of its response."""
-    line = json.dumps(request, sort_keys=True) + "\n"
+def run_once(program: list[str], data: bytes) -> tuple[int, bytes]:
+    """Run `program` with `data` on standard input, and return its exit status and standard output."""
     try:
-        done = subprocess.run(program, input=line.encode(), stdout=subprocess.PIPE)
+        done = subprocess.run(program, input=data, stdout=subprocess.PIPE)
     except OSError as error:
         raise ResultsError(f"{program[0]}: {type(error).__name__}") from None
+    return done.returncode, done.stdout
+
+
+def ask(program: list[str], request: dict, keep: Path | None, name: str, runner=run_once) -> dict:
+    """Send one request to a new process of `program` through `runner`, and return the `ok` object of
+    its response."""
+    line = json.dumps(request, sort_keys=True) + "\n"
+    returncode, stdout = runner(program, line.encode())
     if keep is not None:
-        (keep / f"{name}-response.json").write_bytes(done.stdout)
-    if done.returncode != 0:
-        raise ResultsError(f"{program[0]} exited with status {done.returncode}")
-    lines = done.stdout.decode().splitlines()
+        (keep / f"{name}-response.json").write_bytes(stdout)
+    if returncode != 0:
+        raise ResultsError(f"{program[0]} exited with status {returncode}")
+    lines = stdout.decode().splitlines()
     if len(lines) != 1:
         raise ResultsError(f"{program[0]}: {len(lines)} response lines to one request")
     try:
@@ -115,9 +122,30 @@ def block_line(record: dict) -> dict:
     return line
 
 
+def result_lines(head: dict, start: dict, ok: dict, heights: list[int], blocks_file: Path) -> list[dict]:
+    """The lines of a results file from the `ok` objects of the start request and the range request.
+    `head` is the first line without the fields of the start."""
+    if start.get("blocks") != []:
+        raise ResultsError("the start response has a block record")
+    head = dict(head)
+    head["start_set_digest_hex"], head["start_set_coins"] = set_fields(start, "start")
+    records = ok.get("blocks")
+    if not isinstance(records, list):
+        raise ResultsError("the range response has no list of block records")
+    lines = [block_line(r) for r in records]
+    got = [line["height"] for line in lines]
+    if got != heights:
+        raise ResultsError(f"the range response has {len(got)} block records, not one for each of the "
+                           f"{len(heights)} blocks of {blocks_file} in order")
+    end_digest, end_coins = set_fields(ok, "range")
+    return [head, *lines,
+            {"end_set_digest_hex": end_digest, "end_set_coins": end_coins}]
+
+
 def results(range_name: str, request_file: Path, blocks_file: Path, program: list[str],
-            keep: Path | None = None) -> list[dict]:
-    """The lines of the results file of one range."""
+            keep: Path | None = None, runner=run_once) -> list[dict]:
+    """The lines of the results file of one range. `runner` runs each process of `program`, as
+    `run_once` does."""
     try:
         request = json.loads(request_file.read_bytes())
     except (OSError, ValueError) as error:
@@ -134,22 +162,11 @@ def results(range_name: str, request_file: Path, blocks_file: Path, program: lis
     with tempfile.TemporaryDirectory() as scratch:
         empty = Path(scratch) / "empty.bin"
         empty.write_bytes(b"")
-        start = ask(program, {**request, "id": "start", "blocks_file": str(empty)}, keep, "start")
+        start = ask(program, {**request, "id": "start", "blocks_file": str(empty)}, keep, "start", runner)
     if start.get("blocks") != []:
         raise ResultsError("the start response has a block record")
-    head["start_set_digest_hex"], head["start_set_coins"] = set_fields(start, "start")
-    ok = ask(program, {**request, "id": "range", "blocks_file": str(blocks_file.resolve())}, keep, "range")
-    records = ok.get("blocks")
-    if not isinstance(records, list):
-        raise ResultsError("the range response has no list of block records")
-    lines = [block_line(r) for r in records]
-    got = [line["height"] for line in lines]
-    if got != heights:
-        raise ResultsError(f"the range response has {len(got)} block records, not one for each of the "
-                           f"{len(heights)} blocks of {blocks_file} in order")
-    end_digest, end_coins = set_fields(ok, "range")
-    return [head, *lines,
-            {"end_set_digest_hex": end_digest, "end_set_coins": end_coins}]
+    ok = ask(program, {**request, "id": "range", "blocks_file": str(blocks_file.resolve())}, keep, "range", runner)
+    return result_lines(head, start, ok, heights, blocks_file)
 
 
 def results_text(lines: list[dict]) -> str:

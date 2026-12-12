@@ -450,6 +450,7 @@ It requires that the two `block.validate` responses agree in every field of the 
 It also requires that the checker passes on the oracle's results against the harness's results.
 For the ranges with a recorded run on the whole coin set ([docs/comparison-evidence.md](comparison-evidence.md#the-conformance-corpus)), it also requires the block records of that run.
 `tests/conformance/SHA256SUMS` pins each expected-results file.
+A run with a third program ([docs/core-harness.md](core-harness.md#corpus-drivers)) writes no expected results.
 
 ## The negative corpus
 
@@ -704,6 +705,7 @@ It required that their responses agree under the agreement functions of `scripts
 It also required that each case that names a site gives Core's reason, score and code of that site.
 The checker had to pass on the oracle's results against the harness's results, in both modes.
 The expected results are the harness's results.
+A third program can join the comparison ([docs/core-harness.md](core-harness.md#corpus-drivers)), and its results go to files of their own.
 
 [`tests/generators.toml`](../tests/generators.toml) records the run of each group, and `tests/conformance/cases/SHA256SUMS` pins each file.
 

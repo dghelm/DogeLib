@@ -447,6 +447,7 @@ class Reports(unittest.TestCase):
             'conformance-corpus-self-test': 'python3 -I scripts/test_conformance.py',
             'negative-corpus-self-test': 'python3 -I scripts/test_case_corpus.py',
             'negative-corpus-tools-self-test': 'python3 -I scripts/test_negative_corpus.py',
+            'third-program-corpus-self-test': 'python3 -I scripts/test_third_corpus.py',
             'negative-corpus-groups': 'python3 -I scripts/negative_corpus.py fetch && '
                                       'python3 -I scripts/negative_corpus.py run .lake/build/bin/dogelib-oracle',
             'negative-corpus-comparison': 'python3 -I scripts/conformance.py fetch && '

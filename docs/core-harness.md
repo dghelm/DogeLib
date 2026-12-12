@@ -850,6 +850,25 @@ Its option `--timeout` limits each answer of a program, 3,600 seconds by default
 Output after a program's last answer fails the run.
 In this mode the workers start from the server of the `forkserver` method of Python's `multiprocessing`, and each worker ends after one job.
 
+### Corpus drivers
+
+The comparisons of the conformance corpus and of the negative corpus ([docs/conformance.md](conformance.md)) take the same four arguments and write the same summary.
+
+| Driver | Operation | Third-program checks |
+| --- | --- | --- |
+| `conformance.py compare` | `block.validate` | The start request and the range request of each range, in one process, in the phase `range`. The checker of the range results must pass on the third program's results against the harness's results. The property `results checker` records the result. With `--recorded`, the block records must also equal those of the recorded run, in the property `records of the recorded run`. |
+| `negative_corpus.py compare` | `block.validate`, `block.header_sequence` | The requests of each group whose operation the third program declares, in one process, in the phase `group`. Each case must give the reason, the score and the code of its site, as property R2 requires of the harness, in the property `sites of the cases`. The case checker must pass on the third program's results against the harness's results, in the properties `case checker` and `case checker, verdict only`. The field `omitted_groups` of the workload lists each group whose operation the third program does not declare. |
+
+The checks of the results also run when a response failed its comparison, so a wrong field fails each check that reads it.
+They do not run when a response has no `ok` object, and their properties are then unavailable.
+The third program's results go to their own files, `third-results.jsonl` of the range and `results/<group>.third.jsonl` of the work directory.
+The expected results, `compare.json` and the records of `tests/generators.toml` stay those of the references.
+`conformance.py compare` refuses `--write-expected` with a third program, with exit status 2.
+In the third-program mode, it also runs the references through `scripts/children.py`.
+
+The writers and checkers of the corpus keep their interfaces.
+`range_results.py`, `case_results.py` and `negative_corpus.py run` already take any program of the protocol, and `check_range_results.py` and `check_case_results.py` take files.
+
 ### Coverage, summary and exit status
 
 For each operation and phase, the coverage partitions the requests:
@@ -896,3 +915,4 @@ Its replay and range cases cut heights 0 to 100 from the released fixture of hei
 `scripts/test_third_ranges.py` tests `run_range.py` and `snapshot_range.py` with the Core harness.
 It runs the pass of the harness to height 9,200, and both drivers on heights 9,001 to 9,200 from the snapshot at 9,000.
 It also runs step 7 of `snapshot_range.py` alone, where a stand-in changes only the responses to the changed synthetic snapshots.
+`scripts/test_third_corpus.py` tests the two corpus drivers with stand-ins for all three programs, on a made range and two made groups.

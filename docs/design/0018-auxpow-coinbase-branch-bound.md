@@ -657,6 +657,7 @@ The first two rows are a comparison with Core's own code.
 They show the premise of the rule for one header: the pin accepts it.
 The expected verdicts of the third row come from the sentence of the rule.
 The fourth row is a comparison with another implementation, not with Core.
+
 The harness can refuse the made view for `block.validate`.
 In that case stage 3 uses `block.check_pow` and `block.contextual_check` for the first two rows, and the pull request says so.
 This fallback serves the premise alone.
@@ -765,6 +766,7 @@ The patch is a minimal change of `src/validation.cpp`, with a change of `src/aux
 It adds one test to `ContextualCheckBlockHeader`, the function of the pin that has the height and the full header (section 3.4).
 The test stands after every check of that function, directly before its successful return [R5, lines 3116 to 3118].
 So each rejection of the function at the pin, such as `bad-diffbits`, keeps its place before the added test.
+
 A header at or above an activation height, with an AuxPoW whose `vMerkleBranch` has more than 30 hashes, is rejected.
 The rejection has a reason that only the patch has, and the harness reports it under that name.
 
@@ -796,7 +798,7 @@ So the comparison does not depend on the order of the tests.
 The patch and the revision have the test at two places, on both paths:
 
 - On the index path, the patch has the test at step 5 of `AcceptBlockHeader`, before step 6. The revision has it after step 6 (section 6.5).
-- On the block path, the harness runs the contextual header check before `CheckBlock` and `ContextualCheckBlock`. The revision runs the test of E6 after all four checks of `checksBeforeConnect`. So the patch can reject by the rule a block that fails a body check, and the revision keeps the error of the body check for that block.
+- On the block path, the harness runs the contextual header check before `CheckBlock` and `ContextualCheckBlock`. The revision runs the test of E6 after all four checks of `checksBeforeConnect`. So the patch can reject by the rule a block that fails a body check. The revision keeps the error of the body check for that block.
 
 The two orders accept the same blocks and headers.
 They can report another error for a block that fails the rule and a later check.
@@ -804,7 +806,8 @@ The comparison has no such block.
 
 All four comparisons go through `block.validate`, with the full header in the block.
 No header-level operation of the harness can replace it, for the reason that section 10.2 gives.
-If the harness refuses the made view for `block.validate`, stage 3 changes the view or the harness until it accepts, and the gate does not pass before that.
+The harness can refuse the made view for `block.validate`.
+Stage 3 then changes the view or the harness until it accepts, and the gate does not pass before that.
 
 *What a disagreement means.*
 A disagreement fails the gate.

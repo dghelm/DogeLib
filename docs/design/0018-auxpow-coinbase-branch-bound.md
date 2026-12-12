@@ -658,7 +658,10 @@ They show the premise of the rule for one header: the pin accepts it.
 The expected verdicts of the third row come from the sentence of the rule.
 The fourth row is a comparison with another implementation, not with Core.
 The harness can refuse the made view for `block.validate`.
-In that case stage 3 uses `block.check_pow` and `block.contextual_check` for the header, and the pull request says so.
+In that case stage 3 uses `block.check_pow` and `block.contextual_check` for the first two rows, and the pull request says so.
+This fallback serves the premise alone.
+`block.contextual_check` takes exactly 80 bytes, so no AuxPoW reaches the added test, and `block.check_pow` does not call the patched function.
+The fourth row needs `block.validate` for every block (section 10.5).
 
 ### 10.3 The count tool
 
@@ -760,6 +763,8 @@ The repository holds a patch of Core's source at the pin, and the harness build 
 *The patch.*
 The patch is a minimal change of `src/validation.cpp`, with a change of `src/auxpow.cpp` or its header only if the test needs one.
 It adds one test to `ContextualCheckBlockHeader`, the function of the pin that has the height and the full header (section 3.4).
+The test stands after every check of that function, directly before its successful return [R5, lines 3116 to 3118].
+So each rejection of the function at the pin, such as `bad-diffbits`, keeps its place before the added test.
 A header at or above an activation height, with an AuxPoW whose `vMerkleBranch` has more than 30 hashes, is rejected.
 The rejection has a reason that only the patch has, and the harness reports it under that name.
 
@@ -788,9 +793,18 @@ It runs no range, for the reasons of design record 0011, section 10.5, option W3
 
 Each of the four blocks fails no test other than the rule.
 So the comparison does not depend on the order of the tests.
-The patch has the test at step 5 of `AcceptBlockHeader`, and the revision has it after the header checks (section 6.5).
-The two orders accept the same headers, and they can report another error for a header that fails two tests.
-The comparison has no such header.
+The patch and the revision have the test at two places, on both paths:
+
+- On the index path, the patch has the test at step 5 of `AcceptBlockHeader`, before step 6. The revision has it after step 6 (section 6.5).
+- On the block path, the harness runs the contextual header check before `CheckBlock` and `ContextualCheckBlock`. The revision runs the test of E6 after all four checks of `checksBeforeConnect`. So the patch can reject by the rule a block that fails a body check, and the revision keeps the error of the body check for that block.
+
+The two orders accept the same blocks and headers.
+They can report another error for a block that fails the rule and a later check.
+The comparison has no such block.
+
+All four comparisons go through `block.validate`, with the full header in the block.
+No header-level operation of the harness can replace it, for the reason that section 10.2 gives.
+If the harness refuses the made view for `block.validate`, stage 3 changes the view or the harness until it accepts, and the gate does not pass before that.
 
 *What a disagreement means.*
 A disagreement fails the gate.
@@ -939,7 +953,7 @@ Each row is a proposal until the maintainer decides it.
 | The copy of the index path differs from `acceptBlockHeader`. | `acceptBlockHeaderWith_baseline` equates the two for the accepting test, so a change of the baseline that the copy does not follow fails the build. |
 | The kernel cannot evaluate the witnesses in acceptable time. | `AuxPow.check_pad` gives the clause about the check without a fold of 31 hashes. If the contextual header check on the made view is too slow, the lane reduces the view, and the pull request says so. |
 | The made view does not give the target value that the mined block has. | Stage 3 derives the view from the DigiShield rule and checks it with `work.next` in both programs before it mines. |
-| The Core harness refuses the made view for `block.validate`. | Section 10.2. The header-level operations `block.check_pow` and `block.contextual_check` give the comparison of the header. |
+| The Core harness refuses the made view for `block.validate`. | Section 10.2. The header-level operations `block.check_pow` and `block.contextual_check` give the comparison of the premise. The comparison with the patched program has no such fallback, and its gate needs `block.validate` (section 10.5). |
 | The Lean rule and the count tool share a misreading of the AuxPoW layout. | The tool reads the bytes without DogeLib code. `scripts/check_full_headers.py` already parses both branches of the fixtures in that way. |
 | The measurements of a scan that is not in the repository are read as results. | Section 10.3 and decision 17. |
 | An empty report is read as proof that activation changes nothing. | Section 10.4. The ranges are a sample, and a past block does not show what the software of a pool does next. |

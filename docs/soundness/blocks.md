@@ -580,7 +580,7 @@ The header of the real genesis block has version 1.
 ### What the theorems do not say
 
 - **A supplied state.** No theorem shows that a start state with an index, a coin set and a tip is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone.
-- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state. No theorem relates that adapter to `validateChain`, and no request runs `validateChain`.
+- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state. No theorem relates that adapter to `validateChain`, and no request runs `validateChain`. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
 - **Core.** The evidence for these definitions is their composition of compared parts and the four known answers of `lake test`. No comparison runs Core on a chain against them.
 - **Proofs.** A proof uses `validateChainStep_ok_iff` or the parametrized `validateChainStepWith`. A proof that makes the kernel evaluate the genesis test of a step on a concrete state fails after minutes, as for [`validateBlock`](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps).
 

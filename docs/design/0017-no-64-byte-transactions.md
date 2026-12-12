@@ -565,6 +565,35 @@ The ranges above height 145,000 are a sample of the chain (design record 0011, s
 A result says nothing about unconfirmed transactions.
 An empty report is not a compatibility proof. The proofs are the targets of section 9.
 
+**Note of 2026-12-11, stage 4.**
+Two details of the recorded runs differ from the text above.
+
+First, six ranges did not run from their whole-set snapshots.
+The machine of the runs no longer had the snapshots of A, B, C, D, F and H, or their requests and baseline responses.
+The Core pass that writes them reads the chain from a node, and stage 4 uses no node.
+So these six runs have the range request of the conformance corpus, with its *restricted coins* ([docs/conformance.md](../conformance.md#the-coins)).
+
+The restricted coins are the coins of the snapshot whose transaction ID a block of the range names.
+`validateBlock_restrict` shows that the baseline gives each block the same result on them as on the whole set.
+The size test reads no coin, so `no64ByteTransactions_eq` gives the same for the revision.
+
+The baseline of each of these runs is a response of `dogelib-oracle` to the same request.
+Its results equal the committed expected results of the corpus, which the Core harness wrote.
+The digest at the end of such a run is the digest of the restricted coins and their changes.
+It is not the digest of the mainnet coin set.
+S, E1 and E2 ran from their snapshots, as the table states.
+
+Second, the count of 335,694 transactions is not the count of the eight ranges and the 17 rule-change blocks.
+The eight ranges hold 485,456 transactions.
+Fourteen of the 17 rule-change blocks are blocks of a range. The other three hold 117 transactions, so the distinct blocks hold 485,573 transactions.
+
+335,694 is the count of those blocks without range A, plus the 24 transactions of the rule-change block at height 145,001.
+Range A is part of heights 0 to 155,000, which the first count covers.
+The candidate script reproduces both numbers under this reading.
+It also reproduces the count of heights 0 to 155,000, from the blocks of heights 0 to 145,000 and of range A.
+No transaction of any of these blocks has a size from 60 to 70 bytes.
+[The recorded runs](../comparison-evidence.md#recorded-runs-of-no64bytetransactions) state each count.
+
 ## 11. Stages and exit conditions
 
 Each stage is one lane with one pull request.

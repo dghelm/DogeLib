@@ -1265,6 +1265,80 @@ It has the counts, the digest at the end, the time, the memory and the recheck.
 The maintainer's machine keeps the requests, responses and logs under `build/impact/`, outside Git and outside any release asset.
 `scripts/impact_records.py --check` checks the records against their index and `SHA256SUMS`, and with `--outputs build/impact` against the saved files.
 
+### Recorded runs of `No64ByteTransactions`
+
+Stage 4 of [design record 0017](design/0017-no-64-byte-transactions.md) ran the proposed revision `No64ByteTransactions` on nine ranges, active from height 0.
+The runs were made on 2026-12-11 with `dogelib-proposal-oracle` and `dogelib-oracle` as built at `282f030`.
+Their SHA-256 values are `7c6b069b93cd60942f73fa68db6f54bc8d3ca800a1c3ed18f22b1167a038eb9f` and `ff26ed248a94af16be5302d6e4e3380def81b28d238f6d23d7c18686d694b52b`.
+Each run had one core at low priority.
+[`scripts/size64_candidates.py`](../tests/proposals/no-64-byte-transactions/README.md) wrote the candidate list of each range from the bytes of its blocks, and each list was committed before its run.
+
+| Range | Heights | Blocks | Transactions | Coins at the start | Seconds | Memory |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| `S` | 100,001 to 101,000 | 1,000 | 67,318 | The snapshot at 100,000 | 718 | 0.4 GiB |
+| `A` | 145,001 to 155,000 | 10,000 | 149,903 | Restricted coins | 2,056 | 1.8 GiB |
+| `B` | 370,337 to 372,336 | 2,000 | 37,646 | Restricted coins | 378 | 0.9 GiB |
+| `C` | 599,000 to 600,999 | 2,000 | 72,751 | Restricted coins | 754 | 0.9 GiB |
+| `D` | 1,033,383 to 1,035,382 | 2,000 | 21,630 | Restricted coins | 275 | 0.7 GiB |
+| `E1` | 1,198,520 to 1,200,519 | 2,000 | 21,465 | The snapshot at 1,198,519 | 935 | 0.3 GiB |
+| `E2` | 1,702,520 to 1,704,519 | 2,000 | 21,558 | The snapshot at 1,702,519 | 798 | 1.0 GiB |
+| `F` | 3,463,751 to 3,465,750 | 2,000 | 57,886 | Restricted coins | 705 | 0.8 GiB |
+| `H` | 5,049,001 to 5,050,000 | 1,000 | 102,617 | Restricted coins | 1,143 | 0.9 GiB |
+
+No list has a candidate block, so the run check expects no changed block.
+The revision changed no block of the 24,000 blocks, and gave no unsupported result.
+No transaction of the nine ranges has a size from 60 to 70 bytes.
+
+**The coins.**
+`S`, `E1` and `E2` ran from their whole-set snapshots, with the requests of the earlier runs.
+The snapshots of the other six ranges were no longer on the machine, and the Core pass that writes them needs a node.
+So `A`, `B`, `C`, `D`, `F` and `H` ran with the range request of [the conformance corpus](#the-conformance-corpus).
+Its coins are the [restricted coins](conformance.md#the-coins) of the range.
+
+`impact_run.py request --corpus` adds the blocks file and the expected end to that request.
+`validateBlock_restrict` states why the restricted coins give each block the baseline result of the whole set.
+The size test of the revision reads no coin, and `no64ByteTransactions_eq` gives the result of the revision from the baseline result and the sizes.
+
+The digest at the end of such a run is the digest of the restricted coins and their changes. It is not the digest of the mainnet coin set.
+
+**The baseline.**
+On each range, the response without the `revised` objects equals a response of `dogelib-oracle` to the same request.
+For `S`, `E1` and `E2` it is the baseline response of the earlier runs, from the build at `6ef0e12`.
+
+For the other six, `scripts/range_results.py --keep` saved the response of `dogelib-oracle` at `282f030` to the corpus request.
+`scripts/check_range_results.py` passed on its results against the committed expected results of the corpus, which the Core harness wrote.
+So on these six ranges the baseline block records equal Core's.
+The `revised` verdicts have no Core comparison, because Core at the pin has no code of the rule.
+
+**The counts.**
+The candidate script counts the transactions of each list ([the sums](../tests/proposals/no-64-byte-transactions/README.md#sums)).
+
+| Blocks | Transactions | Of 60 to 70 bytes |
+| --- | ---: | ---: |
+| Heights 0 to 155,000 | 8,779,328 | 0 |
+| The eight ranges `A` to `H` | 485,456 | 0 |
+| The eight ranges and the 17 rule-change blocks, each block once | 485,573 | 0 |
+
+The first count is the count of design record 0017, section 10.3.
+It is the sum of the lists of heights 0 to 10,000, of heights 10,001 to 145,000 and of range `A`.
+The repository does not hold the blocks of heights 10,001 to 145,000. `scripts/fetch_blocks.py` writes them from a node, and the list has their SHA-256.
+
+The record gives 335,694 transactions for the eight ranges and the rule-change blocks.
+That number is the count without range `A`, with the rule-change block at height 145,001: 485,573 less 149,903, plus 24.
+The record has a dated note with this correction.
+
+**The records.**
+`tests/proposals/impact/runs/<range>/No64ByteTransactions-0.json` is the record of each run.
+`scripts/impact_records.py write --run No64ByteTransactions-0` wrote the nine records, and the 51 earlier records kept their bytes.
+`impact_run.py check` passed on each of the nine saved responses.
+A record of a run on restricted coins has no coins file. Its blocks file is the blocks file of the corpus, and its expected end is the end digest of the expected results of the corpus.
+
+**Limits.**
+A result is a statement about the blocks of these ranges.
+Above height 155,000 the ranges are a sample of the chain, and the record predicts no count there.
+A result says nothing about unconfirmed transactions, and an empty report is not a compatibility proof.
+The proof is `no64ByteTransactions_softFork` ([coverage](coverage/proposals.md#proposed-revision-no64bytetransactions)).
+
 ## Measurements for the rejection search
 
 Stage 0 of [design record 0013](design/0013-rejection-paths.md) measures five quantities before any generator exists (section 11).

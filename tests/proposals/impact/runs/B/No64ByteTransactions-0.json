@@ -1,0 +1,72 @@
+{
+  "executable": {
+    "commit": "282f0300e6668b6a92cd9b72c818bae76698731b",
+    "name": "dogelib-proposal-oracle",
+    "sha256": "7c6b069b93cd60942f73fa68db6f54bc8d3ca800a1c3ed18f22b1167a038eb9f"
+  },
+  "first": 370337,
+  "format": "dogelib-impact-run/1",
+  "inputs": {
+    "baseline_response": {
+      "bytes": 822019,
+      "sha256": "26b7cf35b07d9cd3872c6f6edc263807bdb746a48383ed03535901127c9c2991"
+    },
+    "blocks_file": {
+      "bytes": 19411278,
+      "sha256": "83140d38ea1010f69412306b5be617017a1c314a27d18ee9e5fb9aae487f4db1"
+    },
+    "candidate_list": "tests/proposals/no-64-byte-transactions/B.json",
+    "candidate_list_sha256": "422aa26040aa35ead6aa85a107f134190d9a2775c4baf7c156be51522dc38b6a",
+    "coins_file": null,
+    "expected_end": "19fa027a5cf528937013668a62cd88d907889c34d299e674cfa6da3a4014c1ba",
+    "request": {
+      "bytes": 64999004,
+      "sha256": "fd7214d6f6e1ace8224d8ab9513999ef4f34e70459cf1b9fbea5994badd5e678"
+    }
+  },
+  "last": 372336,
+  "outputs": {
+    "report": {
+      "bytes": 133,
+      "sha256": "71cb00532225119182fcc306a191ad44027cd3d1c31ff6ab17c3cbddf9a3bdab"
+    },
+    "response": {
+      "bytes": 1390022,
+      "sha256": "2ab1d7730caf413ebfcfa8736eb249020868b8411b1cbe783d9b9a3f88b3ef55"
+    },
+    "summary": {
+      "bytes": 899,
+      "sha256": "afa992aa578e3baaea044414225231711a4d041aec7d7efa5cc700baa48d36df"
+    }
+  },
+  "range": "B",
+  "recheck": {
+    "changed_blocks": 0,
+    "command": "python3 -I scripts/impact_run.py check --range B --request build/impact/requests/corpus-B/request.json --revision No64ByteTransactions --activation 0 --baseline build/impact/runs/B/corpus-baseline-response.json --response build/impact/runs/B/No64ByteTransactions-0/response.json --output build/impact/recheck/B/No64ByteTransactions-0 build/bin-282f030/dogelib-proposal-oracle",
+    "summary": {
+      "bytes": 954,
+      "sha256": "20a03d19b70dbdf94c43216bdc031f7a8c85ea7698094038a317cf6732ec44d5"
+    }
+  },
+  "result": {
+    "blocks": 2000,
+    "candidate_blocks": 0,
+    "changed_blocks": 0,
+    "rejected_by_step": {},
+    "set_coins": 641138,
+    "set_digest_hex": "19fa027a5cf528937013668a62cd88d907889c34d299e674cfa6da3a4014c1ba",
+    "unsupported": {}
+  },
+  "revision": {
+    "activation_height": 0,
+    "name": "No64ByteTransactions",
+    "variant": null
+  },
+  "run": "No64ByteTransactions-0",
+  "time": {
+    "elapsed": "6:18.09",
+    "finished_utc": "2026-12-12T04:37:47Z",
+    "max_rss_kib": 905852,
+    "seconds": 378
+  }
+}

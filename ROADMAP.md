@@ -176,7 +176,7 @@ Adoption of the record establishes no result.
 | 1 | Extension E5 of the block level, the rule, the rule-level theorems, and the inactive equality, the restriction and `no64ByteTransactions_enforced` | Implemented ([coverage](docs/coverage/proposals.md#proposed-revision-no64bytetransactions)) |
 | 2 | The block-level soft fork and the Merkle corollaries, with `coinbase_size64_bip34` | Implemented: `no64ByteTransactions_softFork`, `no64ByteTransactions_eq`, `no64ByteTransactions_branch_input`. Both witnesses are made blocks |
 | 3 | The proposal executable, the candidate script and the runs in CI | Implemented: `dogelib-proposal-oracle` names the revision, and `scripts/size64_candidates.py` writes the lists. The runs of heights 0 to 10,000 and of the short range are CI gates. No block of them has a transaction of 64 bytes |
-| 4 | The recorded runs and the counts | Not started |
+| 4 | The recorded runs and the counts | Implemented: the revision from height 0 changes no block of the nine ranges S, A, B, C, D, E1, E2, F and H. Six of the runs have the restricted coins of the conformance corpus. The candidate script reproduces both counts of the record, with one correction of its wording ([recorded runs](docs/comparison-evidence.md#recorded-runs-of-no64bytetransactions)) |
 
 ### Unscheduled
 

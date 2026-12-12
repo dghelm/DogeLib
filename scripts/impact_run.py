@@ -5,6 +5,7 @@ and stage 6; design record 0012, section 10.3 and stage 4).
 Usage:
   python3 -I scripts/impact_run.py request --range NAME --output DIR [--pass DIR] [--harness PROGRAM]
       [--fixture DIR ...]
+  python3 -I scripts/impact_run.py request --range NAME --output DIR --corpus DIR
   python3 -I scripts/impact_run.py run --range NAME --request FILE --revision NAME[/VARIANT]
       --activation HEIGHT|none --output DIR [--baseline FILE] <proposal executable>
   python3 -I scripts/impact_run.py check --range NAME --request FILE --revision NAME[/VARIANT]
@@ -35,6 +36,15 @@ a directory with the pass's `headers.bin` and `state.json`, and `snapshots/coins
 request has the chain of scripts/run_range.py, and the snapshot must have the length and the
 SHA-256 of the committed manifest. The fixture check of scripts/fetch_blocks.py runs on every
 fixture, and each block of a range must have the committed hash of its height.
+
+With `--corpus DIR`, `request` needs no pass and no snapshot. DIR is the directory of the range
+that `scripts/conformance.py fetch NAME` wrote, such as `build/conformance/A`. The request is the
+range request of the conformance corpus, with the path of the corpus's blocks file. Its coins are
+the restricted coins of the range, in the request itself, and not the whole coin set
+(docs/conformance.md, the coins). Both files must have the SHA-256 of
+`tests/conformance/release.json`. The expected end is the end digest of the committed expected
+results `tests/conformance/ranges/<NAME>/expected.jsonl`, which the Core harness wrote on the same
+request.
 
 `run` sends the request with the argument `revision` to the proposal executable, and checks:
 
@@ -92,6 +102,7 @@ from replay_blocks import ReplayError
 
 MANIFESTS = ROOT / "tests" / "block" / "mainnet-blocks" / "snapshots"
 HASHES = ROOT / "tests" / "block" / "mainnet-blocks" / "ranges"
+CORPUS = ROOT / "tests" / "conformance"
 GENESIS = {"genesis-10000": 10000, "genesis-145000": 145000}
 FROM_GENESIS_SNAPSHOT = {"short": (9000, 10000), "S": (100000, 101000)}
 PASS_RANGES = ("A", "B", "C", "D", "E1", "E2", "F", "H")
@@ -192,10 +203,34 @@ def pass_request(name: str, state_dir: Path, fixture: Path, log, digests: Path |
     return request
 
 
+def corpus_request(name: str, directory: Path, log) -> dict:
+    """The range request of the conformance corpus for the range, with its blocks file and its expected end."""
+    release = json.loads((CORPUS / "release.json").read_text())
+    entries = [r for r in release["ranges"] if r["name"] == name]
+    if len(entries) != 1:
+        raise ImpactError(f"the conformance corpus has no range {name}")
+    files = entries[0]["files"]
+    request_file, blocks_file = directory / "request.json", directory / "fixture" / "blocks.bin"
+    for path, key in ((request_file, "request.json"), (blocks_file, "blocks.bin")):
+        if (path.stat().st_size, file_sha256(path)) != (files[key]["bytes"], files[key]["sha256"]):
+            raise ImpactError(f"{path} differs from {key} of range {name} in tests/conformance/release.json")
+    expected = [json.loads(line) for line in (CORPUS / "ranges" / name / "expected.jsonl").read_text().splitlines()]
+    start, end = expected[0], expected[-1]
+    if (start["request_sha256"], start["blocks_sha256"]) != (files["request.json"]["sha256"], files["blocks.bin"]["sha256"]):
+        raise ImpactError(f"the expected results of range {name} are results of another request or other blocks")
+    request = json.loads(request_file.read_text())
+    if not isinstance(request.get("coins"), list) or any(key in request for key in ("id", "blocks_hex", "blocks_file", "coins_file")):
+        raise ImpactError(f"{request_file} is not a range request of the corpus")
+    log(f"range {name}: the corpus request with {len(request['coins'])} coin entries, heights {start['first']} to {start['last']}")
+    return {**request, "blocks_file": str(blocks_file.resolve()), "expected_end": end["end_set_digest_hex"]}
+
+
 def make_request(args, log) -> int:
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
-    if args.range in GENESIS:
+    if args.corpus:
+        request = corpus_request(args.range, Path(args.corpus), log)
+    elif args.range in GENESIS:
         request = genesis_request(args.range, args.fixture, output, log)
     elif args.range in FROM_GENESIS_SNAPSHOT:
         if not args.harness:
@@ -366,6 +401,7 @@ def main(argv=None) -> int:
     req.add_argument("--harness", metavar="PROGRAM")
     req.add_argument("--digests", metavar="STATE", help="a second pass's state.json with the digest at the range end")
     req.add_argument("--fixture", action="append", default=[], metavar="DIR")
+    req.add_argument("--corpus", metavar="DIR", help="the fetched directory of the range in the conformance corpus")
     go = sub.add_parser("run")
     go.add_argument("--range", required=True, choices=RANGES)
     go.add_argument("--request", required=True, metavar="FILE")

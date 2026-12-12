@@ -88,6 +88,7 @@
     "subsidy-seeds": "Takes about 85 minutes on a GitHub runner, and the workflow has 300 minutes for all gates. Run it on a contributor's machine.",
     "version-bits-walk": "Fetches the mainnet headers from the maintainer's node.",
     "impact-runs-on-the-ranges": "Needs the range fixtures from the maintainer's node and the snapshots of the Core pass. Each run takes hours on one core.",
+    "size-rule-impact-runs-on-the-ranges": "Needs the snapshots of the Core pass for S, E1 and E2. The nine runs take about four hours on one core.",
     "impact-run-to-145-000": "Needs the fixtures of the replay to 145,000 from the maintainer's node, and takes more than a day.",
     "mainnet-replay-to-145-000": "Needs the blocks to height 145,000 from the maintainer's node, and the oracle takes about 17 hours.",
     "snapshot-range-s": "Needs the blocks to height 145,000 from the maintainer's node.",

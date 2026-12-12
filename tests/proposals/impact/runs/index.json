@@ -4,6 +4,13 @@
     "dogelib-oracle_sha256": "32b9fc94235fe8408d0bd06d3bc90945d0314057e037d68fb8db50647cf1a025",
     "dogelib-proposal-oracle_sha256": "220a29cdff67c47bb80541fb7cbf75098b9965f68837b56155216b47c24d4548"
   },
+  "builds": {
+    "No64ByteTransactions-0": {
+      "commit": "282f0300e6668b6a92cd9b72c818bae76698731b",
+      "dogelib-oracle_sha256": "ff26ed248a94af16be5302d6e4e3380def81b28d238f6d23d7c18686d694b52b",
+      "dogelib-proposal-oracle_sha256": "7c6b069b93cd60942f73fa68db6f54bc8d3ca800a1c3ed18f22b1167a038eb9f"
+    }
+  },
   "format": "dogelib-impact-runs/1",
   "retained": "The maintainer's machine keeps the requests, responses, reports, summaries and logs under build/impact/. They are not in Git and not in a release asset.",
   "runs": [
@@ -50,6 +57,17 @@
       },
       "run": "ExampleVersionVerify-none",
       "sha256": "6814a7ce63bc30b5421a539ce211bef0ea20fc7687692fbaf50287071e7418b9"
+    },
+    {
+      "file": "A/No64ByteTransactions-0.json",
+      "range": "A",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "30d451566c11ace5055568b8b71c6ddbfd9f7b23486a5641331a83536343f414"
     },
     {
       "file": "A/RelativeLockTime-1.json",
@@ -107,6 +125,17 @@
       "sha256": "e5e4985ad63c534fbe9a84fe58d55fcb0922ffe6832f4c1bdab4d1ac6d073607"
     },
     {
+      "file": "B/No64ByteTransactions-0.json",
+      "range": "B",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "78e013fe0959be885b323617e4ed7101fa7238bc3c258a3b805a7ba148a9bd86"
+    },
+    {
       "file": "B/RelativeLockTime-1.json",
       "range": "B",
       "revision": {
@@ -160,6 +189,17 @@
       },
       "run": "ExampleVersionVerify-none",
       "sha256": "97ca74898ab2499d5e444989aa389f9ea173d07a047ba58baceecdda6aed389e"
+    },
+    {
+      "file": "C/No64ByteTransactions-0.json",
+      "range": "C",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "d3e921ea3b9bcbb93244250ee72781730e4579da27d62841d20871707dd12f45"
     },
     {
       "file": "C/RelativeLockTime-1.json",
@@ -217,6 +257,17 @@
       "sha256": "2ac4c81233b810d0539df4a185f3712084be819cc506352984268562f9de1d2f"
     },
     {
+      "file": "D/No64ByteTransactions-0.json",
+      "range": "D",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "2f5a06ac005e7b38e412feff251a7843663f98c5f27cdffb0be9ae4c681054ec"
+    },
+    {
       "file": "D/RelativeLockTime-1.json",
       "range": "D",
       "revision": {
@@ -270,6 +321,17 @@
       },
       "run": "ExampleVersionVerify-none",
       "sha256": "94b3122e063090cdfc112d8e51d534a1a9ee08bed425de87e4960e536d6bbf5e"
+    },
+    {
+      "file": "E1/No64ByteTransactions-0.json",
+      "range": "E1",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "f75632681293d8cf8a01a1ccfe8767195bee93e879b2cce91da4614196702404"
     },
     {
       "file": "E1/RelativeLockTime-1.json",
@@ -327,6 +389,17 @@
       "sha256": "0818f7c08cc767de8fc866e5b90adbade3167871af3c0d466c3251eff44219ed"
     },
     {
+      "file": "E2/No64ByteTransactions-0.json",
+      "range": "E2",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "9824404efef9a564fdcfca9ab07d88506543a2fd0dc1f6af3186422f3e1c562c"
+    },
+    {
       "file": "E2/RelativeLockTime-1.json",
       "range": "E2",
       "revision": {
@@ -380,6 +453,17 @@
       },
       "run": "ExampleVersionVerify-none",
       "sha256": "50a546e01f8a41723f35e3ba9210d202bb5041087b19e4a8f8b9f71d21f7e1e7"
+    },
+    {
+      "file": "F/No64ByteTransactions-0.json",
+      "range": "F",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "dfad0db58533f57315b80011b14547e2165b95884013c8603d27b027c9adee6a"
     },
     {
       "file": "F/RelativeLockTime-1.json",
@@ -437,6 +521,17 @@
       "sha256": "edcc304e048e21c172a47c9bd95f7b20ef30e6c0729c35f974709249c6c3a752"
     },
     {
+      "file": "H/No64ByteTransactions-0.json",
+      "range": "H",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "7fe297cfe66ca2d73f3db68c133a000f824a0a7a00bcba553dac46f07d32c428"
+    },
+    {
       "file": "H/RelativeLockTime-1.json",
       "range": "H",
       "revision": {
@@ -490,6 +585,17 @@
       },
       "run": "ExampleVersionVerify-none",
       "sha256": "a47510f0dcbb085768f6e521fb514035aa46e01219ef6f807ce8ec81e9fc536d"
+    },
+    {
+      "file": "S/No64ByteTransactions-0.json",
+      "range": "S",
+      "revision": {
+        "activation_height": 0,
+        "name": "No64ByteTransactions",
+        "variant": null
+      },
+      "run": "No64ByteTransactions-0",
+      "sha256": "d13430af525632fbf0d19f2ecaf515ea43bd626d1287a92c3000b1d498792c9a"
     },
     {
       "file": "S/RelativeLockTime-1.json",

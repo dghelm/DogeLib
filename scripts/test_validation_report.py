@@ -406,6 +406,7 @@ class Reports(unittest.TestCase):
             'size-candidates-self-test': 'python3 -I scripts/test_size64_candidates.py',
             'size-count-of-the-rule-change-blocks': 'python3 -I scripts/size64_candidates.py --blocks tests/block/mainnet-blocks/rule-changes --check',
             'impact-runs-on-the-ranges': 'python3 -I scripts/impact_run.py run --range A --request build/impact/requests/A/request.json --revision RelativeLockTime --activation 1 --baseline build/range-runs/A/range-oracle-response.json --output build/impact/runs/A/RelativeLockTime-1 .lake/build/bin/dogelib-proposal-oracle',
+            'size-rule-impact-runs-on-the-ranges': 'python3 -I scripts/impact_run.py run --range S --request build/impact/requests/S/request.json --revision No64ByteTransactions --activation 0 --baseline build/impact/runs/S/baseline-response.json --output build/impact/runs/S/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle',
             'impact-run-records': 'python3 -I scripts/impact_records.py --check && python3 -I scripts/impact_records.py --self-test',
             'impact-run-to-145-000': 'python3 -I scripts/impact_run.py run --range genesis-145000 --request build/impact/requests/genesis-145000/request.json --revision RelativeLockTime --activation 1 --output build/impact/runs/genesis-145000 .lake/build/bin/dogelib-proposal-oracle',
             'comparator-self-test': 'python3 -I scripts/test_compare_core.py .lake/build/bin/dogelib-oracle',

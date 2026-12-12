@@ -21,6 +21,7 @@ smaller. Each full-stream case holds about 3.5 GB of memory.
 
 The script also runs as that wrapper:
     test_compare_core.py --wrap <mode> <role> <dogelib-oracle> [--version]
+The role `third` is the stand-in third program of scripts/test_third_program.py.
 """
 
 import concurrent.futures
@@ -129,12 +130,17 @@ MUTATIONS = {
 }
 
 
+STRICT = True
+
+
 def mutate_first(responses: list[dict], test, change) -> None:
     for resp in responses:
         if test(resp):
             change(resp)
             return
-    raise SystemExit("wrapper: no response to mutate")
+    # A third program runs on several streams, and the mutation applies to the one that has its target.
+    if STRICT:
+        raise SystemExit("wrapper: no response to mutate")
 
 
 def replace_ok(resp: dict, error: dict) -> None:
@@ -158,8 +164,9 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
         return 0
     oracle_format = json.loads(subprocess.run([oracle, "--version"], capture_output=True,
                                               text=True, check=True).stdout)["format"]
-    projected_format = oracle_format + {"core": "-core-projection", "rust": "-rust-compactsize", "oracle": ""}[role]
-    if mode == "version" and role in ("core", "rust"):
+    projected_format = oracle_format + {"core": "-core-projection", "rust": "-rust-compactsize", "oracle": "",
+                                        "third": "-third-stub"}[role]
+    if mode == "version" and role in ("core", "rust", "third"):
         projected_format = oracle_format
     if role == "rust":
         if args[:2] != ["--oracle-format", oracle_format]:
@@ -184,13 +191,31 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
         print(json.dumps({"format": projected_format}, separators=(",", ":")))
         return 0
     data = sys.stdin.read()
+    requests = [json.loads(line) for line in data.splitlines()]
+    global STRICT
+    STRICT = role != "third"
+    if role == "third":
+        # The stand-in third program declares the operations of THIRD_STUB_OPS and refuses any other.
+        declared = os.environ.get("THIRD_STUB_OPS")
+        undeclared = sorted({r["op"] for r in requests if r["op"] != "oracle.version"} - set(declared.split(","))) if declared else []
+        if os.environ.get("THIRD_STUB_LOG"):
+            with open(os.environ["THIRD_STUB_LOG"], "a") as log:
+                log.write(data)
+        if undeclared:
+            print(f"third stub: undeclared operations {undeclared}", file=sys.stderr)
+            return 3
+    if role == "core" and os.environ.get("CORE_STUB_LOG"):
+        with open(os.environ["CORE_STUB_LOG"], "a") as log:
+            log.write(data)
     out = subprocess.run([oracle], input=data, capture_output=True, text=True, check=True).stdout
     responses = [json.loads(line) for line in out.splitlines()]
-    requests = [json.loads(line) for line in data.splitlines()]
     for request, resp in zip(requests, responses):
         ok = resp.get("ok", {})
         if "format" in ok:
             ok["format"] = projected_format
+        if role == "third":
+            third_projection(mode, request, resp)
+            continue
         if role == "core" and mode != "core_preimage":
             ok.pop("preimage_hex", None)
             # The harness has no Lean diagnostic. One mutation keeps it in block.check.
@@ -227,6 +252,12 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
 
     def set_ok(field, value):
         return lambda r: r["ok"].__setitem__(field, value)
+
+    if mode.startswith("third_bad_"):
+        third_fault(mode, requests, responses)
+    elif mode == "third_extra_field":
+        mutate_first(responses, lambda r: "ok" in r and "format" not in r["ok"],
+                     lambda r: r["ok"].__setitem__("extra", 1))
 
     if mode == "targeted_early_error":
         target = locktime_sets()[0][1][0]
@@ -610,8 +641,64 @@ def wrap(mode: str, role: str, oracle: str, args: list[str]) -> int:
     lines = [json.dumps(r, separators=(",", ":")) for r in responses]
     if mode == "malformed":
         lines[len(lines) // 2] = "{"
-    print("\n".join(lines))
+    if lines:
+        print("\n".join(lines))
     return 0
+
+
+def third_projection(mode: str, request: dict, resp: dict) -> None:
+    """The stand-in third program: the Core projection of the oracle's response under another format.
+
+    By default it omits every optional field: the Lean diagnostics, the redraw counts and the
+    preimages. Mode `third_metadata` keeps them, `third_boost` adds a Boost label to each subsidy
+    response, and the modes `third_bad_*` supply one malformed optional field."""
+    ok = resp.get("ok")
+    if not isinstance(ok, dict):
+        return
+    keep = mode == "third_metadata" or mode.startswith("third_bad_")
+    if not keep:
+        ok.pop("diagnostic", None)
+        ok.pop("preimage_hex", None)
+        ok.pop("redraws", None)
+        for record in ok.get("blocks", []) if request["op"] == "block.validate" else []:
+            record.pop("diagnostic", None)
+    if mode == "third_boost" and request["op"] == "block.subsidy":
+        ok["boost_version"] = "1.70.0"
+    if mode == "third_core_unsupported" and ok.get("result") == "unsupported":
+        # Core's verdict where Lean is unsupported, as the stand-in harness gives it.
+        resp["ok"] = {"result": "accepted", "script_error": "OK"}
+        if request["op"] == "script.eval":
+            resp["ok"]["stack_hex"] = []
+    if mode == "third_subsidy" and request["op"] == "block.subsidy" and ok.get("subsidies"):
+        # One coin more or less in the first case, which stays in Core's range.
+        value = int(ok["subsidies"][0])
+        ok["subsidies"][0] = str(value - 100000000 if value > 200000000 else value + 100000000)
+
+
+def third_fault(mode: str, requests: list[dict], responses: list[dict]) -> None:
+    """One malformed optional field in the first response that has the field."""
+    by_id = {r["id"]: r for r in requests}
+    field, value = {"third_bad_diagnostic": ("diagnostic", 5),
+                    "third_bad_extract_diagnostic": ("diagnostic", None),
+                    "third_bad_preimage": ("preimage_hex", "00"),
+                    "third_bad_redraws": ("redraws", []),
+                    "third_bad_boost": ("boost_version", 1)}[mode]
+    for resp in responses:
+        ok = resp.get("ok")
+        if not isinstance(ok, dict):
+            continue
+        op = by_id[resp["id"]]["op"]
+        if mode == "third_bad_extract_diagnostic":
+            if op == "merkle.partial_tree_extract" and ok.get("extracted") is True:
+                ok["diagnostic"] = "a diagnostic on a success"
+                return
+        elif mode == "third_bad_boost":
+            if op == "block.subsidy":
+                ok[field] = value
+                return
+        elif field in ok:
+            ok[field] = value
+            return
 
 
 def wrapper(tmp: pathlib.Path, mode: str, role: str, oracle: str) -> str:
@@ -858,6 +945,30 @@ def main() -> int:
                 result = compare(oracle, unchanged, ["--rust-compactsize", adapter])
                 if result.returncode != (1 if code else 0) or (code and code not in fail_codes(result)):
                     return f"Rust {mode}: {tail(result, 1500)}", None
+                # The legacy report: a disagreement of the adapter counts in its set and in the total,
+                # with the adapter's response. A process fault of the adapter fails before the total.
+                lines = result.stdout.splitlines()
+                total = [line for line in lines if line.startswith("total:")]
+                sets = [int(line.rsplit(" ", 2)[-2]) for line in lines
+                        if line.startswith(("fixtures:", "compactsize:")) and line.endswith(" disagreements")]
+                if code in (None, "MISMATCH", "REQUEST_ERROR"):
+                    wanted = 0 if code is None else 1
+                    if (total != [f"total: 404 stream requests, {wanted} failures"] or sum(sets) != wanted
+                            or len(sets) != 2 or (wanted and not any(l.startswith("  rust:") for l in lines))
+                            or (wanted and not any(l.startswith(f"FAIL {code} [fixtures] ") and "_third" not in l
+                                                   for l in lines))):
+                        return f"Rust {mode}: legacy counts {total} {sets}", None
+                else:
+                    # A failed identity check or run of the adapter ends the comparison with its old
+                    # message, as the last line: no totals, no coverage table and no THIRD_EMPTY.
+                    message = {"VERSION": "FAIL VERSION unexpected Rust projection format",
+                               "COUNT": f"FAIL COUNT {adapter}: 403 responses to 404 requests",
+                               "ID": f"FAIL ID {adapter}: expected id ",
+                               "MALFORMED": f"FAIL MALFORMED {adapter}: response to "}[code]
+                    fails = [line for line in lines if line.startswith("FAIL")]
+                    if (len(fails) != 1 or not fails[0].startswith(message) or lines[-1] != fails[0]
+                            or total or any("THIRD_EMPTY" in line or "coverage" in line.lower() for line in lines)):
+                        return f"Rust {mode}: legacy failure output {fails} {lines[-3:]}", None
                 return None, f"Rust {mode}: {code or 'positive control'}"
             return run
 

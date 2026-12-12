@@ -453,7 +453,9 @@ def driver_cases(tmp: pathlib.Path, oracle: str) -> list:
 
     def expect(name, mode, code, pair=None, ops=DECLARED, context=None, env=None):
         def function():
-            result, doc = run(name, mode, ops, env=env, timeout="5" if mode == "hang" else "120")
+            # The driver's limit applies to the references too, so the hang case needs a limit that a
+            # slow runner meets on the reference runs of the quick stream. The stand-in hangs for 1000 s.
+            result, doc = run(name, mode, ops, env=env, timeout="60" if mode == "hang" else "120")
             lines = fail_lines(result)
             hits = [line for line in lines if line.startswith(f"FAIL {code} ") and (pair is None or f"] {pair}" in line)
                     and (context is None or context in line)]

@@ -49,6 +49,16 @@ Each of these is a difference from a node, or a limit of the definition.
 - **A failed step returns its error alone.** Core marks the entry of a block that fails `CheckBlock` or `ContextualCheckBlock` with `BLOCK_FAILED_VALID` (D33, lines 3329 to 3334), and step 6 of `AcceptBlockHeader` marks entries too. `validateChain` returns the position and the error, and no state.
 - **No chain is chosen.** `validateChain` has no fork choice, no reorganization and no undo data. It does not model `ProcessNewBlock` or `ActivateBestChain`. In Core, `ConnectBlock` runs when a block joins the active chain, not in `AcceptBlock`.
 
+## The bounded walk
+
+`versionBitsStateBounded` is Core's `GetStateFor` on the index (D102, lines 24 to 106).
+It goes back from the aligned boundary one period at a time.
+It stops at a boundary with a supplied state, at a boundary whose median time is below the start time, or below the first period.
+The supplied states are a list of pairs of a boundary hash and a state, as Core's `ThresholdConditionCache` holds them.
+A chain above an anchor can supply the state at a boundary that the index has, as it supplies the chain work of the anchor.
+`chainContext` does not use the bounded walk: it takes `versionBitsStateInIndex`.
+`versionBitsStateBounded_eq_full` and `versionBitsStateBounded_extends` (in `DogeLib.Block.Proofs.VersionBitsBounded`) relate the two walks.
+
 ## The parametrized form
 
 `validateChainStepWith` takes the genesis hash and the block check as parameters, and `validateChainStep` is its instance at the hash of mainnet and at `validateBlock`.
@@ -105,6 +115,99 @@ def versionBitsStateInIndex (dep : Deployment) (index : HeaderIndex) (prev : Ind
     some (versionBitsStateFull dep ruleChangeActivationThreshold
       (walk.reverse.take ((prev.height + 1) / minerConfirmationWindow * minerConfirmationWindow)))
   else none
+
+/--
+The median time past at the entry `b` for the version-bits walk: `medianTime` of `b` and its ten predecessors, oldest first.
+`GetStateFor` reads `GetMedianTimePast` of a period boundary (D102, lines 44 and 65), and a boundary has a height of 10,079 or more, so Core reads eleven blocks there too.
+The result is `none` when the index has fewer than eleven of these entries.
+-/
+def versionBitsMedianInIndex (index : HeaderIndex) (b : IndexEntry) : Option Int :=
+  let walk := versionWalk index versionBitsMedianSpan b
+  if walk.length = versionBitsMedianSpan then some (medianTime walk.reverse) else none
+
+/--
+The number of blocks that signal `dep` among `b` and the `period - 1` entries before it, as the loop of `GetStateFor` counts them (D102, lines 78 to 85).
+The result is `none` when the index has fewer than `period` of these entries.
+-/
+def versionBitsCountInIndex (dep : Deployment) (period : Nat) (index : HeaderIndex) (b : IndexEntry) :
+    Option Nat :=
+  let walk := versionWalk index period b
+  if walk.length = period then some (signalCount dep walk.reverse) else none
+
+/--
+The state of `dep` at the period boundary `b`, whose key is `hash`.
+The function is the two loops of `GetStateFor` (D102, lines 36 to 103) as one recursion, with at most `fuel` boundaries.
+
+`cache` holds supplied states by the hash of a boundary, as Core's `ThresholdConditionCache` does.
+The function reads the cache first (line 37) and never writes it.
+Without a cached state, a median time below the start time gives `DEFINED` (lines 44 to 47).
+Otherwise the state comes from the state of the boundary one period before, by Core's switch (lines 62 to 100).
+That boundary is the ancestor at `b.height - period`, and a boundary of the first period has the null boundary before it, whose state is `DEFINED` (lines 39 to 43).
+
+The function counts the signals only from `STARTED` before the timeout, as Core does.
+`thresholdStep` reads the count in no other case, so the last line passes 0.
+
+The result is `none` when the fuel runs out, or when the index lacks an entry that Core would read.
+Such an entry is one of the eleven of the median, the ancestor one period before, or an entry of the counted period.
+No definition tests a cached state. `versionBitsStateBounded_extends` (in `DogeLib.Block.Proofs.VersionBitsBounded`) states what a correct one gives.
+-/
+def versionBitsStateAt (dep : Deployment) (threshold period : Nat) (index : HeaderIndex)
+    (cache : List (Hash256 × ThresholdState)) : Nat → Hash256 → IndexEntry → Option ThresholdState
+  | 0, _, _ => none
+  | fuel + 1, hash, b =>
+    match cache.lookup hash with
+    | some s => some s
+    | none =>
+      match versionBitsMedianInIndex index b with
+      | none => none
+      | some mtp =>
+        if mtp < dep.startTime then some .defined
+        else
+          let before : Option ThresholdState :=
+            if b.height < period then some .defined
+            else
+              match ancestorHashAt index (b.height + 1) hash b (b.height - period) with
+              | none => none
+              | some h =>
+                match index.lookup h with
+                | none => none
+                | some b' => versionBitsStateAt dep threshold period index cache fuel h b'
+          match before with
+          | none => none
+          | some .started =>
+            if dep.timeout ≤ mtp then some .failed
+            else
+              match versionBitsCountInIndex dep period index b with
+              | none => none
+              | some count => some (if threshold ≤ count then .lockedIn else .started)
+          | some s => some (thresholdStep dep threshold s ⟨mtp, 0⟩)
+
+/--
+Core's `GetStateFor` (D102, lines 24 to 106) for the block after `prev`, whose key is `prevHash`, on mainnet.
+It is the bounded form of `versionBitsStateInIndex`.
+The walk goes back only to a cached boundary, to a boundary whose median time is below the start time, or to the null boundary of the first period.
+
+A predecessor below height 10,079 has the null boundary as its aligned boundary, so the state is `DEFINED` (lines 32 to 34 and 39 to 43).
+Otherwise the aligned boundary is the ancestor at `prev.height - (prev.height + 1) % 10080`, and the state is `versionBitsStateAt` of that entry.
+`cache` holds supplied states by the hash of a boundary. A chain from the genesis block needs none. A chain above an anchor needs the state of a boundary that the walk reaches before it leaves the index.
+
+The result is `none` when the index lacks an entry that the walk reads.
+`versionBitsStateBounded_eq_full` proves that, with the empty cache, the result is `versionBitsStateInIndex` wherever the chain of `prev` reaches height 0.
+The walk has no cache of its own results. From a boundary at or after the start time it visits every boundary back to the base, for each call.
+-/
+def versionBitsStateBounded (dep : Deployment) (index : HeaderIndex) (cache : List (Hash256 × ThresholdState))
+    (prevHash : Hash256) (prev : IndexEntry) : Option ThresholdState :=
+  if prev.height + 1 < minerConfirmationWindow then some .defined
+  else
+    match ancestorHashAt index (prev.height + 1) prevHash prev
+        (prev.height - (prev.height + 1) % minerConfirmationWindow) with
+    | none => none
+    | some h =>
+      match index.lookup h with
+      | none => none
+      | some b =>
+        versionBitsStateAt dep ruleChangeActivationThreshold minerConfirmationWindow index cache
+          (b.height / minerConfirmationWindow + 1) h b
 
 /-- What the index lacks for the context of a block: an ancestor below an anchor. Both constructors are adapter errors, not verdicts of Core. -/
 inductive ChainContextError where

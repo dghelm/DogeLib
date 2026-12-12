@@ -70,6 +70,7 @@ No made chain passes a header check: the cases test the derivation of the states
 
 The adapter side is `runStates` on a run with the made view.
 The index side is `versionBitsStateInIndex` on a made index, with the context of `chainContext`.
+Where it has a value, `versionBitsStateBounded` with no supplied state must give the same two states.
 Each case states the result of both sides.
 A person derived each result from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
 The comment of each case in the source gives the derivation.

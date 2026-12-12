@@ -35,6 +35,7 @@ No made chain passes a header check: the cases test the derivation of the versio
 
 For each case the adapter side is `runStates` on a run with the made view.
 The index side is `versionBitsStateInIndex` on a made index, with the context of `chainContext`.
+Where it has a value, `versionBitsStateBounded` with no supplied state must give the same two states.
 Each case states both results.
 A person derived them from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
 The comment of each case gives the derivation.
@@ -298,9 +299,13 @@ def indexText (entries : Array (UInt32 × UInt32)) (lowest : Nat := 0) : String 
       match versionBitsStateInIndex csvDeployment index prev, versionBitsStateInIndex segwitDeployment index prev with
       | some csv, some seg =>
         -- The flags of the context must be those of the two states.
-        if ctx.csvActive == (csv == .active) && ctx.segwitActive == (seg == .active) then
-          s!"csv={csv.name} segwit={seg.name}"
-        else "error: the flags of the context are not those of the states"
+        if !(ctx.csvActive == (csv == .active) && ctx.segwitActive == (seg == .active)) then
+          "error: the flags of the context are not those of the states"
+        -- The bounded walk with no supplied state must give the states of the full walk (`versionBitsStateBounded_eq_full`).
+        else if versionBitsStateBounded csvDeployment index [] (key top) prev != some csv ||
+            versionBitsStateBounded segwitDeployment index [] (key top) prev != some seg then
+          "error: the bounded walk does not give the states of the full walk"
+        else s!"csv={csv.name} segwit={seg.name}"
       | _, _ => "error: no state"
 
 /-- A made case: its name, the result of each side, and the two results that the comment of the case derives. -/

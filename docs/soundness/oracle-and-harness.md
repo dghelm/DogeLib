@@ -3,7 +3,7 @@
 This file holds the per-operation trust boundaries of `dogelib-oracle`, `dogelib-proposal-oracle`, the Core harness, and the comparator scripts under Gap B4.
 See [SOUNDNESS.md](../../SOUNDNESS.md#b4-the-oracle-and-foreign-boundaries) for the general B4 policy and Gaps A to D, and [docs/oracle.md](../oracle.md) for the wire protocol.
 
-- **Scope**: JSON and hexadecimal adapters in `Exports` and `ProposalExports`, `harness/core/core_oracle.cpp`, `core-signer`, `scripts/compare_core.py`, and snapshot and forced-CSV comparisons. Also `scripts/campaign.py` with its rejection search, `core-oracle-trap` and `scripts/campaign_node_blocks.py`. Also the third-program mode of the comparison drivers, in `scripts/third_program.py`.
+- **Scope**: JSON and hexadecimal adapters in `Exports` and `ProposalExports`, `harness/core/core_oracle.cpp`, `core-signer`, `scripts/compare_core.py`, and snapshot and forced-CSV comparisons. Also `scripts/campaign.py` with its rejection search, `core-oracle-trap` and `scripts/campaign_node_blocks.py`. Also the third-program mode of the comparison drivers and of the campaigns, in `scripts/third_program.py`.
 - **Adapter and harness code**: `DogeLib.Exports`, `DogeLib.Proposals.Exports`, `harness/core/*`, and `scripts/compare_*.py`.
 - **Key boundaries**: No theorem covers the JSON adapters, the Core harness, or file IO, and comparisons give finite evidence on sent inputs only (B4).
   Digests of coin sets and block hashes establish equal data only under collision resistance of double SHA-256 (A4).
@@ -345,8 +345,14 @@ The comparison covers only the requests that the driver sent to the third progra
 
 These limits apply to a summary of the format `dogelib-third-comparison/1`:
 
-- The tests of the mode use stand-ins. `scripts/test_third_program.py`, `scripts/test_third_drivers.py`, `scripts/test_third_ranges.py` and `scripts/test_third_corpus.py` run stand-in programs that answer with the responses of a reference or with planted faults. So they check the drivers and the comparator, not an independent implementation.
+- The tests of the mode use stand-ins. `scripts/test_third_program.py`, `scripts/test_third_drivers.py`, `scripts/test_third_ranges.py`, `scripts/test_third_corpus.py` and `scripts/test_third_campaigns.py` run stand-in programs that answer with the responses of a reference or with planted faults. So they check the drivers and the comparator, not an independent implementation. The test of the campaigns has no case of R3, which needs a derived state.
 - The status `complete` can include reference exclusions. It requires that no request is `unsupported_operation`, `not_run` or `unsupported_capability`, and that no property group is unavailable. A request counted as `reference_excluded` has no comparable reference result. The third program does not get such a request, with one exception. If no reference answered a `block.subsidy` request with a list of subsidies, the third program still gets it. Its answer is checked for form but not compared. So a `complete` summary shows nothing about those requests.
+- A compared request can have no verdict of the oracle. A Script `unsupported` result of the oracle, and its error `outside_model` of `block.validate`, give no verdict. On such a request the driver compares only Core and the third program, and the summary records that Lean gave no verdict.
 - Zero requests prove nothing about a declared operation. A declared operation that the workload does not hold has a row of zeros. The summary can still have the status `complete`. The driver can still end with status 0 when the third program answered requests of another operation.
+
+In the rejection search, the third program does not change what the search covers.
+The sites, the inventory of constructor paths and the exit conditions stay those of the references.
+The field `diagnostic_paths` counts the paths that the third program's diagnostics name, and no exit condition reads it.
+So a run with a third program does not show that the third program reaches each site or path.
 
 A user of the summary reads the counts of each operation that it needs, as [the summary](../core-harness.md#coverage-summary-and-exit-status) says.

@@ -55,6 +55,7 @@ See [docs/soundness/oracle-and-harness.md](soundness/oracle-and-harness.md) for 
 `harness/core/core_oracle.cpp` answers the same requests by running Dogecoin Core's own code.
 It is built against Core v1.14.9 at commit `e0a1c15`, the pin in [SOURCES.md](../SOURCES.md).
 `scripts/compare_core.py` runs the harness and the oracle on one stream of requests and requires their responses to agree.
+
 CI runs workflow `core` with seven jobs: `self-test`, `compare`, `third-ranges`, `csv-forced`, `impact`, `size-impact` and `conformance`.
 The first two run the comparator self-test, and the Core comparison with the campaign and the rejection search.
 `third-ranges` runs the range self-test of [the third program](#the-third-program).

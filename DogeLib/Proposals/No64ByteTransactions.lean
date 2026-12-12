@@ -1,6 +1,7 @@
 module
 
 public import DogeLib.Proposals.Framework.Block
+public import DogeLib.Proposals.Framework.Compatibility
 
 /-!
 # `Proposals.No64ByteTransactions`
@@ -20,8 +21,9 @@ DogeLib is a specification library. This module does not argue for or against th
 
 The revision has the rule and nothing else.
 `blockRevision` sets the test of extension E5 of the block layer, and every other part has its baseline value.
-The module has the rule-level definitions and the revision.
-The block-level soft-fork statement and the Merkle corollaries of design record 0017, sections 9.3 and 9.4, are not in the library yet.
+The module has the rule-level definitions, the revision, and the two sides of the block-level statements: `baselineValidate` and `revisedValidate` on a `BlockArgs`.
+`RunsSizeTest` says that the rule runs on a block: the block has at least one transaction, so the test reads at least one size.
+The theorems of design record 0017, sections 9.3 and 9.4, are in `DogeLib.Proposals.No64ByteTransactions.Proofs`.
 
 ## The rule
 
@@ -116,5 +118,48 @@ def blockRevision (verify : SignatureVerifier) :
     BlockRevision ScriptError Unsupported ConnectRejection ConnectReason where
   spend := fun _ => baselineSpendCheck id id verify
   blockTxTest := blockTxTest
+
+/--
+The context of one block-level check: the verifier, the two flags of `CheckBlock`, the view and the times, the coin set after the predecessor and the block.
+-/
+structure BlockArgs where
+  /-- The elliptic-curve check. -/
+  verify : SignatureVerifier
+  /-- `fCheckPOW` of `CheckBlock`. -/
+  fCheckPOW : Bool
+  /-- `fCheckMerkleRoot` of `CheckBlock`. -/
+  fCheckMerkleRoot : Bool
+  /-- The view, the times and the version-bits states. -/
+  ctx : ValidateContext
+  /-- The coin set after the predecessor. -/
+  coins : CoinSet
+  /-- The block. -/
+  block : Block
+
+/-- The baseline: `validateBlock` on the arguments. -/
+def baselineValidate (a : BlockArgs) : Except ValidateError ConnectResult :=
+  validateBlock a.verify a.fCheckPOW a.fCheckMerkleRoot a.ctx a.coins a.block
+
+/--
+The revision: `validateBlockWithActive` with `blockRevision`, for the value `active`.
+A rejection is a `ValidateError` of the baseline or a `RevisionError`. A result outside the model is a `ValidateError`.
+-/
+def revisedValidate (active : Bool) (a : BlockArgs) : BlockOutcome ValidateRejection ValidateReason ConnectResult :=
+  validateBlockWithActive validateEmbedding connectEmbedding (blockRevision a.verify) active
+    a.fCheckPOW a.fCheckMerkleRoot a.ctx a.coins a.block
+
+/-- The embedded result of a baseline `validateBlock` call in the outcome types of the revision. -/
+def embedBaseline (r : Except ValidateError ConnectResult) : BlockOutcome ValidateRejection ValidateReason ConnectResult :=
+  validateEmbedding.ofBaseline connectEmbedding id id r
+
+/-- The verdict of a `validateBlock` result: a rejection when the error has a reject reason of Core, and unsupported otherwise. -/
+def baselineVerdict : Except ValidateError ConnectResult → Verdict :=
+  verdictOfBlockResult fun e => e.rejectReason.isSome
+
+/--
+The rule runs on the block: the block has at least one transaction.
+The test of the revision compares the size of each transaction of a block with 64, so it reads at least one size on such a block.
+-/
+def RunsSizeTest (a : BlockArgs) : Prop := a.block.transactions ≠ []
 
 end DogeLib.Proposals.No64ByteTransactions

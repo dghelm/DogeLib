@@ -119,7 +119,7 @@ python3 -I scripts/check_range_results.py build/conformance/short/results.jsonl 
 A proposed revision states a rule change apart from the baseline, through the framework `DogeLib.Proposals.Framework`.
 Its compatibility theorems cover one Script evaluation, one transaction input, or one block (or block connection for a list), not the network.
 The public proposal `RelativeLockTime` states BIP 68, BIP 112 and BIP 113, and DogeLib takes no position on its activation ([proposals](docs/soundness/proposals.md)).
-The public proposal `No64ByteTransactions` states one rule of BIP 54, and it is partial: the library has the rule and three block-level theorems.
+The public proposal `No64ByteTransactions` states one rule of BIP 54: no transaction of a block has a base serialization of exactly 64 bytes. DogeLib takes no position on its activation.
 
 ## Status
 
@@ -134,7 +134,7 @@ The optional package `Refinement/` owns Aeneas and Mathlib, and the optional pac
 | Work, headers and AuxPoW | Targets, DigiShield retarget, median time past, headers, Merkle roots, Merkle branches, partial Merkle trees, AuxPoW, header sequences and header paths | [work](docs/coverage/work.md), [blocks](docs/coverage/blocks.md) |
 | Mainnet block validation | Subsidy, version bits, `CheckBlock`, `ContextualCheckBlock`, coin sets, `CheckTxInputs`, `ConnectBlock`, `validateBlock` on supplied state and `validateChain` on a supplied list of blocks | [coverage](docs/coverage/blocks.md) |
 | Legacy Script | `EvalScript`, `VerifyScript` with P2SH, `verifyLegacySpend` and worked properties | [coverage](docs/coverage/script.md) |
-| Proposed revisions | The framework, `RelativeLockTime` and `No64ByteTransactions` (partial) | [coverage](docs/coverage/proposals.md) |
+| Proposed revisions | The framework, `RelativeLockTime` and `No64ByteTransactions` | [coverage](docs/coverage/proposals.md) |
 | Refinement and oracles | Packed codecs, the Rust CompactSize reader, `dogelib-oracle` and `dogelib-proposal-oracle` | [docs/oracle.md](docs/oracle.md) |
 
 [COVERAGE.md](COVERAGE.md#operations) gives the evidence for each operation, and [ROADMAP.md](ROADMAP.md) records completed milestones and open work.

@@ -278,6 +278,80 @@ The comparison shows that the Lean rules equal Core's dormant code on its reques
 It does not show that the rules are right for Dogecoin, and it is not evidence about mainnet.
 A count of changed blocks on mainnet history is another activity, with its own limits (design record 0012, section 10.3).
 
+## Vetting a rule without Core code: no transactions of 64 bytes
+
+The rules of the section above exist in Core's code. This section applies the activities to a rule that Core at the pin does not have.
+`DogeLib.Proposals.No64ByteTransactions` states one rule of BIP 54 (SOURCES.md, P5): a transaction whose base serialization has exactly 64 bytes is invalid ([design record 0017](design/0017-no-64-byte-transactions.md)).
+DogeLib takes no position on the activation of this rule.
+
+The reason for the rule is in the Merkle tree of a block.
+An inner node is the double SHA-256 digest of 64 bytes, the two digests below it.
+A transaction ID is the digest of a base serialization.
+So a transaction of 64 bytes has the form of the input of an inner node, and a Merkle branch cannot tell the two apart.
+
+### Which transactions the rule concerns
+
+The first question about a rule is its object.
+`Transaction.encode_length_eq_64_iff` answers it from the serialization. Take a transaction with at least one input and at least one output. It has 64 bytes exactly when it has one input, one output, and scripts whose lengths have the sum 4.
+The fixed parts take 60 bytes.
+
+| Transaction | `scriptSig` | `scriptPubKey` | Bytes | Baseline `checkTransaction` | Active revision |
+| --- | ---: | ---: | ---: | --- | --- |
+| A spend | 2 | 2 | 64 | Accepted | Rejected |
+| A spend | 2 | 1 | 63 | Accepted | Accepted |
+| A coinbase | 4 | 0 | 64 | Accepted | Rejected |
+| A coinbase | 1 | 3 | 64 | Rejected: `bad-cb-length` | Not reached in a block |
+
+A coinbase is an object of the rule too (`coinbase_size64`).
+From the height 1,034,383, the coinbase `scriptSig` starts with the height, in 4 bytes below height 2^23.
+`coinbase_size64_bip34` shows that a coinbase of 64 bytes then has those 4 bytes as its whole `scriptSig` and an empty `scriptPubKey`.
+
+### The activities
+
+**A proof for every block.** `no64ByteTransactions_softFork` states the soft-fork claim at the level of one block, with the four parts of the section above.
+`no64ByteTransactions_eq` states more: the result of the active revision on every block.
+The revision rejects a block with the index of its first transaction of 64 bytes, when the checks before `ConnectBlock` pass.
+On every other block it is the baseline.
+
+So acceptance differs exactly on a block that `validateBlock` accepts and that holds a transaction of 64 bytes.
+One more verdict changes: where the checks pass and `validateBlock` gives a result outside the model, the revision rejects such a block.
+
+Both witnesses are made blocks at height 145,000, and neither is a block of mainnet:
+
+| Block | Coinbase | Baseline | Active revision |
+| --- | --- | --- | --- |
+| `sizeBlock 2` | 64 bytes | Accepted | Rejected: `RevisionError.size64 0` |
+| `sizeBlock 0` | 62 bytes | Accepted | Accepted |
+
+**A property that a user wants.** The user of this rule is a client that checks a Merkle branch.
+`branch_sound` gives such a client four statements, and two of them name 64 bytes ([the soundness of a Merkle branch](soundness/headers.md#soundness-of-a-merkle-branch)).
+In statement 3 the 64 bytes are the transaction that the client holds.
+In statement 4 they are a transaction of the block, which the client does not hold.
+
+`no64ByteTransactions_branch_input` shows what the rule gives: for a block that the active revision accepted, statement 4 is false.
+It also shows what the rule does not give.
+Statement 3 stays, because it does not say that the transaction of the client is in the block.
+A sender can present 64 bytes that are two nodes of the tree of a block that follows the rule.
+So the client keeps its own length test, and `no64ByteTransactions_branch_input_of_length_ne_64` then leaves membership or a named collision.
+
+A first reading of the rule can miss this point.
+"No block holds a transaction of 64 bytes" does not give "a branch needs no length test".
+The theorem statement shows the difference, because the transaction of the client and the transactions of the block are separate variables.
+
+**A comparison.** No Core behaviour exists for this rule, so no comparison with Core supports a verdict of the revision.
+The known answers come from two sources that are not DogeLib. They are the 13 size cases of BIP 54 (SOURCES.md, P6), and byte counts derived by hand from Core's serialization code.
+
+```bash
+lake test
+```
+
+```text
+Proposals No64ByteTransactions: 13 cases of BIP 54 and 18 made transactions, 0 failures
+```
+
+The cases of BIP 54 are Bitcoin transactions.
+They test the size of a serialization, and they are no evidence about Dogecoin history.
+
 ## A property that the baseline violates: the duplicate Merkle leaf
 
 The first question asks whether DogeLib agrees with Core.

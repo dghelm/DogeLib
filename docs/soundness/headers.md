@@ -298,6 +298,14 @@ A single branch gives the client no test for it.
 The record names three sources that can remove it: the block, an authenticated depth, and a branch of the coinbase with the same length.
 The next subsection states the third.
 
+A rule of block validity against transactions of 64 bytes is a fourth source.
+`not_leafEncodesBranchStep_of_length_ne_64` states it for a list: if no transaction of the list has 64 bytes, statement 4 is false.
+The baseline has no such rule.
+The proposed revision `No64ByteTransactions` has it, and `no64ByteTransactions_branch_input` gives statements 1, 2 and 3 for a block that the active revision accepted ([proposed revisions](proposals.md#a-merkle-branch-to-an-accepted-block)).
+The rule does not remove statement 3, so the client keeps this domain.
+What changes for the client is the cost of the domain. No block that the active revision accepted holds a transaction of 64 bytes. So the test refuses no transaction of such a block.
+That the revised rules accepted a block is a hypothesis, which no software at the pin establishes.
+
 ### A second branch for the coinbase
 
 `Block.Proofs.MerkleCoinbaseDepth` is stage 6 of the record (section 5.5).

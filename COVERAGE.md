@@ -174,10 +174,9 @@ Neither example is a proposal.
 It has the three rules of design record 0012: BIP 113, BIP 112 and BIP 68.
 DogeLib takes no position on the activation of these rules.
 `No64ByteTransactions` states one rule of BIP 54 (SOURCES.md, P5): no transaction of a block has a base serialization of exactly 64 bytes.
-
-The proposal is partial.
-The library has the rule, its extension of the block level and three block-level theorems.
-It does not have the soft-fork statement of design record 0017.
+Its block-level claim is `no64ByteTransactions_softFork`, with two made witness blocks.
+Core at the pin has no code of the rule, so no comparison with Core supports a verdict of this revision.
+The revision is not in the proposal executable yet, and no impact run of it exists.
 DogeLib takes no position on the activation of this rule either.
 
 One kind of evidence exists for `RelativeLockTime` alone, and only this section and [docs/coverage/proposals.md](docs/coverage/proposals.md) record it.
@@ -199,7 +198,7 @@ It is not a Core comparison of the baseline, and no row of the table of operatio
 
 | Operation | Definition | Theorems | Comparison | Refinement | Excluded |
 | --- | --- | --- | --- | --- | --- |
-| [Proposed revision `No64ByteTransactions`, partial](docs/coverage/proposals.md#proposed-revision-no64bytetransactions-partial) | `Proposals.No64ByteTransactions`: `size64`, `blockTxTest`, `blockRevision` (one rule of BIP 54, through extension E5) | Block-level: `no64ByteTransactions_inactive_eq`, `*_activation`, `*_restricts`, `*_enforced`. Rule-level: `blockTxTest_eq_ok_iff`, `size64_iff_shape`, `coinbase_size64` | `lake test`: the 13 cases of P6, and made transactions of 63, 64 and 65 bytes. No Core comparison: Core at the pin has no code of the rule | None | The block-level `SoftFork` statement, its witnesses and the Merkle corollaries of design record 0017. The proposal executable and every impact run |
+| [Proposed revision `No64ByteTransactions`](docs/coverage/proposals.md#proposed-revision-no64bytetransactions) | `Proposals.No64ByteTransactions`: `size64`, `blockTxTest`, `blockRevision`, `revisedValidate` (one rule of BIP 54, through extension E5) | Block-level: `no64ByteTransactions_softFork`, `*_eq`, `*_eq_of_untouched`, `*_enforced`, `*_inactive_eq`, `*_restricts`, `*_branch_input`, `*_branch_input_of_length_ne_64`. Rule-level: `blockTxTest_eq_ok_iff`, `size64_iff_shape`, `coinbase_size64`, `coinbase_size64_bip34` | `lake test`: the 13 cases of P6, and made transactions of 63, 64 and 65 bytes. No Core comparison: Core at the pin has no code of the rule | None | The proposal executable, the candidate script and every impact run (design record 0017, stages 3 and 4). A real block as a witness |
 | [Proposed revision `RelativeLockTime`](docs/coverage/proposals.md#proposed-revision-relativelocktime) | `Proposals.RelativeLockTime`, `SequenceLocks` (BIP 113 cutoff, BIP 112 flag, BIP 68 sequence locks) | Block-level: `relativeLockTime_softFork`, `relativeLockTime_chain`, `relativeLock_enforced`, `*_time`, `*_inactive_eq`, `*_restricts`, `*_eq_of_untouched`. Rule-level: `sequenceLocks_iff`, `*_fits`. Script-local: `csv_accepted_iff` | `lake test` (cutoff, opcode, sequence locks). Core at `e0a1c15` with the CSV state forced to `ACTIVE`: `compare_csv_forced.py` checks 37 cutoff, 36 opcode, and 61 sequence made blocks (10 outside model, no Core verdict), 11,018 body blocks, and mainnet heights 0 to 10,000 (0 changed). `csv_never_lockedIn` excludes this state on a mainnet header chain whose headers pass `checkBlockHeader`. Historical impact runs (sample of ranges, no Core comparison: 0 to 10,000 in CI, 0 to 145,000 and snapshots outside CI) record 0 changed blocks ([docs/comparison-evidence.md](docs/comparison-evidence.md#historical-impact-runs)) | None | `sequenceLocks_zero`, kernel time-lock witness, P2SH in `csv_accepted_iff`, forced Core above 10,000, signalling, testnet, regtest, network claims |
 
 ### Test-only framework examples

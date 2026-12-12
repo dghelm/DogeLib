@@ -543,6 +543,24 @@ theorem not_encodesInnerNode_of_length_ne_64 (t : Transaction) (ts : List Transa
   simp at len
 
 /--
+The target `not_leafEncodesBranchStep_of_length_ne_64` of design record 0017, section 9.4.
+Let no transaction of the list `ts` have a base serialization of 64 bytes.
+Then `LeafEncodesBranchStep ts t branch index` is false, for every transaction `t`, branch and index.
+The 64 bytes of that statement belong to a transaction of `ts`.
+
+The hypothesis is about the list, which a client with one branch does not hold.
+It holds for a list in which each transaction was tested, for example by a rule of block validity.
+At the pin, no rule of Core gives it.
+-/
+theorem not_leafEncodesBranchStep_of_length_ne_64 (ts : List Transaction) (t : Transaction)
+    (branch : List Hash256) (index : UInt32) (len : ∀ u ∈ ts, (Codec.encode u).length ≠ 64) :
+    ¬ LeafEncodesBranchStep ts t branch index := by
+  rintro ⟨u, hu, s, _, he⟩
+  have h := len u hu
+  rw [he] at h
+  simp at h
+
+/--
 `branch_sound` on the client domain of transactions that are not 64 bytes (design record 0015, section 5.5).
 
 Take the hypotheses of `branch_sound`, and let the base serialization of `t` not have 64 bytes.

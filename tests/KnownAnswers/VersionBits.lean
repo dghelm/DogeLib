@@ -9,7 +9,7 @@ The made deployment has bit 0, the start time 1000 and the timeout 2000.
 All blocks of a period have one time, which is then the median time past at its boundary.
 The first blocks of a period signal: their version is `0x20000001`.
 
-A person derived each expected state from Core's switch (lines 62 to 100), and the comment of each case gives the derivation.
+A person derived each expected state from Core's switch (lines 63 to 101), and the comment of each case gives the derivation.
 No expected value comes from `versionBitsStateAt`, `thresholdStep` or `versionBitsStateFull`.
 The cases above an anchor use an index whose lowest entry has no predecessor.
 -/
@@ -75,7 +75,7 @@ def cases : List (String × Option ThresholdState × Option ThresholdState) := [
   -- which reads heights 25 to 35. The index lacks 25 to 29: no value.
   ("above an anchor, without the median of a boundary",
     stateOf [(999, 0), (1000, 0), (1001, 9), (1002, 0)] 30, none),
-  -- The same index with LOCKED_IN supplied at the boundary at height 35. The walk reads it first (line 37): ACTIVE.
+  -- The same index with LOCKED_IN supplied at the boundary at height 35. The walk reads it first (line 38): ACTIVE.
   ("above an anchor, with a supplied state",
     stateOf [(999, 0), (1000, 0), (1001, 9), (1002, 0)] 30 [(key 35, .lockedIn)], some .active),
   -- The chain of "a boundary below the start after a lock-in" from height 36. The boundary at height 47 has the

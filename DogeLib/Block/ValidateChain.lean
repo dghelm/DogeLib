@@ -139,9 +139,9 @@ The state of `dep` at the period boundary `b`, whose key is `hash`.
 The function is the two loops of `GetStateFor` (D102, lines 36 to 103) as one recursion, with at most `fuel` boundaries.
 
 `cache` holds supplied states by the hash of a boundary, as Core's `ThresholdConditionCache` does.
-The function reads the cache first (line 37) and never writes it.
+The function reads the cache first (line 38) and never writes it.
 Without a cached state, a median time below the start time gives `DEFINED` (lines 44 to 47).
-Otherwise the state comes from the state of the boundary one period before, by Core's switch (lines 62 to 100).
+Otherwise the state comes from the state of the boundary one period before, by Core's switch (lines 63 to 101).
 That boundary is the ancestor at `b.height - period`, and a boundary of the first period has the null boundary before it, whose state is `DEFINED` (lines 39 to 43).
 
 The function counts the signals only from `STARTED` before the timeout, as Core does.
@@ -189,10 +189,15 @@ The walk goes back only to a cached boundary, to a boundary whose median time is
 
 A predecessor below height 10,079 has the null boundary as its aligned boundary, so the state is `DEFINED` (lines 32 to 34 and 39 to 43).
 Otherwise the aligned boundary is the ancestor at `prev.height - (prev.height + 1) % 10080`, and the state is `versionBitsStateAt` of that entry.
-`cache` holds supplied states by the hash of a boundary. A chain from the genesis block needs none. A chain above an anchor needs the state of a boundary that the walk reaches before it leaves the index.
+`cache` holds supplied states by the hash of a boundary.
+The state under the hash of a boundary is the state for the block after it, as Core's cache holds it.
+That is the state of the period that starts after the boundary, not of the period that ends at it.
+
+A chain from the genesis block needs no supplied state. A chain above an anchor needs the state of a boundary that the walk reaches before it leaves the index.
 
 The result is `none` when the index lacks an entry that the walk reads.
-`versionBitsStateBounded_eq_full` proves that, with the empty cache, the result is `versionBitsStateInIndex` wherever the chain of `prev` reaches height 0.
+`versionBitsStateBounded_eq_full` takes a well-formed index that has `prev` under `prevHash`, in which the chain of `prev` reaches height 0.
+It proves that the result with the empty cache is then `versionBitsStateInIndex`.
 The walk has no cache of its own results. From a boundary at or after the start time it visits every boundary back to the base, for each call.
 -/
 def versionBitsStateBounded (dep : Deployment) (index : HeaderIndex) (cache : List (Hash256 × ThresholdState))

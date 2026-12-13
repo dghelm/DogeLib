@@ -1159,7 +1159,9 @@ def compare_adapter_limits(oracle, harness, timeout, third=None):
                     pairs = {"lean_third": json_equal(t, a), "core_third": json_equal(t, b)}
                     failure = None
                     if fault:
-                        failure = ("UNSUPPORTED", f"{request['id']}: {third.name}: {fault}")
+                        code = ("SCRIPT_RESULT" if request["op"] in third_program.SCRIPT_OPERATIONS
+                                else "UNSUPPORTED")
+                        failure = (code, f"{request['id']}: {third.name}: {fault}")
                     elif not json_equal(t, {"id": request["id"], **expected}):
                         failure = ("MISMATCH", f"{request['id']}: the third program disagrees with the documented expectation")
                     judgement = third_program.Judgement("compared", pairs, failure)

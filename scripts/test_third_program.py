@@ -676,6 +676,20 @@ def auxiliary_tests(tmp: pathlib.Path, oracle: str) -> None:
     row = t.coverage.operations()["script.read_op"]["phases"]["adapter_limits"]
     check(not baseline and row["unsupported_capability"] == row["available"] > 0 and not row["compared"] and not t.failures,
           f"adapter limits: a declined request must count as unsupported_capability: {row}, {t.failures[:1]}")
+    # An unsupported answer of a wrong form fails with the code that judge gives the operation.
+    for op, code in (("script.eval", "SCRIPT_RESULT"), ("script.read_op", "UNSUPPORTED")):
+        os.environ.update(THIRD_BAD_DECLINE_OP=op, THIRD_DECLINE_OPS=op, THIRD_STUB_OPS=",".join([*DECLARED, "script.read_op"]))
+        try:
+            t = third("third_declines_bad_reason", [*DECLARED, "script.read_op"])
+            with contextlib.redirect_stdout(quiet):
+                baseline = compare_core.compare_adapter_limits(oracle, core, 300, t)
+        finally:
+            del os.environ["THIRD_BAD_DECLINE_OP"], os.environ["THIRD_DECLINE_OPS"]
+            os.environ["THIRD_STUB_OPS"] = ",".join(DECLARED)
+        row = t.coverage.operations()[op]["phases"]["adapter_limits"]
+        check(not baseline and row["failed"] == 1 and not row["unsupported_capability"]
+              and [f["code"] for f in t.failures] == [code],
+              f"adapter limits: a malformed unsupported answer of {op} must fail with {code}: {row}, {t.failures[:1]}")
     t = third("none", ["compactsize.read"])
     with contextlib.redirect_stdout(quiet):
         compare_core.compare_adapter_limits(oracle, core, 300, t)

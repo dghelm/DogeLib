@@ -715,8 +715,8 @@ def decline(mode: str, request: dict, resp: dict) -> bool:
     `third_declines` declines every second request of each operation of `declined_operations`, with
     a reason on `compactsize.read` and without one on the others. `third_declines_all` declines each
     of their requests. `third_declines_bad_reason` and `third_declines_extra` decline the first request
-    of `compactsize.read` with a reason that is not a string, or with another field. Returns whether
-    it declined the request."""
+    of `compactsize.read`, or of THIRD_BAD_DECLINE_OP, with a reason that is not a string, or with
+    another field. Returns whether it declined the request."""
     op = request["op"]
     seen = SEEN[op] = SEEN.get(op, 0) + 1
     ok = {"result": "unsupported"}
@@ -726,7 +726,7 @@ def decline(mode: str, request: dict, resp: dict) -> bool:
         if op == "compactsize.read":
             ok["reason"] = "outside the input domain of the third program"
     elif mode in ("third_declines_bad_reason", "third_declines_extra"):
-        if op != "compactsize.read" or seen != 1:
+        if op != os.environ.get("THIRD_BAD_DECLINE_OP", "compactsize.read") or seen != 1:
             return False
         ok.update({"reason": 5} if mode == "third_declines_bad_reason" else {"cursor": 0})
     resp.clear()

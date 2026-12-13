@@ -675,6 +675,26 @@ theorem hash_eq_spec (message : ByteArray) (admitted : message.size < 2 ^ 61) :
   simp only [hash, size, digestState_eq_spec, Spec.hash]
   rw [padBytes_eq_spec message admitted, whole]
 
+/--
+`hash` equals the vector form: the fold of `compress` over the blocks of `pad`, from `IV`, then `digest`.
+Its statement is the equation `hash.eq_1` of the earlier definition of `hash`, and it holds for every message.
+A proof that unfolded `hash` to that fold can rewrite with this theorem instead.
+-/
+theorem hash_eq_vectorPipeline (message : ByteArray) :
+    hash message =
+      digest ((List.range ((pad message).size / 64)).foldl
+        (fun state i => compress state (pad message) (64 * i)) IV) := by
+  -- Both forms meet the model's chain of blocks on the bytes of `pad`.
+  have start : interpretState initial = Spec.initial := by decide
+  have startVector : interpret IV = Spec.initial := by decide
+  have size : (padBytes message).length = (pad message).size := by
+    rw [padBytes_eq_pad, Array.length_toList, ByteArray.size_data]
+  have whole := chain_toState (pad message) Spec.initial ((pad message).size / 64) 0 initial
+    (by omega) start
+  simp only [Nat.mul_zero, List.drop_zero, Nat.zero_add] at whole
+  simp only [hash, size, digestState_eq_spec, digest_eq_spec, blocks_toState, startVector]
+  rw [padBytes_eq_pad, whole]
+
 /-! ## Known answers -/
 
 /-- FIPS 180-2 Appendix B.1: the one-block message `abc`, by kernel evaluation. -/

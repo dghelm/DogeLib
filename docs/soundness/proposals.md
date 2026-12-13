@@ -120,6 +120,7 @@ Each holds for every verifier, embedding, context, coin set and block, and none 
 - `validateBlockWith_inactive`: take a revision with `BlockRevision.InactiveBaseline`.
   With `active` false, its spend check equals the embedded result of `verifyLegacySpend`, and its script flags, transaction test and lock-time arguments have their baseline values.
   Its test of E5 with `active` false accepts every transaction.
+  Its test of E6 with `active` false accepts every header at every height.
   At a height where the activation is inactive, `validateBlockWith` equals the embedded result of `validateBlock`: each acceptance, each rejection and each result outside the model.
   `validateBlockWith_inactive_of_lt` and `validateBlockWith_inactive_of_none` give the cases of a height below the activation height, and of no activation height.
 - `connectBlockWith_restricts`: take a revision, a value of `active` and a context, with the script flags `f` of the revision at the height.

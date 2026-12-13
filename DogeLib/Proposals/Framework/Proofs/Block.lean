@@ -1381,11 +1381,13 @@ theorem validateBlockWithActive_inactive (V : ValidateEmbedding ρ μ ρ' μ') (
   · rw [connectBlockWith_inactive E hin, connectBlockWith_ofBaseline]
 
 /--
-The target `validateBlockWith_inactive` of design record 0011, section 10.1, and of design record 0012, section 9.1.
-Take a revision with the inactive equality: with `active` false, its spend check and its values of E1 to E3 are those of the baseline.
+The target `validateBlockWith_inactive` of design record 0011, section 10.1, of design record 0012, section 9.1, and of design record 0017, section 9.1.
+Take a revision with the inactive equality (`BlockRevision.InactiveBaseline`).
+With `active` false, its spend check and its values of E1 to E3 are those of the baseline, and its test of E5 accepts every transaction.
 Let the activation be inactive on mainnet at the height of the block.
 Then `validateBlockWith` equals the embedded result of `validateBlock`: every acceptance, each rejection and each result outside the model agrees.
 For every pair of embeddings, pair of flags, context, coin set and block.
+
 `validateBlockWith_inactive_of_lt` and `validateBlockWith_inactive_of_none` give the two cases of an inactive height.
 -/
 theorem validateBlockWith_inactive (V : ValidateEmbedding ρ μ ρ' μ') (E : ConnectEmbedding ε υ ρ μ)

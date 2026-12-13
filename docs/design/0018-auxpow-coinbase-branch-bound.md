@@ -567,7 +567,7 @@ Below the activation height the rule gives it no such number.
 | Hypothesis | Used by | Where it is enforced |
 | --- | --- | --- |
 | `AuxPow.check` accepts the AuxPoW. | `AuxPow.check_pad`, `branchTest_folds_le` | Core's `CheckAuxPowProofOfWork` [R3], under `fCheckPOW`. On the index path, step 2 of `AcceptBlockHeader` [R6]. |
-| The longer branch is within the count bound of the reader. | `AuxPow.check_pad` | The type of the branch in DogeLib, which has the bound `MAX_SIZE` of `ReadCompactSize` [R8]. |
+| The longer branch is within the count bound of the reader. | `AuxPow.check_pad` | Core's reader, which accepts a count of at most `MAX_SIZE` [R8]. In DogeLib, `readHashes` has that bound, and the type of the branch requires only fewer than 2^64 hashes. A branch within the bound of the reader is within the bound of the type. *Erratum of 2026-12-13, with stage 1: the first form of this row said that the type of the branch has the bound `MAX_SIZE`. The rule, the places of the test and the stages do not change.* |
 | The hash of the block is not the genesis hash. | `validateBlockWithActive_ok_e6`, `auxPowCoinbaseBranchBound_enforced` | `AcceptBlockHeader` skips its checks for that hash [R6, line 3212]. A client that holds the header can compare the hash. |
 | The setting `LinearSetting`. | The targets of section 9.4 | As for `process_path_checked`. The caller establishes it for its own index. |
 | The revised rules accepted the block or the path. | `auxPowCoinbaseBranchBound_enforced` and the corollaries of section 9.4 | Not by any software at the pin. It is the hypothesis that a network with the rule active would give. No theorem of DogeLib states that. |

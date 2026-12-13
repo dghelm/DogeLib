@@ -1,3 +1,4 @@
+import KnownAnswers.Proposals.AuxPowCoinbaseBranchBound
 import KnownAnswers.Proposals.ExampleFaultyLocktime
 import KnownAnswers.Proposals.ExampleVersionVerify
 import KnownAnswers.Proposals.No64ByteTransactions
@@ -9,6 +10,7 @@ import KnownAnswers.Proposals.RelativeLockTimeSequence
 
 /-- Named checks for the known answers of the proposed-revisions library, in alphabetical order. -/
 def KnownAnswers.Proposals.checks : List (String × IO Nat) := [
+  ("auxPowCoinbaseBranchBound", KnownAnswers.Proposals.AuxPowCoinbaseBranchBound.check),
   ("exampleFaultyLocktime", KnownAnswers.Proposals.ExampleFaultyLocktime.check),
   ("exampleVersionVerify", KnownAnswers.Proposals.ExampleVersionVerify.check),
   ("no64ByteTransactions", KnownAnswers.Proposals.No64ByteTransactions.check),

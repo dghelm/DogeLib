@@ -101,6 +101,6 @@
     "mainnet-range": "Needs the Core pass and the range fixtures from the maintainer's node.",
     "conformance-corpus-comparison": "Needs the Core harness, and the oracle takes about one hour for all ranges on one core. CI runs the short range and range D against the committed results.",
     "rejection-search-coverage": "Needs the coverage build of scripts/build_core_harness.sh --coverage, a measurement tool outside CI (design record 0013, decision 13), and a fresh seed.",
-    "chain-adapter-comparison": "Finite evidence beside the theorem adapterRun_eq_validateChain, with made views that no theorem covers, outside CI. Run it on a contributor's machine (docs/chain-adapter.md)."
+    "chain-adapter-comparison": "Finite evidence beside the theorems adapterRun_eq_validateChain and adapterRun_states_eq_bounded, with made views that no run of those theorems reaches, outside CI. Run it on a contributor's machine (docs/chain-adapter.md)."
   }
 }

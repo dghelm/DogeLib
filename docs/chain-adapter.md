@@ -5,7 +5,8 @@ Two Lean definitions derive the context of a block in a chain.
 The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it from the chain view of a run.
 `adapterRun_eq_validateChain` (in `DogeLib.Block.Exports.Proofs.ChainAdapter`) relates the two for a run from the genesis block with `check_pow` true.
 `validateChain` then accepts the blocks that the adapter accepted, with the same tip and coin set ([SOUNDNESS](soundness/blocks.md#the-adapter-of-blockvalidate-and-validatechain)).
-No theorem relates the version-bits states of the two, which the made views below compare.
+`adapterRun_states_eq_bounded` (in `DogeLib.Block.Exports.Proofs.ChainAdapterStates`) relates the version-bits states of the two on such a run.
+The made views below also compare chains that no such run reaches: views with signals, and views above an anchor.
 
 The test program `chain-adapter-compare` runs both on the same input and compares what they derive.
 Its source is `tests/ChainAdapter.lean`.
@@ -107,7 +108,7 @@ A boundary is *in the gap* when its median time is from `S` to below `T`.
 The cases show five differences between the two definitions:
 
 - **A timeout after a lock-in.** The shortcut of the adapter reads the last boundary alone, and gives `FAILED`. The full walk gives `ACTIVE`. `versionBits_shortcut` needs a chain in which no period has a signal. A mainnet header that passes `checkBlockHeader` does not signal (`versionBitsCondition_false_of_checkBlockHeader`). `acceptBlockHeader` checks every header for both values of `fCheckPOW`, so no chain that `validateChain` accepts from the genesis block reaches this case. The adapter can reach it without `validateChain`: by a made `chain` argument with versions, or with `check_pow` false, where `validateBlock` does not call `checkBlockHeader`. The guide of the oracle states the shortcut without a condition ([docs/oracle.md](oracle.md)). So the case is a possible difference between the oracle and Dogecoin Core, whose walk can give `ACTIVE` there. Issue #288 tracks it. No one ran the Core harness on such a request.
-- **The first period.** With the first boundary at or after `S`, the adapter gives the error `first_period`. The full walk has a state.
+- **The first period.** With the first boundary in the gap, from `S` to below `T`, the adapter gives the error `first_period`. The full walk has a state. At or after `T` the shortcut gives `FAILED`.
 - **A view above an anchor.** The adapter gives the state of the shortcut from the boundary alone. `chainContext` walks back as Core does, and gives `versionBitsBelowAnchor` when the walk reads an entry that the index lacks. With a supplied state at a boundary of the index, it has a state. It does not check the supplied state: the last case supplies `LOCKED_IN` where the chain has `STARTED`, and the context is then active.
 - **The cache.** A hit returns the cached state without a walk. A run writes an entry only after its own walk of that boundary. The case with a made entry shows that the hit does not check the entry.
 - **An active state.** `runStates` gives `ACTIVE`, and `validateStep` then returns the error `outside_model` before its checks. `chainContext` gives a context with `csvActive` true.

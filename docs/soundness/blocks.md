@@ -616,7 +616,7 @@ By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `vers
 ### What the theorems do not say
 
 - **A supplied state.** No theorem shows that a start state with an index, a coin set, a tip and supplied version-bits states is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone, which has no supplied version-bits state.
-- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state, and no request runs `validateChain`. [`adapterRun_eq_validateChain`](#the-adapter-of-blockvalidate-and-validatechain) relates that adapter to `validateChain` for a run from the genesis block. No theorem relates the two for a request with a supplied `chain`, or the version-bits states that the adapter reports. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
+- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state, and no request runs `validateChain`. [`adapterRun_eq_validateChain`](#the-adapter-of-blockvalidate-and-validatechain) relates that adapter to `validateChain` for a run from the genesis block. [`adapterRun_states_eq_bounded`](#the-version-bits-states-of-the-adapter) relates the version-bits states of the two on such a run. No theorem relates the two for a request with a supplied `chain`. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
 - **Core.** The evidence for these definitions is their composition of compared parts and the four known answers of `lake test`. No comparison runs Core on a chain against them.
 - **Proofs.** A proof uses `validateChainStep_ok_iff` or the parametrized `validateChainStepWith`. A proof that makes the kernel evaluate the genesis test of a step on a concrete state fails after minutes, as for [`validateBlock`](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps).
 
@@ -660,7 +660,7 @@ The index has no failed entry.
 
 - **A request that the adapter does not answer.** When a step returns an error, the adapter gives no run, and the theorems say nothing. Examples are `first_period`, `outside_model`, `file_height`, `not_linked` and a block that does not decode.
 - **A supplied start.** The recorded runs of `block.validate` from the genesis block are in the domain: heights 0 to 10,000 and the replay to height 145,000. The ranges from a snapshot, the conformance corpus and the negative corpus supply a `chain` and coins, and no theorem covers them ([issue 292](https://github.com/dghelm/DogeLib/issues/292)).
-- **The version-bits states.** The proofs use only that both sides give `validateBlock` an inactive CSV and SegWit state. No theorem says that the states that the adapter reports in `version_bits_states` are those of `chainContext`.
+- **The version-bits states where `runStates` returns an error.** `adapterRun_states_eq_bounded` covers the states that the adapter derives and reports ([below](#the-version-bits-states-of-the-adapter)). It says nothing where `runStates` returns an error, as for a first boundary whose median time is from the CSV start time to below the timeout.
 - **The error.** At a block that the adapter rejects, `validateChain` returns an error, which need not be the adapter's: `acceptBlockHeader` can fail first.
 - **The file loop and the response.** `validateFileRun` is `IO` code. A known answer of `lake test` runs it, the loop over `blocks_hex` and `adapterRun` on one accepted and one rejected block, and requires one response. No theorem is about the records or the digests of the response.
 - **Core.** The theorems relate two Lean definitions. They add no evidence that either agrees with Core.
@@ -672,6 +672,27 @@ The stages run the tests of the step in one fixed order, and the hook of a reque
 The oracle tests and the Core comparison of CI run the adapter in this form.
 
 By `#print axioms` with Lean `v4.36.0`, `adapterRun_eq_validateChain`, `adapterRun_first_rejection`, `validateStep_accepted`, `validateStep_not_accepted`, `blockValidateWith_run_eq_adapterRun`, `validateStep_fileHeight` and `validateStart_emptyRun` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+### The version-bits states of the adapter
+
+`runStates` derives the CSV and SegWit states for the next block of a run, and the adapter reports them in `version_bits_states`.
+`chainContext` derives them with `versionBitsStateBounded`.
+The theorems of `DogeLib.Block.Exports.Proofs.ChainAdapterStates` relate the two.
+
+- `adapterRun_states_eq_bounded`: take a run of `adapterRun` from `emptyRun`, under the hypotheses of `adapterRun_eq_validateChain`. Let `st` be the state of `validateChain` on the accepted blocks, with the entry `e` of its tip. If `runStates` returns two states on the last run, they are `versionBitsStateBounded` of CSV and of SegWit for `e`, with no supplied state.
+- `runStates_eq_bounded` states the same for one call, on a state and a run that `AdapterRel` and `AdapterStatesRel` relate.
+- `adapterRun_statesRel_of_rel`: both relations hold after a run. So the first theorem covers each call of `runStates` of a later step, and each reported state.
+
+`AdapterStatesRel` says that no version of the run signals CSV, and that a cached state is the state of the full walk at its boundary.
+The theorems cover each way of `runStates` to a state: below the first boundary, the shortcut, the walk of the CSV window and a cached state.
+
+They say nothing where `runStates` returns an error.
+The adapter gives `first_period` when the aligned boundary is the first period boundary, with no cached state, and its median time is from the CSV start time, inclusive, to the timeout, exclusive.
+`versionBitsStateBounded` has a state there. At or after the timeout the shortcut of the adapter gives `FAILED`.
+They say nothing about a supplied `chain` or about `check_pow` false, where the shortcut of the adapter past the timeout can differ from Core ([issue 288](https://github.com/dghelm/DogeLib/issues/288)).
+On the runs of the theorems no block signals, so the proofs compare no signal count: both sides have the count 0.
+
+By `#print axioms` with Lean `v4.36.0`, `adapterRun_states_eq_bounded`, `runStates_eq_bounded` and `adapterRun_statesRel_of_rel` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## `validateBlock_branch_input`: a Merkle branch to a validated block
 

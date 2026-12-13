@@ -14,6 +14,9 @@ campaigns in this process on a small selection of their cases:
   reason, a changed rejected position of a header and a changed twin each fail and name the pair;
 - a spend verdict that all three programs change in the same way fails the generated property of
   the third program;
+- a stand-in that declines its signing requests or its `block.validate` requests gives
+  `unsupported_capability` counts, no failure and the status `partial`, and each property that
+  needs a declined answer is unavailable;
 - a third response with `ok: null` or `blocks: null` fails its property, and the references still
   complete every case and save their candidates;
 - the reason of a failed property and the printed table hold no value of a response;
@@ -68,10 +71,14 @@ def flip(text):
     return text[:-1] + ('0' if text[-1] != '0' else '1')
 
 def change(r, resp):
+    op, rid = r.get('op'), str(r.get('id'))
+    # A third program narrower than the references declines a request with an unsupported answer.
+    if ((mode == 'decline-sighash' and op == 'sighash.legacy' and '-sign-' not in rid) or
+            (mode == 'decline-validate' and op == 'block.validate')):
+        return {'id': r['id'], 'ok': {'result': 'unsupported', 'reason': 'outside the stand-in'}}
     ok = resp.get('ok')
     if not isinstance(ok, dict):
         return resp
-    op, rid = r.get('op'), str(r.get('id'))
     if mode == 'digest' and op == 'sighash.legacy' and '-sign-' not in rid and 'digest_hex' in ok:
         ok['digest_hex'] = flip(ok['digest_hex'])
     if mode == 'signer' and op == 'sighash.legacy' and '-sign-' in rid:
@@ -292,6 +299,15 @@ def generated_checks(tmp, oracle, harness, signer):
           'generated: a verdict shared with both references fails the independent property')
     saved = summary['saved']
 
+    # Declined signing requests: no pair is compared, and the generated property, which reads every
+    # digest, is unavailable. The signing preflight stays compared.
+    summary, third, _ = generated_run(tmp, 'decline', oracle, harness, signer, harness, 'decline-sighash', both, cases)
+    found, row = properties(third), third.coverage.rows['sighash.legacy']['stream']
+    check(third.failure_count == 0 and set(found[GENERATED_PROPERTY]) == {'unavailable'} and
+          row['unsupported_capability'] > 0 and row['compared'] == 0 and
+          third.coverage.rows['sighash.legacy']['signer_digest']['compared'] > 0 and third.status(0) == 'partial',
+          f'generated: declined signing requests make the generated property unavailable ({found}, {row})')
+
     # A third response with `ok: null` fails the comparison and the property. The references still
     # complete every case and save each of their candidates.
     summary, third, _ = generated_run(tmp, 'null-ok', lean, core, signer, harness, 'null-ok', both, cases)
@@ -396,6 +412,16 @@ def rejection_checks(tmp, oracle, harness):
     summary, third, _ = rejection_run(tmp, 'twin', oracle, trap, trap, 'twin', cases)
     check(properties(third)[P['R4']].get('failed', 0) > 0 and rows_failed(third, 'block.validate', 'twin') > 0 and
           rows_failed(third, 'block.validate', 'stream') == 0, 'rejection: a changed twin fails R4 in the phase twin')
+
+    # Declined block.validate requests: R2 and R4 of those cases are unavailable, and nothing fails.
+    summary, third, _ = rejection_run(tmp, 'decline', oracle, trap, trap, 'decline-validate', cases)
+    found = properties(third)
+    row = third.coverage.rows['block.validate']['stream']
+    check(third.failure_count == 0 and summary['failures'] == 0 and row['unsupported_capability'] > 0 and
+          row['compared'] == 0 and found[P['R2']].get('unavailable', 0) > 0 and
+          set(found.get(P['R4'], {})) == {'unavailable'} and set(found[P['TEXT']]) == {'passed'} and
+          third.status(0) == 'partial',
+          f'rejection: declined block.validate requests make R2 and R4 of their cases unavailable ({found}, {row})')
 
     summary, third, log = rejection_run(tmp, 'subset', oracle, trap, trap, 'correct', cases,
                                         ops='block.header_sequence')

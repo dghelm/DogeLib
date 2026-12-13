@@ -333,9 +333,16 @@ def third_twins(third, sent: list[dict], ours: list[dict], core: list[dict], twi
             third.judge(req, a, b, answers[i], "twin", "snapshot twins")
         else:
             t = answers[i]
+            unsupported, declined_fault = third_program.declined(req, t)
+            if unsupported and declined_fault is None:
+                # The third program declines the changed request: no pair is compared.
+                third.record(req, "twin", third_program.Judgement("unsupported_capability"), "snapshot twins", {})
+                continue
             projected, fault, _ = third_program.project(req, t)
             error = projected.get("error")
-            if fault:
+            if unsupported:
+                failure = ("UNSUPPORTED", f"synthetic fault {i - twins}: {declined_fault}")
+            elif fault:
                 failure = ("THIRD_PROJECTION", f"synthetic fault {i - twins}: {fault}")
             elif (set(projected) != {"id", "error"} or not third_program.json_equal(projected["id"], req["id"])
                     or not isinstance(error, dict) or set(error) != {"kind", "message"}

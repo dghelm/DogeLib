@@ -763,6 +763,7 @@ Its adapter declares `compactsize.read` alone, gets the argument `--oracle-forma
 The comparator refuses `--rust-compactsize` together with `--third`.
 
 The mode keeps the old report. A disagreement of the adapter counts in its request set and in the total.
+The old report has no partial status, so an unsupported answer of the adapter fails the comparison.
 The driver prints no coverage table and writes no summary.
 A failed identity check or run of the adapter ends the comparison with its old message and no totals.
 
@@ -826,8 +827,18 @@ The comparison has three pairs:
   `block.subsidy` compares the subsidies alone.
 
 A request error of the third program on a declared operation is a failure.
-A Script `unsupported` result of the third program counts as `unsupported_capability` when the oracle's rule for unsupported results accepts it.
-It has no compared verdict.
+
+A third program can be narrower than the references, for example with a stricter decoder.
+It can then decline one request of any declared operation with an unsupported answer, which has one of two forms:
+
+- For `script.eval` and `script.verify_legacy`, a Script `unsupported` result that the oracle's rule for unsupported results accepts.
+- For every other operation, the response `{"id": N, "ok": {"result": "unsupported"}}`, with an optional string `reason` in `ok`.
+  The driver checks this form before the projection, so a field of optional metadata, such as `diagnostic`, makes the form fail.
+
+A well-formed unsupported answer counts as `unsupported_capability`.
+No pair is compared, and the request never passes.
+An unsupported answer of another form fails, with the code `SCRIPT_RESULT` for a Script operation and `UNSUPPORTED` for every other operation.
+In every phase and driver, a property that needs a declined answer is unavailable for that case, and never passed.
 When the oracle is unsupported and the third program gives a verdict, only `core_third` is compared, and the summary records that Lean gave no verdict.
 The same holds for a `block.validate` request on which the oracle gives the error `outside_model`.
 
@@ -836,10 +847,10 @@ The same holds for a `block.validate` request on which the oracle gives the erro
 - `composition`: the two calls of the Script corpus composition, with the program's own successful stack.
   When the oracle is unsupported on the first call, the second calls of Core and the third program are compared.
   Without `script.eval`, the composition property is unavailable.
-- `adapter_limits`: the documented adapter limits of a full run. The response must equal the expectation.
+- `adapter_limits`: the documented adapter limits of a full run. The response must equal the expectation, or decline the request.
 - `issuance`: with `--mainnet-blocks`, the `block.subsidy` requests of the issuance bound.
   The bound must hold on the total values of the program's own `block.validate` response.
-  Without `block.subsidy`, the bound of the third program is unavailable.
+  Without `block.subsidy`, or when the program declines a subsidy request of the bound, the bound of the third program is unavailable.
 
 The request count of a full run stays the count of the references.
 
@@ -853,7 +864,7 @@ A failure of a reference check still fails the run.
 | --- | --- | --- |
 | `compare_version_bits_walk.py` | `block.version_bits_state` | Each boundary of the walk, and each case of `--self-test`. The response must give both known states and equal both references. In the self-test it must also equal the expected states. The mode does not fetch headers. |
 | `compare_subsidy_seeds.py` | `block.subsidy` | Each batch, at both heights. The subsidies must equal those of both references. The redraw counts and the Boost release of the summary stay those of the references. |
-| `replay_blocks.py` | `block.validate`, `block.subsidy` | The replay request, and the subsidy requests of the issuance bound in the phase `issuance`. The bound must hold on the third program's own total values. Without `block.subsidy`, the bound is unavailable. |
+| `replay_blocks.py` | `block.validate`, `block.subsidy` | The replay request, and the subsidy requests of the issuance bound in the phase `issuance`. The bound must hold on the third program's own total values. Without `block.subsidy`, or when the third program declines a subsidy request, the bound is unavailable. |
 | `compare_range.py` | `block.validate` | The range request. The third program must also accept every block, and its records must have the SHA-256 of `expected.json`. The property `records of the recorded run` records the result. |
 | `run_range.py` | `block.check`, `block.validate` | The `block.check` request of each block in the phase `block_check`, and the range request. The range response must meet the checks of the Core pass. Every block is accepted, the start is that of the snapshot manifest, and the end digest and the block records are those of the pass. In E1 and E2 the CSV states must also agree. The property `checks of the pass` records the result. The third program does not get the `coins_db` arguments of the harness. |
 | `snapshot_range.py` | `block.validate` | The range request, each changed snapshot in the phase `snapshot_faults` and each small request with its coins in a snapshot in the phase `twin`. The range response must meet the checks of the range, recorded in the property `checks of the range`. The pass of the harness and the requests with `coins_in_memory` are not sent. |
@@ -875,7 +886,9 @@ The comparisons of the conformance corpus and of the negative corpus ([docs/conf
 | `negative_corpus.py compare` | `block.validate`, `block.header_sequence` | The requests of each group whose operation the third program declares, in one process, in the phase `group`. Each case must give the reason, the score and the code of its site, as property R2 requires of the harness, in the property `sites of the cases`. The case checker must pass on the third program's results against the harness's results, in the properties `case checker` and `case checker, verdict only`. The field `omitted_groups` of the workload lists each group whose operation the third program does not declare. |
 
 The checks of the results also run when a response failed its comparison, so a wrong field fails each check that reads it.
-They do not run when a response has no `ok` object, and their properties are then unavailable.
+They do not run when a response has no `ok` object or the third program declined its request, and their properties are then unavailable.
+The site of a declined case is unavailable too.
+
 The third program's results go to their own files, `third-results.jsonl` of the range and `results/<group>.third.jsonl` of the work directory.
 The expected results, `compare.json` and the records of `tests/generators.toml` stay those of the references.
 `conformance.py compare` refuses `--write-expected` with a third program, with exit status 2.
@@ -896,7 +909,7 @@ When the budget ends before every case, the property `campaign workload` is unav
 | Campaign | Operations | Third-program checks |
 | --- | --- | --- |
 | `existing` | `sighash.legacy`, `script.verify_legacy` | Each request in the phase `stream`. |
-| `generated` | `sighash.legacy`, `script.verify_legacy` | The digests of the signing preflight in the phase `signer_digest`, after the signer and both references agree on them. Then the requests of each case in the phase `stream`. The property `generated property` checks each signing digest and the spend's verdict of the case on the third program's responses, as it checks each reference. The property `preimage relation` applies only when the program supplies `preimage_hex` on each signing request of the case. Without an operation of the case, or without a compared response to each of its requests, both properties of the case are unavailable. |
+| `generated` | `sighash.legacy`, `script.verify_legacy` | The digests of the signing preflight in the phase `signer_digest`, after the signer and both references agree on them. Then the requests of each case in the phase `stream`. The property `generated property` checks each signing digest and the spend's verdict of the case on the third program's responses, as it checks each reference. The property `preimage relation` applies only when the program supplies `preimage_hex` on each signing request of the case. Without an operation of the case, or without a compared response to each of its requests, both properties of the case are unavailable. A declined signing request also makes both unavailable. A declined spend keeps them, and the property then does not check the spend's verdict, as for a reference. |
 | `rejection` | `tx.check`, `block.check`, `block.contextual_check`, `block.contextual_check_body`, `block.validate`, `block.header_sequence` | The requests of each batch in the phase `stream`, and the twins of R3 and R4 in the phase `twin`. A twin with `coins_file` runs alone. The checks of the references then apply to the third program's own responses. They are R2 on each directed case, and on each header case the score and code of its site ([design record 0013](design/0013-rejection-paths.md), section 3.2). They also include R3 against the expected results, and R3 and R4 between a case and its twins. |
 
 In the rejection search, a request that both references refuse by a rule of the argument domain counts as `reference_excluded`.
@@ -926,6 +939,8 @@ compared  = passed + failed
 
 `unsupported_operation` counts requests of an operation that `--third-ops` does not declare.
 `not_run` counts requests after a failed handshake or a failed run of the program.
+`unsupported_capability` counts requests that the third program declined with a well-formed unsupported answer ([comparison](#comparison)).
+Such a request shows nothing about the third program on that request.
 Each pair has its own counts of compared, passed and failed requests, and the pairs overlap.
 A declared operation that the workload does not hold has a row of zeros, which is not evidence for it.
 
@@ -957,9 +972,12 @@ The stand-in answers the projection of the harness, so the test checks the compa
 
 `scripts/test_third_drivers.py` tests four of the validation drivers in the same way.
 Its replay and range cases cut heights 0 to 100 from the released fixture of heights 0 to 10,000.
+
 `scripts/test_third_ranges.py` tests `run_range.py` and `snapshot_range.py` with the Core harness.
 It runs the pass of the harness to height 9,200, and both drivers on heights 9,001 to 9,200 from the snapshot at 9,000.
-It also runs step 7 of `snapshot_range.py` alone, where a stand-in changes only the responses to the changed synthetic snapshots.
+It also runs step 7 of `snapshot_range.py` alone.
+There a stand-in changes only the responses to the changed synthetic snapshots, and another stand-in declines every request.
+
 `scripts/test_third_corpus.py` tests the two corpus drivers with stand-ins for all three programs, on a made range and two made groups.
 
 `scripts/test_third_campaigns.py` tests the campaigns with the oracle and the harness, and a stand-in third program that forwards each request to one of them.
@@ -967,3 +985,8 @@ It runs `campaign.py run` on 40 existing requests.
 It runs the generated campaign in its own process on 40 generated plans.
 The rejection campaign runs there on the directed cases that need neither the signer nor a derived state.
 The twins of its rejection cases are those of R4 on made blocks. It has no case of R3, which needs a derived state.
+
+`scripts/test_third_program.py`, `scripts/test_third_drivers.py`, `scripts/test_third_corpus.py` and `scripts/test_third_campaigns.py` also have stand-ins that decline some requests of an operation that is not a Script operation.
+The declined requests count as `unsupported_capability`, the status is `partial`, and each property that needs a declined answer is unavailable.
+In `scripts/test_third_program.py` and `scripts/test_third_corpus.py`, a declined request of another form fails.
+In `scripts/test_third_program.py`, a run where every request is declined fails with no compared result.

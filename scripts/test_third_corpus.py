@@ -14,13 +14,16 @@ block cases and a group of header cases, with made expectations of their sites.
   third program, and the results checker fails on the changed record. Without `block.validate`
   the run fails with no compared result. `--write-expected` with a third program is an error.
   SIGTERM to the command while the third program or a reference stalls ends the run with the
-  summary, and no stand-in remains.
+  summary, and no stand-in remains. A declined range request counts as `unsupported_capability`,
+  its checks are unavailable and the run is partial. A declined request of another form fails.
 - `negative_corpus.py compare`: a correct third program passes with complete coverage. A changed
   reason fails the site and the ordinary checker, and the checker with `--verdict-only` passes.
   A changed change digest, a changed number of coins at the end and a missing block record fail
   both modes. A changed rejected position of a header case fails the site and the checker. Without
   `block.validate` the block group is listed as omitted and the run is partial. Without either
-  operation the run fails with no compared result. A third program that does not answer fails at
+  operation the run fails with no compared result. A declined case counts as
+  `unsupported_capability`, its site and the checkers of its group are unavailable and the run is
+  partial. A declined case of another form fails. A third program that does not answer fails at
   the time limit, and no stand-in remains.
 
 The comparison of the groups also checks that every site of the corpus has a case (section 8.4 of
@@ -89,6 +92,11 @@ for line in sys.stdin:
         continue
     if MODE == "stall":
         time.sleep(120)
+    if ROLE == "third" and MODE in ("decline", "decline-bad") and request["op"] == "block.validate" and (
+            request["id"] == "range" or request["id"].split("-")[1:2] == ["1"]):
+        ok = {"result": "unsupported", "reason": "made" if MODE == "decline" else 5}
+        print(json.dumps({"id": request["id"], "ok": ok}), flush=True)
+        continue
     ok = range_answer(request) if "blocks_file" in request else group_answer(request)
     if ROLE == "oracle":
         if request["op"] == "block.header_sequence":
@@ -277,6 +285,12 @@ def test_conformance(scratch: Path) -> None:
     case("a changed start digest", "start", "block.validate", 1,
          lambda s: s.get("status") == "failed" and {"BLOCK_VALIDATE", "RESULTS"} <= codes(s)
          and prop(s, "results checker") == {"failed": 1}, use_recorded=False)
+    case("a declined range request", "decline", "block.validate", 0,
+         lambda s: s.get("status") == "partial" and s.get("compared") == 1 and not codes(s)
+         and s["operations"]["block.validate"]["unsupported_capability"] == 1
+         and prop(s, "results checker") == {"unavailable": 1} and prop(s, "records of the recorded run") == {"unavailable": 1})
+    case("a declined range request of another form", "decline-bad", "block.validate", 1,
+         lambda s: s.get("status") == "failed" and "UNSUPPORTED" in codes(s))
     case("no block.validate", "none", "header.hash", 1,
          lambda s: "THIRD_EMPTY" in codes(s)
          and s["operations"]["block.validate"]["unsupported_operation"] == 2
@@ -360,6 +374,13 @@ def test_negative(scratch: Path) -> None:
     case("a changed rejected position", "position", both, 1,
          lambda s: {"SITE", "RESULTS"} <= codes(s) and prop(s, "sites of the cases").get("failed") == 1
          and prop(s, "case checker").get("failed") == 1)
+    case("a declined case", "decline", both, 0,
+         lambda s: s.get("status") == "partial" and s.get("compared") == 4 and not codes(s)
+         and s["operations"]["block.validate"]["unsupported_capability"] == 1
+         and prop(s, "sites of the cases") == {"passed": 4, "unavailable": 1}
+         and prop(s, "case checker") == {"passed": 1, "unavailable": 1})
+    case("a declined case of another form", "decline-bad", both, 1,
+         lambda s: s.get("status") == "failed" and "UNSUPPORTED" in codes(s))
     case("no block.validate", "none", "block.header_sequence", 0,
          lambda s: s.get("status") == "partial" and s["workload"].get("omitted_groups") == ["made-blocks"]
          and s["operations"]["block.validate"]["unsupported_operation"] == 3

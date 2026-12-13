@@ -18,6 +18,9 @@ the expected exit status, failure code and summary.
    process.
 2. snapshot_range.py runs heights 9,001 to 9,200 from the snapshot at 9,000, with two blocks in
    each changed-snapshot case. The later cases reuse the pass of the first.
+
+Step 7 of snapshot_range.py also runs alone, with stand-ins that change the responses to the
+changed synthetic snapshots, and with one that declines every request.
 """
 
 import json
@@ -194,7 +197,7 @@ def twin_cases(tmp: pathlib.Path, oracle: str, harness: pathlib.Path) -> None:
     import third_program
     os.environ["THIRD_STUB_OPS"] = "block.validate"
 
-    def one(mode, failing):
+    def one(mode, failing, declined=False):
         parser = argparse.ArgumentParser()
         third_program.add_arguments(parser)
         args = parser.parse_args(["--third", program(tmp, mode, oracle), "--third-format", LABEL,
@@ -205,7 +208,11 @@ def twin_cases(tmp: pathlib.Path, oracle: str, harness: pathlib.Path) -> None:
             twins, faults = snapshot_range.run_twins(oracle, str(harness / "core-oracle"), 600, lambda text: None, third)
         counts = third.coverage.row("block.validate", "twin")
         problem = None
-        if counts["compared"] != twins + faults:
+        if declined:
+            # Every request declined, also those whose expectation is a request error.
+            if counts["unsupported_capability"] != twins + faults or counts["compared"] or third.failures:
+                problem = f"declined requests: {counts}, {third.failures}"
+        elif counts["compared"] != twins + faults:
             problem = f"{counts['compared']} compared of {twins + faults}: {counts}"
         elif failing and not (0 < counts["failed"] <= faults and counts["passed"] >= twins and third.failures):
             problem = f"the changed responses passed: {counts}, {third.failures}"
@@ -219,6 +226,12 @@ def twin_cases(tmp: pathlib.Path, oracle: str, harness: pathlib.Path) -> None:
     one("snapshot_fault_start_only", True)
     # A request error may have any message where the expectation is any request error.
     one("snapshot_fault_message", False)
+    # A third program that declines every request: no pair is compared, and nothing fails.
+    os.environ["THIRD_DECLINE_OPS"] = "block.validate"
+    try:
+        one("third_declines_all", False, declined=True)
+    finally:
+        del os.environ["THIRD_DECLINE_OPS"]
 
 
 def main() -> int:
@@ -238,7 +251,7 @@ def main() -> int:
         twin_cases(tmp, oracle, harness)
         range_cases(tmp, oracle, harness, fixture / "blocks.bin")
         snapshot_cases(tmp, oracle, harness, fixture)
-    print(f"9 cases, {time.monotonic() - started:.0f} s")
+    print(f"10 cases, {time.monotonic() - started:.0f} s")
     print(f"{len(FAILURES)} failures")
     return 1 if FAILURES else 0
 

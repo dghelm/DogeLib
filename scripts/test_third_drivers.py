@@ -53,7 +53,8 @@ def check(condition: bool, message: str) -> None:
 def stub(role: str, mode: str, oracle: str, arguments: list[str]) -> int:
     """Answer each request line with the oracle's response, in the projection of `role`.
 
-    Modes of the third program: `none`, `value` (one subsidy one coin higher, once), `redraws`
+    Modes of the third program: `none`, `value` (one subsidy one coin higher, once), `decline` (an
+    unsupported answer to the first `block.subsidy` request), `redraws`
     (keeps the oracle's redraws), `bad_redraws` (a malformed redraws field), `hang` (no answer
     to `block.subsidy`), `trailing` (one more line after the last answer to `block.subsidy`) and
     `vanish` (the executable removes itself after `oracle.version`, the end of the handshake, so no
@@ -80,6 +81,9 @@ def stub(role: str, mode: str, oracle: str, arguments: list[str]) -> int:
                 ok["boost_version"] = "1.70.0"
             elif mode != "redraws":
                 del ok["redraws"]
+        if role == "third" and mode == "decline" and not changed and ok.get("subsidies"):
+            response = {"id": response["id"], "ok": {"result": "unsupported", "reason": "outside the stand-in"}}
+            changed = True
         if role == "third" and mode == "value" and not changed and ok.get("subsidies"):
             ok["subsidies"][0] = str(int(ok["subsidies"][0]) + 100000000)
             changed = True
@@ -215,6 +219,10 @@ def subsidy_cases(tmp: pathlib.Path, oracle: str) -> list:
          else f"counts {row(d, op)}")
     case("wrong subsidy", "value", op, 1, "SUBSIDY", "failed",
          lambda d: None if row(d, op)["failed"] == 1 and row(d, op)["passed"] == 1 else f"counts {row(d, op)}")
+    case("declined batch", "decline", op, 0, None, "partial",
+         lambda d: None if (row(d, op)["unsupported_capability"] == 1 and row(d, op)["passed"] == 1
+                            and row(d, op)["pairs"]["core_third"]["compared"] == 1)
+         else f"counts {row(d, op)}")
     case("redraws", "redraws", op, 0, None, "complete",
          lambda d: None if d["operations"][op].get("metadata", {}).get("redraw_cases") == 2 * 65536
          else f"metadata {d['operations'][op].get('metadata')}")
@@ -368,12 +376,12 @@ def block_cases(tmp: pathlib.Path, oracle: str, source: pathlib.Path) -> list:
     def property_state(document, name):
         return [(p["state"], p["count"]) for p in document["properties"] if p["name"] == name]
 
-    def replay(name, mode, ops, status, code, third_status, test):
+    def replay(name, mode, ops, status, code, third_status, test, env=None):
         third = program(tmp, "batch", mode, "third", oracle)
 
         def function():
             result, document = run("replay_blocks.py", ["--output", str(tmp / f"replay-{name}"), oracle, core,
-                                                        str(fixture)], tmp / f"replay-{name}.json", ops, third)
+                                                        str(fixture)], tmp / f"replay-{name}.json", ops, third, env=env)
             problem = expect(result, document, status, code, third_status) or test(document)
             return f"replay {name}: {problem}" if problem else None
         function.__name__ = f"replay_{name}"
@@ -390,6 +398,13 @@ def block_cases(tmp: pathlib.Path, oracle: str, source: pathlib.Path) -> list:
            else f"summary {d['operations']} {d['properties']}")
     replay("wrong subsidy", "third_subsidy", both, 1, "SUBSIDY", "failed",
            lambda d: None if property_state(d, "issuance bound") == [("failed", 1)] else f"properties {d['properties']}")
+    # Declined subsidy requests: the bound needs them, so it is unavailable, and nothing fails.
+    replay("declined subsidies", "third_declines_all", both, 0, None, "partial",
+           lambda d: None if (property_state(d, "issuance bound")[0][0] == "unavailable"
+                              and row(d, validate_op)["passed"] == 1
+                              and row(d, subsidy, "issuance")["unsupported_capability"] > 0
+                              and not row(d, subsidy, "issuance")["compared"])
+           else f"summary {d['operations']} {d['properties']}", env={"THIRD_DECLINE_OPS": subsidy})
     replay("no subsidy operation", "none", validate_op, 0, None, "partial",
            lambda d: None if (property_state(d, "issuance bound")[0][0] == "unavailable"
                               and row(d, subsidy, "issuance")["unsupported_operation"] > 0)

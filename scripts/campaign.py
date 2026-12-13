@@ -247,6 +247,12 @@ def third_property(third, case, judged, offset):
     if any(entry is None or entry[0].outcome not in ('compared', 'unsupported_capability') for entry in entries):
         third_unavailable(third, [case], 'a request of the case has no compared third result')
         return
+    # The property reads every signing digest. Only an unsupported Script verdict of the spend keeps
+    # the group, as it does for the references: the verdict is then not checked.
+    if any(entry[0].outcome == 'unsupported_capability' and r['op'] not in third_program.SCRIPT_OPERATIONS
+           for r, entry in zip(requests, entries)):
+        third_unavailable(third, [case], f'{third.name} declined a request of the case')
+        return
     raw = [entry[1] for entry in entries]
     context = f"generated case {case['case_index']}"
     try:

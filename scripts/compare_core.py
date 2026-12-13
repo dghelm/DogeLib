@@ -1151,11 +1151,20 @@ def compare_adapter_limits(oracle, harness, timeout, third=None):
                 third.coverage.count(request["op"], "adapter_limits", "not_run")
             else:
                 t = answers[i]
-                pairs = {"lean_third": json_equal(t, a), "core_third": json_equal(t, b)}
-                failure = None
-                if not json_equal(t, {"id": request["id"], **expected}):
-                    failure = ("MISMATCH", f"{request['id']}: the third program disagrees with the documented expectation")
-                judgement = third_program.Judgement("compared", pairs, failure)
+                unsupported, fault = third_program.declined(request, t)
+                if unsupported and fault is None:
+                    # The third program declines the request: no pair is compared.
+                    judgement = third_program.Judgement("unsupported_capability")
+                else:
+                    pairs = {"lean_third": json_equal(t, a), "core_third": json_equal(t, b)}
+                    failure = None
+                    if fault:
+                        code = ("SCRIPT_RESULT" if request["op"] in third_program.SCRIPT_OPERATIONS
+                                else "UNSUPPORTED")
+                        failure = (code, f"{request['id']}: {third.name}: {fault}")
+                    elif not json_equal(t, {"id": request["id"], **expected}):
+                        failure = ("MISMATCH", f"{request['id']}: the third program disagrees with the documented expectation")
+                    judgement = third_program.Judgement("compared", pairs, failure)
                 third.record(request, "adapter_limits", judgement, "Script adapter limits",
                              {"oracle": a, "core": b, third.name: t})
     return failures
@@ -1356,6 +1365,11 @@ def stream_third(third, requests, owner, sent, ours, core, timeout, legacy=False
             continue
         t = answers[i]
         judgement = third_program.judge(req, a, b, t, compare, third.name)
+        if legacy and judgement.outcome == "unsupported_capability":
+            # The report of a legacy mode has no partial status, so a declined request fails there.
+            judgement = third_program.Judgement("compared", {"lean_third": False, "core_third": False},
+                                                ("UNSUPPORTED", f"{third.name} declined the request, "
+                                                                "which the legacy mode cannot report"))
         judgements[i] = judgement
         third.record(req, "stream", judgement, name, {"oracle": a, "core": b, third.name: t}, report=not legacy)
         if op == "block.validate":

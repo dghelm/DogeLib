@@ -5,7 +5,8 @@ Two Lean definitions derive the context of a block in a chain.
 The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it from the chain view of a run.
 `adapterRun_eq_validateChain` (in `DogeLib.Block.Exports.Proofs.ChainAdapter`) relates the two for a run from the genesis block with `check_pow` true.
 `validateChain` then accepts the blocks that the adapter accepted, with the same tip and coin set ([SOUNDNESS](soundness/blocks.md#the-adapter-of-blockvalidate-and-validatechain)).
-No theorem relates the version-bits states of the two, which the made views below compare.
+`adapterRun_states_eq_bounded` (in `DogeLib.Block.Exports.Proofs.ChainAdapterStates`) relates the version-bits states of the two on such a run.
+The made views below also compare chains that no such run reaches: views with signals, and views above an anchor.
 
 The test program `chain-adapter-compare` runs both on the same input and compares what they derive.
 Its source is `tests/ChainAdapter.lean`.

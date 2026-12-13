@@ -37,6 +37,7 @@ The implementation never becomes the specification.
 | `DogeLib` | The specification | On |
 | `Proofs` | Properties, rooted at each layer's `Proofs` tree | Off |
 | `Exports` | The oracle, `dogelib-oracle`, and later binding-facing code | Off: with it on, Lake reports a build cycle, because the library contains the executable's root module |
+| `ExportProofs` | Theorems that relate code of `Exports` to the specification, rooted at `DogeLib.Exports.Proofs` and each `Exports.Proofs` tree. It holds the theorems about the adapter of `block.validate` and `validateChain`. | Off |
 | `Proposals` | Proposed revisions of the baseline and the framework that states them, rooted at `DogeLib.Proposals` | Off |
 | `ProposalProofs` | Properties of the proposed revisions, rooted at `DogeLib.Proposals.Proofs` and each proof tree under `DogeLib/Proposals/` | Off |
 | `ProposalExports` | The operations of the proposal executable, `dogelib-proposal-oracle`, rooted at `DogeLib.Proposals.Exports` | Off |
@@ -63,6 +64,8 @@ Neither optional package imports the other.
 The root DogeLib package has no Lake dependencies.
 The specification, `Proofs` and `Exports` import neither dependency and no module of an optional package, and neither do `Proposals`, `ProposalProofs` and `ProposalExports`.
 The specification, `Exports` and `ProposalExports` import no module of a proof library.
+`Proofs` and `ProposalProofs` import no module of an export library, so a project that imports `DogeLib.Proofs` gets no IO adapter.
+A theorem about export code is in `ExportProofs`, which imports the specification, `Proofs` and `Exports`, and which neither of them imports.
 `scripts/CheckImportBoundaries.lean` checks those transitive import boundaries.
 Heavy mathematical and probabilistic dependencies stay outside the specification.
 
@@ -72,6 +75,7 @@ Heavy mathematical and probabilistic dependencies stay outside the specification
 DogeLib/<Layer>/<Module>             the specification
 DogeLib/<Layer>/Proofs/<Module>      theorems about it
 DogeLib/<Layer>/Exports/             the oracle adapter for that layer
+DogeLib/<Layer>/Exports/Proofs/      theorems that relate that adapter to the specification
 DogeLib/Exports/                     the oracle entry point and its shared JSON code
 DogeLib/Proofs/                      the theorem tags, shared by every proof tree
 Refinement/                         optional Lake package

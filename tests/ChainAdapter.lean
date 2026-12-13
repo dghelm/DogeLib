@@ -5,7 +5,7 @@ import DogeLib.Script.CoreVerifier
 /-!
 # `validateChain` and the adapter of `block.validate` on the same input
 
-No theorem relates the two Lean definitions that derive the context of a block in a chain.
+Two Lean definitions derive the context of a block in a chain.
 `validateChain` (in `DogeLib.Block.ValidateChain`) derives it from a block index.
 The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it from the chain view of a run.
 This program runs both on the same input and compares what they derive.

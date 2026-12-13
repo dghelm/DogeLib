@@ -3,12 +3,15 @@
 Two Lean definitions derive the context of a block in a chain.
 `validateChain` (in `DogeLib.Block.ValidateChain`) derives it from a block index.
 The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it from the chain view of a run.
-No theorem relates the two ([SOUNDNESS](soundness/blocks.md#what-the-theorems-do-not-say)).
+`adapterRun_eq_validateChain` (in `DogeLib.Block.Exports.Proofs.ChainAdapter`) relates the two for a run from the genesis block with `check_pow` true.
+`validateChain` then accepts the blocks that the adapter accepted, with the same tip and coin set ([SOUNDNESS](soundness/blocks.md#the-adapter-of-blockvalidate-and-validatechain)).
+No theorem relates the version-bits states of the two, which the made views below compare.
 
 The test program `chain-adapter-compare` runs both on the same input and compares what they derive.
 Its source is `tests/ChainAdapter.lean`.
 The program gives finite evidence about the inputs that it reads.
-It is not a theorem, and it does not run Dogecoin Core.
+It came before the theorem, and it still tests what the theorem does not state: the states of the made views and the fields of the contexts.
+It does not run Dogecoin Core.
 
 ## Commands
 

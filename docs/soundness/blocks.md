@@ -616,11 +616,62 @@ By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `vers
 ### What the theorems do not say
 
 - **A supplied state.** No theorem shows that a start state with an index, a coin set, a tip and supplied version-bits states is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone, which has no supplied version-bits state.
-- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state. No theorem relates that adapter to `validateChain`, and no request runs `validateChain`. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
+- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state, and no request runs `validateChain`. [`adapterRun_eq_validateChain`](#the-adapter-of-blockvalidate-and-validatechain) relates that adapter to `validateChain` for a run from the genesis block. No theorem relates the two for a request with a supplied `chain`, or the version-bits states that the adapter reports. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
 - **Core.** The evidence for these definitions is their composition of compared parts and the four known answers of `lake test`. No comparison runs Core on a chain against them.
 - **Proofs.** A proof uses `validateChainStep_ok_iff` or the parametrized `validateChainStepWith`. A proof that makes the kernel evaluate the genesis test of a step on a concrete state fails after minutes, as for [`validateBlock`](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps).
 
 By `#print axioms` with Lean `v4.36.0`, `chainContext_inactive`, `validateChainStep_ok_iff`, `validateChain_ok_steps`, `validateChainStep_inputs_checked`, `validateChain_genesis_inactive` and `validateChain_ok_inactive` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+## The adapter of `block.validate` and `validateChain`
+
+The oracle answers `block.validate` with an adapter, `validateStep` of `DogeLib.Block.Exports.Validate`.
+The adapter keeps a chain view, a coin set, a tip and the hash of the BIP34 ancestor.
+It derives the context of each block from them.
+`validateChain` derives the context from a block index.
+The theorems of `DogeLib.Block.Exports.Proofs.ChainAdapter` relate the two.
+They are in the library `ExportProofs`, which `DogeLib.Proofs` does not import.
+
+`adapterRun` is the function that the theorems describe.
+It runs `validateStep` on each byte string of a list in order, and stops after a step that sets `outOfDomain`.
+It returns the last run with the blocks that it accepted.
+A step accepted its block when the view of its run has one entry more.
+`emptyRun` is the first run of a request with an empty `chain`, no coins and no `version_bits_heights` (`validateStart_emptyRun`).
+With `version_bits_heights` the first run differs from `emptyRun` in the field `versionBitsStates` alone, and the theorems are stated for `emptyRun`.
+
+- `adapterRun_eq_validateChain`: take a run of `adapterRun` from `emptyRun` with `check_pow` true. Suppose that no two accepted blocks have the same header hash, and that each accepted block with the genesis hash has version 1. Then `validateChain` accepts the blocks that the adapter accepted, from `ChainState.empty`, with a state that `AdapterRel` relates to the last run. The tips are equal and the coin sets are equal.
+- `adapterRun_first_rejection`: take such a run that accepted every block, and one more step that does not accept its block. Then `validateChain` accepts the blocks of the run, and returns an error at the position of the next block.
+- `validateStep_accepted` and `validateStep_not_accepted` state the same for one step on a related state and run.
+- `blockValidateWith_run_eq_adapterRun`: the loop of `blockValidateWith` over `blocks_hex` returns `validateResult` of the last run of `adapterRun`, when each entry is hexadecimal bytes.
+- `validateStep_fileHeight`: a step with the height of a `blocks_file` record that returns a run returns the same run without the height.
+- `validateStart_emptyRun`: on a request with an empty `chain`, no coins and no `version_bits_heights`, a first run of `validateStart` is `emptyRun`.
+
+`validateChain` runs with `coreVerifier`, `fCheckPOW` true, the Merkle flag and the adjusted time of the request, and checkpoints disabled.
+`AdapterRel` also says that the view of the run is the whole chain of the tip's entry in the index.
+The index has no failed entry.
+
+### Why the hypotheses are there
+
+- **`check_pow` true.** `acceptBlockHeader` checks the proof of work for both values of `fCheckPOW`. With `check_pow` false the adapter can accept a block that `validateChain` rejects.
+- **Distinct header hashes of the accepted blocks.** For a known hash, `acceptBlockHeader` keeps the old entry, and the adapter adds a view entry. The hypothesis is about the accepted blocks alone. A rejected block leaves the tip unchanged, so a request can hold a block with a changed transaction and then the real block with the same header, and the theorem covers it. Among the accepted blocks, each block after the first names the block before it. Two of them with one hash and equal headers would lead down to a later block with the genesis hash, for which the adapter gives no run. So the hypothesis excludes only two different headers with one hash.
+- **Version 1 for an accepted block with the genesis hash.** As in `validateChain_genesis_inactive`, the step tests the hash alone.
+- **The empty run.** A supplied `chain` has no index behind it.
+
+### What the theorems do not say
+
+- **A request that the adapter does not answer.** When a step returns an error, the adapter gives no run, and the theorems say nothing. Examples are `first_period`, `outside_model`, `file_height`, `not_linked` and a block that does not decode.
+- **A supplied start.** The recorded runs of `block.validate` from the genesis block are in the domain: heights 0 to 10,000 and the replay to height 145,000. The ranges from a snapshot, the conformance corpus and the negative corpus supply a `chain` and coins, and no theorem covers them ([issue 292](https://github.com/dghelm/DogeLib/issues/292)).
+- **The version-bits states.** The proofs use only that both sides give `validateBlock` an inactive CSV and SegWit state. No theorem says that the states that the adapter reports in `version_bits_states` are those of `chainContext`.
+- **The error.** At a block that the adapter rejects, `validateChain` returns an error, which need not be the adapter's: `acceptBlockHeader` can fail first.
+- **The file loop and the response.** `validateFileRun` is `IO` code. A known answer of `lake test` runs it, the loop over `blocks_hex` and `adapterRun` on one accepted and one rejected block, and requires one response. No theorem is about the records or the digests of the response.
+- **Core.** The theorems relate two Lean definitions. They add no evidence that either agrees with Core.
+
+The step of the adapter has the stages `stepLink`, `runStates`, `stepContext`, `stepBlock` and `stepRecord`.
+`validateStepWith` has the genesis hash of the link test as a parameter.
+`validateStep` is `validateStepWith` at the hash of mainnet.
+The stages run the tests of the step in one fixed order, and the hook of a request runs before `validateBlock`.
+The oracle tests and the Core comparison of CI run the adapter in this form.
+
+By `#print axioms` with Lean `v4.36.0`, `adapterRun_eq_validateChain`, `adapterRun_first_rejection`, `validateStep_accepted`, `validateStep_not_accepted`, `blockValidateWith_run_eq_adapterRun`, `validateStep_fileHeight` and `validateStart_emptyRun` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## `validateBlock_branch_input`: a Merkle branch to a validated block
 

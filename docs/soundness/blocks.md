@@ -541,17 +541,19 @@ By `#print axioms`, `validateBlock_ok_iff` depends on `propext`, `Classical.choi
 `validateBlock` takes the chain view, the height and the version-bits states as supplied values.
 `validateChain` derives them from the block index of [design record 0008](../design/0008-header-sequence-validation.md), which the header of each accepted block extends.
 
-A state has the index, the coin set after the last block, and the hash of that block, the *tip*.
+A state has the index, the coin set after the last block, the hash of that block, the *tip*, and the supplied version-bits states.
+No step changes the supplied states, and `ChainState.empty` has none.
 One step, `validateChainStep`, has four parts:
 
 1. The block is linked. Its `hashPrevBlock` is the tip. A state without a tip takes only a block with the hash of the mainnet genesis block.
 2. `acceptBlockHeader` accepts the header on the index.
-3. `chainContext` derives the context of `validateBlock` from the index before the step.
+3. `chainContext` derives the context of `validateBlock` from the index before the step and the supplied version-bits states.
 4. `validateBlock` accepts the block with that context, on the coin set of the state.
 
 `chainContext` takes the view and the last checkpoint as `acceptBlockHeader` does (`ancestorView`, `lastCheckpointInIndex`).
 The median time past is that of the view, and the BIP34 ancestor is `ancestorHashAt` at height 1,034,383.
-The CSV and SegWit states are `versionBitsStateInIndex`: the full walk `versionBitsStateFull` over the index entries from height 0.
+The CSV and SegWit states are [`versionBitsStateBounded`](#the-bounded-version-bits-walk): Core's `GetStateFor` on the index, with the supplied states of the chain state.
+On an index that reaches height 0, with no supplied state, they are the states of the full walk `versionBitsStateInIndex` (`versionBitsStateBounded_eq_full`).
 
 ### The theorems
 
@@ -585,22 +587,26 @@ A supplied state is *correct* for an index (`CacheCorrect`) when it is `versionB
 - `versionBitsStateBounded_eq_full`: take a well-formed index and an entry whose chain reaches height 0. The bounded walk with no supplied state is `versionBitsStateInIndex`, the full walk. `versionBitsStateBounded_eq_full_of_cache` states the same for each correct cache.
 - `versionBitsStateBounded_extends`: let each entry of an index be an entry of a second, well-formed index, in which the chain of the predecessor reaches height 0. Let each supplied state be correct for the second index. If the bounded walk on the first index gives a state, that state is `versionBitsStateInIndex` on the second index.
 - `versionBitsStateBounded_not_active`: on a well-formed quiet index, the bounded walk with no supplied state has a value, and the value is not `ACTIVE`.
+- `versionBitsStateBounded_isSome_of_cached`: take a well-formed index and an entry. Let `ancestorHashAt` find its ancestor at the height of a period boundary, and let a state be supplied under the hash of that ancestor. Then the bounded walk has a value. The index can end at an anchor at that boundary or below it.
 
 The first two hold for every deployment, with no condition on the versions or the times of the entries.
 The first index of the extension theorem can end at an anchor and need not be well formed.
-The theorem says nothing when the walk gives `none`, and nothing about a supplied state that is not correct.
+The extension theorem says nothing when the walk gives `none`, and nothing about a supplied state that is not correct.
+`versionBitsStateBounded_isSome_of_cached` says that the walk has a value, and not which one.
 It relates the bounded walk to the full walk of DogeLib, and no theorem relates either walk to Core's code.
 
-`chainContext` does not use the bounded walk, so `validateChain` does not change.
+`chainContext` takes the bounded walk, with the supplied states of the chain state.
 The walk keeps no result.
 From a boundary at or after the start time, each call visits every boundary back to the base.
 Each lookup in the index reads a list.
 
-By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `versionBitsStateBounded_eq_full_of_cache`, `versionBitsStateBounded_extends` and `versionBitsStateBounded_not_active` depend on `propext`, `Classical.choice` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `versionBitsStateBounded_eq_full_of_cache`, `versionBitsStateBounded_extends`, `versionBitsStateBounded_not_active` and `versionBitsStateBounded_isSome_of_cached` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ### Properties of the model
 
-- **The index must reach the genesis block for the version-bits walk.** Core's `GetStateFor` walks back only to the latest period boundary whose median time is below the start time (D102, lines 36 to 51). `versionBitsStateInIndex` walks to height 0. Where the chain of the predecessor ends at an anchor, `chainContext` returns the adapter error `versionBitsBelowAnchor`. So a chain above an anchor needs an index with the headers down to the genesis block. The coin set can start at the anchor. The same holds for the BIP34 ancestor, with `bip34AncestorBelowAnchor`.
+- **The version-bits walk above an anchor.** `versionBitsStateBounded` walks back as Core's `GetStateFor` does (D102, lines 36 to 51). It stops at a boundary with a supplied state, at a boundary whose median time is below the start time, or below the first period. Where the walk reads an entry that the index lacks, `chainContext` returns the adapter error `versionBitsBelowAnchor`. A chain above an anchor then needs a supplied state at a boundary that the index has, with every entry above it (`versionBitsStateBounded_isSome_of_cached`). The coin set can start at the anchor. For the BIP34 ancestor, an index that lacks the entry gives `bip34AncestorBelowAnchor`.
+- **The supplied states are trusted.** A supplied version-bits state is an input, as the chain work of an anchor is. No definition checks it, and a state that is not the chain's gives the context of that state. `versionBitsStateBounded_extends` states what a correct one gives: the state of the full walk on each complete index that contains the anchored one. This trust is of the kind that *A supplied state* below describes, and the specification assumes nothing about the entries below an anchor.
+- **The walk keeps no result.** Core's `GetStateFor` writes each state that it computes into its cache. The walk reads the supplied states and writes none. So each block past the start time of a deployment walks back to the base again, and each lookup in the index reads a list. The measured time of `validateChainStep` to height 2,000 is lower than with the full walk, and those heights are all below the first boundary ([the comparison](../chain-adapter.md#a-recorded-run)). No run past the CSV start time was measured.
 - **The header checks run more often than in Core.** `acceptBlockHeader` skips its checks for a hash that the index already has, so the step also runs `validateBlock`. Take a block with a new hash other than the genesis hash. With `fCheckPOW` true, `checkBlockHeader` runs three times: in `acceptBlockHeader`, at the start of `validateBlock`, and inside `checkBlock`. With `fCheckPOW` false it runs once, in `acceptBlockHeader`. `contextualCheckBlockHeader` runs twice, on the same view: in `acceptBlockHeader` and in `validateBlock`. Each run gives the same result. Core runs `CheckBlockHeader` twice for a new header, in `AcceptBlockHeader` and through `CheckBlock` (D33, lines 3224, 3329 and 2946 to 2949). It runs `ContextualCheckBlockHeader` once (line 3238).
 - **`fCheckPOW` does not reach the header side.** `AcceptBlockHeader` has no such flag. A block with a new hash other than the genesis hash needs a valid proof of work for both values of the flag.
 - **`scriptsValid` is not modelled.** Core raises the entry of a connected block to `BLOCK_VALID_SCRIPTS` (D114, line 2026). The step leaves the flag false, so step 6 of `acceptBlockHeader` walks the failed list for each next header. On an index with an empty failed list the result is the same.
@@ -609,12 +615,12 @@ By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `vers
 
 ### What the theorems do not say
 
-- **A supplied state.** No theorem shows that a start state with an index, a coin set and a tip is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone.
+- **A supplied state.** No theorem shows that a start state with an index, a coin set, a tip and supplied version-bits states is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone, which has no supplied version-bits state.
 - **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state. No theorem relates that adapter to `validateChain`, and no request runs `validateChain`. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
 - **Core.** The evidence for these definitions is their composition of compared parts and the four known answers of `lake test`. No comparison runs Core on a chain against them.
 - **Proofs.** A proof uses `validateChainStep_ok_iff` or the parametrized `validateChainStepWith`. A proof that makes the kernel evaluate the genesis test of a step on a concrete state fails after minutes, as for [`validateBlock`](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps).
 
-By `#print axioms` with Lean `v4.36.0`, `validateChainStep_ok_iff`, `validateChain_ok_steps`, `validateChainStep_inputs_checked`, `validateChain_genesis_inactive` and `validateChain_ok_inactive` depend on `propext`, `Classical.choice` and `Quot.sound`.
+By `#print axioms` with Lean `v4.36.0`, `chainContext_inactive`, `validateChainStep_ok_iff`, `validateChain_ok_steps`, `validateChainStep_inputs_checked`, `validateChain_genesis_inactive` and `validateChain_ok_inactive` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ## `validateBlock_branch_input`: a Merkle branch to a validated block
 

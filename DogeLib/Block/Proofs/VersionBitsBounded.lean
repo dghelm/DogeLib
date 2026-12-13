@@ -1,7 +1,7 @@
 module
 
 public import DogeLib.Block.ValidateChain
-public import DogeLib.Block.Proofs.ValidateChain
+public import DogeLib.Block.Proofs.HeaderSequence
 public import DogeLib.Proofs.TheoremTag
 meta import DogeLib.Proofs.TheoremTag
 
@@ -15,9 +15,10 @@ This module relates the two.
 
 - `versionBitsStateBounded_eq_full` (Theorem S): take a well-formed index in which the chain of the predecessor reaches height 0. There the bounded walk with the empty cache is the full walk. `versionBitsStateBounded_eq_full_of_cache` states the same for each correct cache, and `versionBitsStateBounded_eq_full_of_rooted` for an index without an anchor.
 - `versionBitsStateBounded_extends` (the extension theorem): take a value of the bounded walk on an index, which can end at an anchor. It is the value of the full walk on each complete well-formed index that contains the first one. The supplied states must be correct for that second index.
-- `versionBitsStateBounded_not_active`: on a well-formed quiet index, the bounded walk has a value that is not `ACTIVE`.
+- `versionBitsStateBounded_isSome_of_cached`: on a well-formed index, the walk has a value when a state is supplied at a period boundary that `ancestorHashAt` finds from the predecessor. So a chain above an anchor needs one supplied state and the entries above its boundary.
 
-No theorem has a hypothesis on the versions or the times of the entries, except the last one.
+No theorem here has a hypothesis on the versions or the times of the entries.
+`versionBitsStateBounded_not_active` (in `DogeLib.Block.Proofs.ValidateChain`) uses Theorem S on a quiet index.
 
 ## The proof
 
@@ -28,6 +29,7 @@ The chain of the ancestor is then a prefix of the chain of the entry.
 `boundary_data` shows that the median and the count that the bounded walk reads at a boundary are those of `periodBoundary`.
 `versionBitsStateAt_eq_full` is the induction over the periods, for a general period of at least eleven blocks and a general threshold.
 `versionBitsStateAt_sub` shows that a value of the walk stays the same on a larger index.
+`reachesDown_of_ancestor`, `ancestorHashAt_trans` and `ancestor_of_reachesDown` give the entries between a predecessor and an ancestor that `ancestorHashAt` finds.
 
 A supplied state is correct (`CacheCorrect`) when it is `versionBitsStateInIndex` of its entry.
 No definition tests that condition, so each theorem with a cache takes it as a hypothesis.
@@ -436,14 +438,6 @@ theorem versionBitsStateBounded_eq_full_of_rooted {index : HeaderIndex} (wf : We
         simp only [hp, Option.bind_some, hpl, List.length_cons, ih p parent hpl (by omega)]
   exact this prev.height hash prev hl rfl
 
-/-- On a well-formed quiet index, the bounded walk with the empty cache has a value for each entry, and the value is not `ACTIVE`. -/
-theorem versionBitsStateBounded_not_active {index : HeaderIndex} (wf : WellFormed .mainnet index)
-    (hq : QuietIndex index) (dep : Deployment) {hash : Hash256} {prev : IndexEntry}
-    (hl : index.lookup hash = some prev) :
-    ∃ s, versionBitsStateBounded dep index [] hash prev = some s ∧ s ≠ .active := by
-  rw [versionBitsStateBounded_eq_full_of_rooted wf hq.rooted dep hl]
-  exact versionBitsStateInIndex_not_active wf hq dep hl
-
 /-! ## A larger index -/
 
 /-- Each entry of `index` is an entry of `index'` under the same hash. -/
@@ -629,5 +623,267 @@ theorem versionBitsStateBounded_extends {index index' : HeaderIndex} (hsub : Sub
     versionBitsStateInIndex dep index' prev = some s := by
   rw [← versionBitsStateBounded_eq_full_of_cache wf dep hcache hl hreach]
   exact versionBitsStateBounded_sub hsub dep cache hash prev s hs
+
+/-! ## A supplied state is enough -/
+
+/-- The walk from `e` has an entry for each height from `e.height` down to `k`. -/
+def ReachesDown (index : HeaderIndex) (e : IndexEntry) (k : Nat) : Prop :=
+  (versionWalk index (e.height - k + 1) e).length = e.height - k + 1
+
+/-- A walk of `n` entries from an entry that reaches down to height `k` has `n` entries, for `n ≤ e.height - k + 1`. -/
+theorem versionWalk_length_of_reachesDown {index : HeaderIndex} {e : IndexEntry} {k : Nat}
+    (hr : ReachesDown index e k) (n : Nat) (hn : n ≤ e.height - k + 1) :
+    (versionWalk index n e).length = n := by
+  rw [versionWalk_take index n (e.height - k + 1) e hn, List.length_take, hr]
+  omega
+
+/-- An entry whose ancestor at height `k` the index finds reaches down to `k`, and the index has that ancestor at height `k`. -/
+theorem reachesDown_of_ancestor {index : HeaderIndex} (wf : WellFormed .mainnet index) (k : Nat) :
+    ∀ (fuel : Nat) (h : Hash256) (e : IndexEntry) (hk : Hash256), index.lookup h = some e →
+      ancestorHashAt index fuel h e k = some hk →
+      ReachesDown index e k ∧ ∃ a, index.lookup hk = some a ∧ a.height = k
+  | 0, _, _, _, _, hx => by simp [ancestorHashAt] at hx
+  | fuel + 1, h, e, hk, hl, hx => by
+    rw [ancestorHashAt] at hx
+    by_cases heq : e.height = k
+    · rw [ite_eq_left heq] at hx
+      cases hx
+      refine ⟨?_, e, hl, heq⟩
+      unfold ReachesDown
+      rw [heq, Nat.sub_self]
+      simp only [versionWalk]
+      split <;> simp
+    · rw [ite_eq_right heq] at hx
+      by_cases hlt : e.height < k
+      · rw [ite_eq_left hlt] at hx
+        cases hx
+      · rw [ite_eq_right hlt] at hx
+        cases hp : e.prev with
+        | none => simp [hp] at hx
+        | some p =>
+          simp only [hp] at hx
+          cases hpl : index.lookup p with
+          | none => simp [hpl] at hx
+          | some parent =>
+            simp only [hpl] at hx
+            obtain ⟨_, parent', hpl', hheight⟩ := wf.prevLink h e p hl hp
+            rw [hpl] at hpl'
+            cases hpl'
+            obtain ⟨hrp, a, ha, hak⟩ := reachesDown_of_ancestor wf k fuel p parent hk hpl hx
+            refine ⟨?_, a, ha, hak⟩
+            unfold ReachesDown at hrp ⊢
+            have hstep : e.height - k + 1 = (parent.height - k + 1) + 1 := by omega
+            rw [hstep, versionWalk]
+            simp only [hp, Option.bind_some, hpl, List.length_cons, hrp]
+
+/-- With fuel above the height of the entry, `ancestorHashAt` does not depend on the fuel. -/
+theorem ancestorHashAt_fuel {index : HeaderIndex} (wf : WellFormed .mainnet index) (k : Nat) :
+    ∀ (f1 f2 : Nat) (h : Hash256) (e : IndexEntry), index.lookup h = some e → e.height < f1 → e.height < f2 →
+      ancestorHashAt index f1 h e k = ancestorHashAt index f2 h e k
+  | 0, _, _, _, _, h1, _ => by omega
+  | _ + 1, 0, _, _, _, _, h2 => by omega
+  | f1 + 1, f2 + 1, h, e, hl, h1, h2 => by
+    rw [ancestorHashAt, ancestorHashAt]
+    split
+    · rfl
+    · split
+      · rfl
+      · cases hp : e.prev with
+        | none => rfl
+        | some p =>
+          dsimp only
+          cases hpl : index.lookup p with
+          | none => rfl
+          | some parent =>
+            dsimp only
+            obtain ⟨_, parent', hpl', hheight⟩ := wf.prevLink h e p hl hp
+            rw [hpl] at hpl'
+            cases hpl'
+            exact ancestorHashAt_fuel wf k f1 f2 p parent hpl (by omega) (by omega)
+
+/--
+The ancestor of an ancestor is an ancestor.
+If `ancestorHashAt` finds the entry `a` at height `j` from `e`, then from `a` it finds what it finds from `e`, at each height `k ≤ j`.
+-/
+theorem ancestorHashAt_trans {index : HeaderIndex} (wf : WellFormed .mainnet index) (j k : Nat) (hkj : k ≤ j) :
+    ∀ (fuel : Nat) (h : Hash256) (e : IndexEntry) (hj : Hash256) (a : IndexEntry), index.lookup h = some e →
+      e.height < fuel → ancestorHashAt index fuel h e j = some hj → index.lookup hj = some a →
+      ancestorHashAt index (a.height + 1) hj a k = ancestorHashAt index fuel h e k
+  | 0, _, _, _, _, _, hf, _, _ => by omega
+  | fuel + 1, h, e, hj, a, hl, hf, hx, ha => by
+    rw [ancestorHashAt] at hx
+    by_cases heq : e.height = j
+    · rw [ite_eq_left heq] at hx
+      cases hx
+      rw [hl] at ha
+      cases ha
+      exact ancestorHashAt_fuel wf k _ _ h e hl (by omega) hf
+    · rw [ite_eq_right heq] at hx
+      by_cases hlt : e.height < j
+      · rw [ite_eq_left hlt] at hx
+        cases hx
+      · rw [ite_eq_right hlt] at hx
+        cases hp : e.prev with
+        | none => simp [hp] at hx
+        | some p =>
+          simp only [hp] at hx
+          cases hpl : index.lookup p with
+          | none => simp [hpl] at hx
+          | some parent =>
+            simp only [hpl] at hx
+            obtain ⟨_, parent', hpl', hheight⟩ := wf.prevLink h e p hl hp
+            rw [hpl] at hpl'
+            cases hpl'
+            rw [ancestorHashAt_trans wf j k hkj fuel p parent hj a hpl (by omega) hx ha]
+            conv => rhs; rw [ancestorHashAt]
+            rw [ite_eq_right (by omega : ¬ e.height = k), ite_eq_right (by omega : ¬ e.height < k)]
+            simp only [hp, hpl]
+
+/-- The ancestor at each height from `k` up to the height of an entry that reaches down to `k`. It reaches down to `k` too. -/
+theorem ancestor_of_reachesDown {index : HeaderIndex} (wf : WellFormed .mainnet index) (j k : Nat) (hkj : k ≤ j) :
+    ∀ (fuel : Nat) (h : Hash256) (e : IndexEntry), index.lookup h = some e → ReachesDown index e k →
+      e.height < fuel → j ≤ e.height →
+      ∃ hj a, ancestorHashAt index fuel h e j = some hj ∧ index.lookup hj = some a ∧ a.height = j ∧
+        ReachesDown index a k
+  | 0, _, _, _, _, hf, _ => by omega
+  | fuel + 1, h, e, hl, hr, hf, hje => by
+    rw [ancestorHashAt]
+    by_cases heq : e.height = j
+    · exact ⟨h, e, by simp [heq], hl, heq, hr⟩
+    · rw [ite_eq_right heq, ite_eq_right (by omega)]
+      cases hp : e.prev with
+      | none =>
+        exfalso
+        unfold ReachesDown at hr
+        have hstep : e.height - k + 1 = (e.height - k - 1 + 1) + 1 := by omega
+        rw [hstep, versionWalk] at hr
+        simp [hp] at hr
+      | some p =>
+        obtain ⟨_, parent, hpl, hheight⟩ := wf.prevLink h e p hl hp
+        have hrp : ReachesDown index parent k := by
+          unfold ReachesDown at hr ⊢
+          have hstep : e.height - k + 1 = (parent.height - k + 1) + 1 := by omega
+          rw [hstep, versionWalk] at hr
+          simpa [hp, hpl] using hr
+        obtain ⟨hj, a, h1, h2, h3, h4⟩ := ancestor_of_reachesDown wf j k hkj fuel p parent hpl hrp (by omega) (by omega)
+        exact ⟨hj, a, by simp [hpl, h1], h2, h3, h4⟩
+
+/--
+`versionBitsStateAt` has a value at a boundary that is `m` periods above a boundary with a supplied state.
+The index is well formed, and `ancestorHashAt` finds the supplied boundary from `b`, so the index has every entry between the two.
+-/
+theorem versionBitsStateAt_isSome_of_cached {index : HeaderIndex} (wf : WellFormed .mainnet index)
+    (dep : Deployment) (threshold period : Nat) (hperiod : versionBitsMedianSpan ≤ period)
+    (cache : List (Hash256 × ThresholdState)) (k : Nat) (hk : Hash256) (s : ThresholdState)
+    (hcached : cache.lookup hk = some s) :
+    ∀ (m fuel : Nat) (h : Hash256) (b : IndexEntry), index.lookup h = some b → b.height = k + m * period →
+      ancestorHashAt index (b.height + 1) h b k = some hk → m < fuel →
+      (versionBitsStateAt dep threshold period index cache fuel h b).isSome = true := by
+  have hp : 0 < period := by
+    have : 0 < versionBitsMedianSpan := by decide
+    omega
+  intro m
+  induction m with
+  | zero =>
+    intro fuel h b hl hb hanc hf
+    obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
+    have hbk : b.height = k := by simpa using hb
+    rw [ancestorHashAt, ite_eq_left hbk] at hanc
+    cases hanc
+    rw [versionBitsStateAt, hcached]
+    rfl
+  | succ n ih =>
+    intro fuel h b hl hb hanc hf
+    obtain ⟨fuel, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
+    have hge : k + period ≤ b.height := by
+      rw [hb, Nat.succ_mul]
+      omega
+    obtain ⟨hr, _⟩ := reachesDown_of_ancestor wf k _ h b hk hl hanc
+    rw [versionBitsStateAt]
+    cases hc : cache.lookup h with
+    | some s' => rfl
+    | none =>
+      have hmed : (versionWalk index versionBitsMedianSpan b).length = versionBitsMedianSpan :=
+        versionWalk_length_of_reachesDown hr _ (by omega)
+      have hcount : (versionWalk index period b).length = period :=
+        versionWalk_length_of_reachesDown hr _ (by omega)
+      simp only [versionBitsMedianInIndex, hmed, ↓reduceIte, versionBitsCountInIndex, hcount]
+      split
+      · rfl
+      · have hnlt : ¬ b.height < period := by omega
+        obtain ⟨hj, a, h1, h2, h3, _⟩ := ancestor_of_reachesDown wf (b.height - period) k (by omega)
+          (b.height + 1) h b hl hr (by omega) (by omega)
+        have ha : a.height = k + n * period := by
+          rw [h3, hb, Nat.succ_mul]
+          omega
+        have hanc' : ancestorHashAt index (a.height + 1) hj a k = some hk := by
+          rw [ancestorHashAt_trans wf (b.height - period) k (by omega) (b.height + 1) h b hj a hl (by omega) h1 h2]
+          exact hanc
+        have hrec := ih fuel hj a h2 ha hanc' (by omega)
+        simp only [hnlt, ↓reduceIte, h1, h2]
+        cases hs0 : versionBitsStateAt dep threshold period index cache fuel hj a with
+        | none => rw [hs0] at hrec; cases hrec
+        | some s0 =>
+          cases s0 with
+          | started =>
+            dsimp only
+            split <;> rfl
+          | defined => rfl
+          | lockedIn => rfl
+          | active => rfl
+          | failed => rfl
+
+/--
+Above an anchor, a supplied state at a boundary that the index reaches is enough for the bounded walk.
+
+Take a well-formed index and an entry `prev` under `hash`.
+Let `k` be the height of a period boundary, so that `k + 1` is a multiple of 10,080, and let `ancestorHashAt` find the ancestor of `prev` at height `k`, under the hash `hk`.
+Then the index has every entry from `prev` down to height `k`.
+If `cache` has a state under `hk`, the bounded walk of `prev` has a value.
+
+The index can end at an anchor at height `k` or below it.
+The theorem says that the walk has a value, and not which one: `versionBitsStateBounded_extends` states the value for a correct supplied state.
+The walk can also have a value without a supplied state, when it reaches a boundary whose median time is below the start time.
+-/
+@[theorem_tag property]
+theorem versionBitsStateBounded_isSome_of_cached {index : HeaderIndex} (wf : WellFormed .mainnet index)
+    (dep : Deployment) {cache : List (Hash256 × ThresholdState)} {hash : Hash256} {prev : IndexEntry}
+    (hl : index.lookup hash = some prev) {k : Nat} {hk : Hash256} {s : ThresholdState}
+    (hboundary : (k + 1) % minerConfirmationWindow = 0)
+    (hanc : ancestorHashAt index (prev.height + 1) hash prev k = some hk)
+    (hcached : cache.lookup hk = some s) :
+    (versionBitsStateBounded dep index cache hash prev).isSome = true := by
+  unfold versionBitsStateBounded
+  by_cases hsmall : prev.height + 1 < minerConfirmationWindow
+  · simp [hsmall]
+  · simp only [hsmall, ↓reduceIte]
+    have hsmall' : ¬ prev.height + 1 < 10080 := hsmall
+    have hboundary' : (k + 1) % 10080 = 0 := hboundary
+    obtain ⟨hr, ak, hak, hakh⟩ := reachesDown_of_ancestor wf k _ hash prev hk hl hanc
+    have hkle : k ≤ prev.height := by
+      unfold ReachesDown at hr
+      by_cases hle : k ≤ prev.height
+      · exact hle
+      · exfalso
+        rw [ancestorHashAt] at hanc
+        rw [ite_eq_right (by omega), ite_eq_left (by omega)] at hanc
+        cases hanc
+    have hkal : k ≤ prev.height - (prev.height + 1) % minerConfirmationWindow := by
+      simp only [minerConfirmationWindow]
+      omega
+    obtain ⟨hj, a, h1, h2, h3, _⟩ := ancestor_of_reachesDown wf
+      (prev.height - (prev.height + 1) % minerConfirmationWindow) k hkal (prev.height + 1) hash prev hl hr
+      (by omega) (by omega)
+    have h3' : a.height = prev.height - (prev.height + 1) % 10080 := h3
+    simp only [h1, h2]
+    have hanc' : ancestorHashAt index (a.height + 1) hj a k = some hk := by
+      rw [ancestorHashAt_trans wf _ k hkal (prev.height + 1) hash prev hj a hl (by omega) h1 h2]
+      exact hanc
+    refine versionBitsStateAt_isSome_of_cached wf dep ruleChangeActivationThreshold minerConfirmationWindow
+      (by decide) cache k hk s hcached ((a.height - k) / minerConfirmationWindow) _ hj a h2 ?_ hanc' ?_
+    · simp only [minerConfirmationWindow]
+      omega
+    · simp only [minerConfirmationWindow]
+      omega
 
 end DogeLib.Block

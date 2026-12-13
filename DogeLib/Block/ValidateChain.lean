@@ -11,7 +11,7 @@ Here they come from the index of design record 0008, which the header of each ac
 
 ## One step
 
-`validateChainStep` checks one block on a `ChainState`: the index, the coin set after the last block, and the hash of that block.
+`validateChainStep` checks one block on a `ChainState`: the index, the coin set after the last block, the hash of that block, and the supplied version-bits states.
 
 1. **The link.** With a tip, `hashPrevBlock` of the block is the tip. Without a tip, the block has the hash of the mainnet genesis block. Otherwise the step returns `notLinked`.
 2. **The header side.** `acceptBlockHeader` of `DogeLib.Block.HeaderSequence` runs Core's `AcceptBlockHeader` on the index (D33, lines 3205 to 3267), as `AcceptBlock` calls it first (line 3299).
@@ -19,10 +19,10 @@ Here they come from the index of design record 0008, which the header of each ac
 4. **The block side.** `validateBlock` runs the five checks of `DogeLib.Block.Validate` with that context, on the coin set of the state.
 
 On acceptance, the new state has the index of step 2 and the coin set of step 4.
-Its tip is the hash of the block.
+Its tip is the hash of the block, and its supplied version-bits states are those of the state before.
 
 A chain from the genesis block starts at `ChainState.empty`.
-A chain above an *anchor* starts at a supplied state: an index, a coin set, and the hash of the anchor as the tip.
+A chain above an *anchor* starts at a supplied state: an index, a coin set, the hash of the anchor as the tip, and the version-bits states that the walk needs.
 No definition tests that a supplied state is a state of any chain.
 
 ## The context
@@ -31,7 +31,7 @@ For a block whose `hashPrevBlock` has the entry `prev` in the index:
 
 - The view is `ancestorView` of `prev`, the view of `contextualCheckInIndex`.
 - The last checkpoint is `lastCheckpointInIndex`.
-- The CSV and SegWit states come from `versionBitsStateInIndex`: the full walk `versionBitsStateFull` over the entries from height 0 to the aligned boundary.
+- The CSV and SegWit states come from `versionBitsStateBounded`: Core's `GetStateFor` on the index, with the supplied states of the chain state in the place of Core's cache.
 - The median time past is `medianTimePast` of the view. Where it has no value, the context holds 0, and `contextualCheckBlockHeader` returns the adapter error first.
 - The BIP34 ancestor is `ancestorHashAt` at `bip34Height`.
 
@@ -41,7 +41,8 @@ Without that entry, the view is empty, as for the genesis block.
 
 Each of these is a difference from a node, or a limit of the definition.
 
-- **The index must reach the genesis block for the version-bits walk.** Core's `GetStateFor` walks back only to the latest period boundary whose median time is below the start time (D102, lines 36 to 51). `versionBitsStateInIndex` walks to height 0. When the chain of the predecessor in the index ends at an anchor, `chainContext` returns `versionBitsBelowAnchor`, which is not a verdict. So a chain above an anchor needs an index with the headers down to the genesis block. The coin set can still start at the anchor.
+- **The version-bits walk above an anchor.** `versionBitsStateBounded` walks back as Core's `GetStateFor` does (D102, lines 36 to 51): to a boundary with a supplied state, to a boundary whose median time is below the start time, or below the first period. When the walk reads an entry that the index lacks, `chainContext` returns `versionBitsBelowAnchor`, which is not a verdict. A chain above an anchor then needs a supplied state at a boundary that the index has, with every entry above it. `versionBitsStateBounded_isSome_of_cached` states that this is enough. The walk does not check a supplied state. `versionBitsStateBounded_extends` states what a correct one gives.
+- **The walk keeps no result.** Core's `GetStateFor` writes each state that it computes into its cache. The walk here reads the supplied states and writes none, so each block past the CSV start time walks back to the base again.
 - **The BIP34 ancestor needs its entry.** For a predecessor at `bip34Height` or above whose ancestor at that height is below an anchor, `chainContext` returns `bip34AncestorBelowAnchor`.
 - **The header checks run more often than in Core.** `acceptBlockHeader` skips its checks for a hash that the index already has, so the step also runs `validateBlock`. Take a block with a new hash other than the genesis hash. With `fCheckPOW` true, `checkBlockHeader` runs three times: in `acceptBlockHeader`, at the start of `validateBlock`, and inside `checkBlock`. With `fCheckPOW` false it runs once, in `acceptBlockHeader`. `contextualCheckBlockHeader` runs twice, on the same view: in `acceptBlockHeader` and in `validateBlock`. Each run gives the same result. Core runs `CheckBlockHeader` twice for a new header, in `AcceptBlockHeader` and through `CheckBlock` (D33, lines 3224, 3329 and 2946 to 2949). It runs `ContextualCheckBlockHeader` once (line 3238).
 - **`fCheckPOW` does not reach the header side.** `acceptBlockHeader` has no such flag, as `AcceptBlockHeader` has none. A block with a new hash other than the genesis hash needs a valid proof of work for every value of `fCheckPOW`.
@@ -56,7 +57,8 @@ It goes back from the aligned boundary one period at a time.
 It stops at a boundary with a supplied state, at a boundary whose median time is below the start time, or below the first period.
 The supplied states are a list of pairs of a boundary hash and a state, as Core's `ThresholdConditionCache` holds them.
 A chain above an anchor can supply the state at a boundary that the index has, as it supplies the chain work of the anchor.
-`chainContext` does not use the bounded walk: it takes `versionBitsStateInIndex`.
+`chainContext` takes the bounded walk.
+`versionBitsStateInIndex` is the full walk from height 0, which the theorems use as the reference.
 `versionBitsStateBounded_eq_full` and `versionBitsStateBounded_extends` (in `DogeLib.Block.Proofs.VersionBitsBounded`) relate the two walks.
 
 ## The parametrized form
@@ -78,8 +80,24 @@ open DogeLib.Script
 open DogeLib.Work
 
 /--
-The state between two blocks of a chain: the block index, the coin set after the last block, and the hash of that block.
-The caller supplies the first state, and nothing tests that its three fields belong to one chain.
+Supplied version-bits states for a chain above an anchor, by the hash of a period boundary: one list for CSV and one for SegWit.
+They take the place of Core's `ThresholdConditionCache` (D102, line 38), which holds the states that `GetStateFor` computed.
+The state under the hash of a boundary is the state for the block after it.
+A chain from the genesis block needs none: `VersionBitsCache.empty`.
+No definition tests a supplied state, as none tests the chain work of an anchor.
+-/
+structure VersionBitsCache where
+  /-- The supplied states of the CSV deployment. -/
+  csv : List (Hash256 × ThresholdState)
+  /-- The supplied states of the SegWit deployment. -/
+  segwit : List (Hash256 × ThresholdState)
+
+/-- No supplied state. -/
+def VersionBitsCache.empty : VersionBitsCache := ⟨[], []⟩
+
+/--
+The state between two blocks of a chain: the block index, the coin set after the last block, the hash of that block, and the supplied version-bits states.
+The caller supplies the first state, and nothing tests that its fields belong to one chain.
 -/
 structure ChainState where
   /-- The block index, with the entry of every block so far and of the supplied ancestors. -/
@@ -88,9 +106,11 @@ structure ChainState where
   coins : CoinSet
   /-- The hash of the last block, which the next block must name as its predecessor. `none` before the genesis block. -/
   tip : Option Hash256
+  /-- The supplied version-bits states, which no step changes. Empty for a chain from the genesis block. -/
+  versionBits : VersionBitsCache
 
-/-- The state before the genesis block: an empty index, the empty coin set and no tip. -/
-def ChainState.empty : ChainState := ⟨⟨[], []⟩, .empty, none⟩
+/-- The state before the genesis block: an empty index, the empty coin set, no tip and no supplied version-bits state. -/
+def ChainState.empty : ChainState := ⟨⟨[], []⟩, .empty, none, .empty⟩
 
 /-- The version and time of `entry` and of its ancestors in the index, newest first, with at most `fuel` entries. -/
 def versionWalk (index : HeaderIndex) : Nat → IndexEntry → List VbEntry
@@ -216,7 +236,7 @@ def versionBitsStateBounded (dep : Deployment) (index : HeaderIndex) (cache : Li
 
 /-- What the index lacks for the context of a block: an ancestor below an anchor. Both constructors are adapter errors, not verdicts of Core. -/
 inductive ChainContextError where
-  /-- The chain of the predecessor does not reach height 0, so the version-bits walk has no value. -/
+  /-- The version-bits walk of CSV or of SegWit reads an entry that the index lacks, below an anchor, and no supplied state stops the walk first. -/
   | versionBitsBelowAnchor
   /-- The predecessor is at `BIP34Height` or above, and the index lacks its ancestor at that height. -/
   | bip34AncestorBelowAnchor
@@ -229,16 +249,17 @@ The module documentation lists the fields.
 Without an entry under `hashPrevBlock`, the context has the empty view, no BIP34 ancestor and both states inactive.
 That is the context of the genesis block. For any other block, `contextualCheckBlockHeader` then returns `emptyView`.
 
-With that entry, the result is an error when the version-bits walk or the BIP34 ancestor needs an entry below an anchor.
+With that entry, the CSV and SegWit states are `versionBitsStateBounded` with the supplied states of `cache`.
+The result is an error when that walk or the BIP34 ancestor needs an entry below an anchor.
 -/
 def chainContext (adjustedTime : Int64) (checkpointsEnabled : Bool) (index : HeaderIndex)
-    (header : PureBlockHeader) : Except ChainContextError ValidateContext :=
+    (cache : VersionBitsCache) (header : PureBlockHeader) : Except ChainContextError ValidateContext :=
   let lastCheckpoint := lastCheckpointInIndex .mainnet checkpointsEnabled index
   match index.lookup header.hashPrevBlock with
   | none => .ok ⟨[], adjustedTime, lastCheckpoint, false, false, 0, none⟩
   | some prev =>
-    match versionBitsStateInIndex csvDeployment index prev,
-        versionBitsStateInIndex segwitDeployment index prev with
+    match versionBitsStateBounded csvDeployment index cache.csv header.hashPrevBlock prev,
+        versionBitsStateBounded segwitDeployment index cache.segwit header.hashPrevBlock prev with
     | some csv, some segwit =>
       let ancestor := ancestorHashAt index (prev.height + 1) header.hashPrevBlock prev bip34Height
       if bip34Height ≤ prev.height ∧ ancestor = none then .error .bip34AncestorBelowAnchor
@@ -276,12 +297,12 @@ def validateChainStepWith (g : Option Hash256)
     match acceptBlockHeader ⟨.mainnet, adjustedTime, checkpointsEnabled⟩ st.index b.header with
     | (_, .error e) => .error (.header e)
     | (index, .ok hash) =>
-      match chainContext adjustedTime checkpointsEnabled st.index b.header.pure with
+      match chainContext adjustedTime checkpointsEnabled st.index st.versionBits b.header.pure with
       | .error e => .error (.context e)
       | .ok ctx =>
         match validate ctx st.coins b with
         | .error e => .error (.block e)
-        | .ok r => .ok ⟨index, r.coins, some hash⟩
+        | .ok r => .ok ⟨index, r.coins, some hash, st.versionBits⟩
   else .error .notLinked
 
 /--

@@ -40,7 +40,7 @@ The adapter side gets a hook that writes the context of its `validateBlock` call
 After each block, these values must be equal on the two sides:
 
 - The verdict, the height and the tip.
-- The states of CSV and SegWit: `versionBitsStateInIndex` and the states of `runStates`.
+- The states of CSV and SegWit: `versionBitsStateBounded` and the states of `runStates`.
 - The context fields `adjustedTime`, `lastCheckpointHeight`, `csvActive`, `segwitActive` and `bip34Ancestor`.
 - The coin changes of the block, in order, as their tagged records. The digest of the block record must be the digest of the same list.
 - The coin set after the block, entry by entry.
@@ -69,8 +69,10 @@ Each period also has a count of blocks that signal CSV.
 No made chain passes a header check: the cases test the derivation of the states alone.
 
 The adapter side is `runStates` on a run with the made view.
-The index side is `versionBitsStateInIndex` on a made index, with the context of `chainContext`.
-Where it has a value, `versionBitsStateBounded` with no supplied state must give the same two states.
+The index side is `versionBitsStateBounded` on a made index, with the context of `chainContext`.
+Where the full walk `versionBitsStateInIndex` has a value and no state is supplied, the two walks must give the same two states.
+Two views above an anchor supply a state for CSV at a boundary.
+
 Each case states the result of both sides.
 A person derived each result from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
 The comment of each case in the source gives the derivation.
@@ -92,6 +94,8 @@ A boundary is *in the gap* when its median time is from `S` to below `T`.
 | A view from an anchor, without the median input of its boundary | Error `short_boundary_window` | Error `versionBitsBelowAnchor` |
 | A view from an anchor above the base of the walk | Request error | Error `versionBitsBelowAnchor` |
 | A view from an anchor, with its boundary at `T` | `failed` | Error `versionBitsBelowAnchor` |
+| The same view, with `STARTED` supplied at the boundary before | `failed` | `failed` |
+| The same view, with `LOCKED_IN` supplied at the boundary before | `failed` | `active` |
 | The cache entry after the first walk in the gap | Height 30,239, `started` | `started` |
 | One more block after that walk: a cache hit | `started` | `started` |
 | A made cache entry with `locked_in` at the aligned boundary | `locked_in` | `started` |
@@ -101,7 +105,7 @@ The cases show five differences between the two definitions:
 
 - **A timeout after a lock-in.** The shortcut of the adapter reads the last boundary alone, and gives `FAILED`. The full walk gives `ACTIVE`. `versionBits_shortcut` needs a chain in which no period has a signal. A mainnet header that passes `checkBlockHeader` does not signal (`versionBitsCondition_false_of_checkBlockHeader`). `acceptBlockHeader` checks every header for both values of `fCheckPOW`, so no chain that `validateChain` accepts from the genesis block reaches this case. The adapter can reach it without `validateChain`: by a made `chain` argument with versions, or with `check_pow` false, where `validateBlock` does not call `checkBlockHeader`. The guide of the oracle states the shortcut without a condition ([docs/oracle.md](oracle.md)). So the case is a possible difference between the oracle and Dogecoin Core, whose walk can give `ACTIVE` there. Issue #288 tracks it. No one ran the Core harness on such a request.
 - **The first period.** With the first boundary at or after `S`, the adapter gives the error `first_period`. The full walk has a state.
-- **A view above an anchor.** The adapter gives the state of the shortcut from the boundary alone. `chainContext` gives `versionBitsBelowAnchor`, because its walk needs every entry down to height 0.
+- **A view above an anchor.** The adapter gives the state of the shortcut from the boundary alone. `chainContext` walks back as Core does, and gives `versionBitsBelowAnchor` when the walk reads an entry that the index lacks. With a supplied state at a boundary of the index, it has a state. It does not check the supplied state: the last case supplies `LOCKED_IN` where the chain has `STARTED`, and the context is then active.
 - **The cache.** A hit returns the cached state without a walk. A run writes an entry only after its own walk of that boundary. The case with a made entry shows that the hit does not check the entry.
 - **An active state.** `runStates` gives `ACTIVE`, and `validateStep` then returns the error `outside_model` before its checks. `chainContext` gives a context with `csvActive` true.
 
@@ -111,7 +115,7 @@ The run was at commit `76510b4` plus this program, with Lean `v4.36.0`, on a sha
 
 `all` with the last height 100 passed.
 Both paths accepted the 101 blocks, and every check of every block passed.
-The 16 made views gave the derived results.
+The 16 made views of that revision gave the derived results. The program has 18 views since `chainContext` takes the bounded walk.
 The block comparison took about 1 second on one core.
 The made views took about 42 seconds on four cores, most of it in the index side: each lookup in a `HeaderIndex` reads a list.
 
@@ -131,9 +135,14 @@ Each path alone, on one core:
 | 1,000 | 5.3 s | 2.6 s | 99 MB and 97 MB |
 | 2,000 | 23.3 s | 7.9 s | 121 MB and 120 MB |
 
-The time of `validateChainStep` grows faster than the number of blocks.
-For each block and each deployment, `versionBitsStateInIndex` walks the index to height 0.
-Each step of the walk is a list lookup.
+In that run, `chainContext` took the full walk `versionBitsStateInIndex`, which walks the index to height 0 for each block and each deployment.
+Each step of a walk is a list lookup, so the time grew faster than the number of blocks.
+
+`chainContext` takes the bounded walk `versionBitsStateBounded`.
+With it, on the same machine under load, `time chain` to height 2,000 took 10.5 and 10.7 seconds on one core, with 123 MB.
+The program with the full walk took 23.7 seconds in the same session.
+These heights are below the first boundary at 10,079, where the bounded walk reads no entry.
+So the figures say nothing about a chain past the CSV start time, where each block walks back to the base and no result is kept.
 
 ## What the program does not show
 

@@ -9,16 +9,17 @@ The names below follow the authors' pseudo-code, `rmd160.txt` on Bosselaers' RIP
 Its sections are named `definitions` and `pseudo-code`.
 
 ```text
-pad        padding is identical to that of MD4 (RFC 1320 §3.1 and §3.2)
-f          definitions: the five nonlinear functions
-K, K'      definitions: the added constants of the left and the right line
-r, r'      definitions: the message word each step reads
-s, s'      definitions: the amount each step rotates by
-IV         definitions: the initial value
-line       pseudo-code: the eighty steps of one line
-compress   pseudo-code: one block absorbed into the chaining variable
-digest     the final chaining variable as twenty bytes
-hash       every block of the padded message, in order
+pad             padding is identical to that of MD4 (RFC 1320 §3.1 and §3.2)
+f               definitions: the five nonlinear functions
+K, K'           definitions: the added constants of the left and the right line
+r, r'           definitions: the message word each step reads
+s, s'           definitions: the amount each step rotates by
+IV              definitions: the initial value
+line            pseudo-code: the eighty steps of one line
+compress        pseudo-code: one block absorbed into the chaining variable
+compressWithin  the same, with a proof that the block lies inside the array, which `hash` runs
+digest          the final chaining variable as twenty bytes
+hash            every block of the padded message, in order
 ```
 
 Words are little-endian, unlike SHA-256: the message words, the length and the digest all put the least significant byte first.
@@ -190,16 +191,50 @@ def compress (h : Vector UInt32 5) (block : ByteArray) (start : Nat) : Vector UI
   #v[h[1] + left[2] + right[3], h[2] + left[3] + right[4], h[3] + left[4] + right[0],
     h[4] + left[0] + right[1], h[0] + left[1] + right[2]]
 
+/-! ## One block, with its bounds
+
+`hash` reads each block through these copies of `little32` and `compress`.
+Each takes a proof that its bytes lie inside the array, and reads them without a default value.
+`Proofs.Hash.Ripemd160` proves each copy equal to the public definition under that bound.
+
+Adapted from EthLib, [`EthLib/Cryptography/Hash/Ripemd160.lean`](https://github.com/ethereum/EthLib/blob/4f798a1479aad1cc825cd7f37d099099f855caf7/EthLib/Cryptography/Hash/Ripemd160.lean),
+commit `4f798a14`, dedicated to the public domain under CC0 1.0.
+EthLib adds the bound to `little32` and `compress` themselves.
+DogeLib keeps their contracts, and adds the bounded copies beside them.
+-/
+
+/-- `little32` with a proof that the four bytes lie inside the array. -/
+@[inline] def little32Within (block : ByteArray) (start : Nat) (within : start + 4 ≤ block.size) :
+    UInt32 :=
+  block[start].toUInt32 ||| block[start + 1].toUInt32 <<< 8 |||
+    block[start + 2].toUInt32 <<< 16 ||| block[start + 3].toUInt32 <<< 24
+
+/-- `compress` with a proof that the block of 64 bytes lies inside the array. -/
+def compressWithin (h : Vector UInt32 5) (block : ByteArray) (start : Nat)
+    (whole : start + 64 ≤ block.size) : Vector UInt32 5 :=
+  let X : Vector UInt32 16 :=
+    Vector.ofFn fun j => little32Within block (start + 4 * j.val) (by omega)
+  let left := line X h K r s false
+  let right := line X h K' r' s' true
+  #v[h[1] + left[2] + right[3], h[2] + left[3] + right[4], h[3] + left[4] + right[0],
+    h[4] + left[0] + right[1], h[0] + left[1] + right[2]]
+
 /-! ## The hash -/
 
 /-- The final chaining variable as twenty bytes, each word little-endian. -/
 def digest (state : Vector UInt32 5) : ByteArray :=
   ⟨Array.ofFn fun i : Fin 20 => (state[i.val / 4]'(by omega) >>> (8 * UInt32.ofNat (i.val % 4))).toUInt8⟩
 
-/-- RIPEMD-160 of a message: every block of the padded message, in order, from the initial value. -/
+/--
+RIPEMD-160 of a message: every block of the padded message, in order, from the initial value.
+
+Each block goes through `compressWithin`, the copy of `compress` with its bound.
+`Proofs.Hash.Ripemd160.hash_eq_compress` states `hash` with `compress`.
+-/
 def hash (message : ByteArray) : ByteArray :=
   let padded := pad message
-  digest ((List.range (padded.size / 64)).foldl (fun state i => compress state padded (64 * i)) IV)
+  digest (Fin.foldl (padded.size / 64)
+    (fun state i => compressWithin state padded (64 * i.val) (by omega)) IV)
 
 end DogeLib.Cryptography.Hash.Ripemd160
 

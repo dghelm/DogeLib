@@ -56,7 +56,7 @@ See [docs/soundness/cryptography.md](../soundness/cryptography.md) for theorem h
 ## RIPEMD-160
 
 - **Definition**: `Cryptography.Hash.Ripemd160.hash`, `Hash.ripemd160`
-- **Theorems**: `hash_size`: twenty bytes for every message. `pad_size_mod`, `paddingZeros_minimal`, `pad_prefix`, `pad_delimiter`, `pad_zero`, `pad_length_suffix`: padding shape and preservation. `K_from_square_roots`, `K'_from_cube_roots`: constant inequalities. `r_groups_permute`, `r'_groups_permute`: each group reads every word. Fourteen fixed-vector theorems
+- **Theorems**: `hash_size`: twenty bytes for every message. `hash_eq_compress`: `hash` is the fold of `compress` over the padded blocks, by `compressWithin_eq` and `little32Within_eq`. `pad_size_mod`, `paddingZeros_minimal`, `pad_prefix`, `pad_delimiter`, `pad_zero`, `pad_length_suffix`: padding shape and preservation. `K_from_square_roots`, `K'_from_cube_roots`: constant inequalities. `r_groups_permute`, `r'_groups_permute`: each group reads every word. Fourteen fixed-vector theorems
 - **Comparison**: `lake test`: nine published author vectors and ten Core RIPEMD-160 vectors, including the million-byte repeated and binary inputs. Some records share inputs. `scripts/compare_core.py`: all nineteen fixtures and 279 generated padding-boundary messages against Core `CRIPEMD160` at `e0a1c15`. All agree.
 - **Refinement**: None
 - **Excluded**: No theorem against a separate algorithm model, all-input Core equivalence or cryptographic security.

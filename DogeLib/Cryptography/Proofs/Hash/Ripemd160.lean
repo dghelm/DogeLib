@@ -10,6 +10,8 @@ What is proved about RIPEMD-160:
 - The added constants are the ones the authors derive from square and cube roots.
 - Each group of sixteen steps of `r` and `r'` lists sixteen indices that include every message word, so it reads each once.
 - Padding fills whole blocks, with the least zeros that do, and keeps the message and the `0x80` byte in place.
+- The bounded copies `little32Within` and `compressWithin`, which `hash` runs, equal `little32` and `compress` inside the array.
+  So `hash` is the fold of `compress` over the blocks of the padded message (`hash_eq_compress`).
 - Every digest is 20 bytes.
 - Fixed digests match eight published vectors and six selected padding-boundary messages.
 
@@ -17,10 +19,11 @@ This does not prove that `hash` equals a second, independent model of the algori
 The known answers pin the whole computation at the inputs below, and nothing more.
 
 Adapted from EthLib, `EthLib/Cryptography/Proofs/Hash/Ripemd160.lean`, at commit `6a93711e7cc062e787fff6747e4101a141d38b7a` (CC0 1.0).
-The current EthLib pin `bb6dfe5` changes the executable helpers in `4f798a14`, which DogeLib has not ported.
+The executable definition adapts EthLib's `4f798a14`, which reads the message words with bounds proofs.
+DogeLib adds the bounded reads as copies of `little32` and `compress`, and proves them equal here.
 DogeLib also retains the kernel known answers that upstream removed in `914ea4ec`.
 The adaptation changes the namespace and documentation.
-It preserves the definitions and theorem statements.
+It preserves the public definitions and theorem statements.
 
 -/
 
@@ -159,7 +162,50 @@ theorem pad_length_suffix (message : ByteArray) :
     omega
   · simp only [ByteArray.size_append, ByteArray.size_push, lengthBytes_size, zeroSize]
 
+/-! ## The bounded copies -/
+
+/-- Inside the array, the bounded read `little32Within` is `little32`. -/
+theorem little32Within_eq (block : ByteArray) (start : Nat) (within : start + 4 ≤ block.size) :
+    little32Within block start within = little32 block start := by
+  simp only [little32Within, little32, getElem!_pos block start (by omega),
+    getElem!_pos block (start + 1) (by omega), getElem!_pos block (start + 2) (by omega),
+    getElem!_pos block (start + 3) (by omega)]
+
+/-- Inside the array, the bounded compression `compressWithin` is `compress`. -/
+theorem compressWithin_eq (h : Vector UInt32 5) (block : ByteArray) (start : Nat)
+    (whole : start + 64 ≤ block.size) : compressWithin h block start whole = compress h block start := by
+  -- The sixteen message words agree, and the rest of the two definitions is the same.
+  have words : (Vector.ofFn fun j : Fin 16 => little32Within block (start + 4 * j.val) (by omega)) =
+      Vector.ofFn fun j : Fin 16 => little32 block (start + 4 * j.val) := by
+    congr 1
+    funext j
+    exact little32Within_eq block (start + 4 * j.val) (by omega)
+  -- Both definitions apply the same mixing to their sixteen words.
+  let mix : Vector UInt32 16 → Vector UInt32 5 := fun X =>
+    let left := line X h K r s false
+    let right := line X h K' r' s' true
+    #v[h[1] + left[2] + right[3], h[2] + left[3] + right[4], h[3] + left[4] + right[0],
+      h[4] + left[0] + right[1], h[0] + left[1] + right[2]]
+  have bounded : compressWithin h block start whole =
+      mix (Vector.ofFn fun j : Fin 16 => little32Within block (start + 4 * j.val) (by omega)) := rfl
+  have unbounded : compress h block start =
+      mix (Vector.ofFn fun j : Fin 16 => little32 block (start + 4 * j.val)) := rfl
+  exact bounded.trans ((congrArg mix words).trans unbounded.symm)
+
 /-! ## The hash -/
+
+/--
+`hash` is the fold of `compress` over the blocks of the padded message, from the initial value.
+Its statement is the equation `hash.eq_1` of the earlier definition of `hash`, and it holds for every message.
+A proof that unfolded `hash` to that fold can rewrite with this theorem instead.
+-/
+theorem hash_eq_compress (message : ByteArray) :
+    hash message = digest ((List.range ((pad message).size / 64)).foldl
+      (fun state i => compress state (pad message) (64 * i)) IV) := by
+  have range (n : Nat) : (List.finRange n).map Fin.val = List.range n :=
+    List.ext_getElem (by simp) (by simp)
+  simp only [hash, Fin.foldl_eq_finRange_foldl, compressWithin_eq]
+  rw [← range, List.foldl_map]
 
 /-- Every digest is 20 bytes long, whatever the message. -/
 @[simp] theorem hash_size (message : ByteArray) : (hash message).size = 20 := by

@@ -660,7 +660,7 @@ The index has no failed entry.
 
 - **A request that the adapter does not answer.** When a step returns an error, the adapter gives no run, and the theorems say nothing. Examples are `first_period`, `outside_model`, `file_height`, `not_linked` and a block that does not decode.
 - **A supplied start.** The recorded runs of `block.validate` from the genesis block are in the domain: heights 0 to 10,000 and the replay to height 145,000. The ranges from a snapshot, the conformance corpus and the negative corpus supply a `chain` and coins, and no theorem covers them ([issue 292](https://github.com/dghelm/DogeLib/issues/292)).
-- **The version-bits states where `runStates` returns an error.** `adapterRun_states_eq_bounded` covers the states that the adapter derives and reports ([below](#the-version-bits-states-of-the-adapter)). It says nothing where `runStates` returns an error, as for a first boundary at or after the CSV start time.
+- **The version-bits states where `runStates` returns an error.** `adapterRun_states_eq_bounded` covers the states that the adapter derives and reports ([below](#the-version-bits-states-of-the-adapter)). It says nothing where `runStates` returns an error, as for a first boundary whose median time is from the CSV start time to below the timeout.
 - **The error.** At a block that the adapter rejects, `validateChain` returns an error, which need not be the adapter's: `acceptBlockHeader` can fail first.
 - **The file loop and the response.** `validateFileRun` is `IO` code. A known answer of `lake test` runs it, the loop over `blocks_hex` and `adapterRun` on one accepted and one rejected block, and requires one response. No theorem is about the records or the digests of the response.
 - **Core.** The theorems relate two Lean definitions. They add no evidence that either agrees with Core.
@@ -687,7 +687,8 @@ The theorems of `DogeLib.Block.Exports.Proofs.ChainAdapterStates` relate the two
 The theorems cover each way of `runStates` to a state: below the first boundary, the shortcut, the walk of the CSV window and a cached state.
 
 They say nothing where `runStates` returns an error.
-With a first boundary at or after the CSV start time the adapter gives `first_period`, and `versionBitsStateBounded` has a state.
+The adapter gives `first_period` when the aligned boundary is the first period boundary, with no cached state, and its median time is from the CSV start time, inclusive, to the timeout, exclusive.
+`versionBitsStateBounded` has a state there. At or after the timeout the shortcut of the adapter gives `FAILED`.
 They say nothing about a supplied `chain` or about `check_pow` false, where the shortcut of the adapter past the timeout can differ from Core ([issue 288](https://github.com/dghelm/DogeLib/issues/288)).
 On the runs of the theorems no block signals, so the proofs compare no signal count: both sides have the count 0.
 

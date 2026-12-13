@@ -19,7 +19,9 @@ This module proves that the two agree on a run from the genesis block with `chec
 
 The hypotheses are those of `adapterRun_eq_validateChain`.
 The theorems say nothing where `runStates` returns an error.
-One such case is a first period boundary at or after the CSV start time, where the adapter gives `first_period` and `versionBitsStateBounded` has a state.
+One such case is the error `first_period`, where `versionBitsStateBounded` has a state.
+The adapter gives it when the aligned boundary is the first period boundary, with no cached state, and its median time is from the CSV start time, inclusive, to the timeout, exclusive.
+At or after the timeout the shortcut gives `FAILED` there.
 They say nothing about a request with a supplied `chain`, and nothing about `check_pow` false.
 Issue 288 is about that second case: there the adapter's shortcut at a boundary past the timeout can differ from Core.
 
@@ -606,7 +608,8 @@ Those are the two states from which `chainContext` derives the flags of the next
 The state `st` and the run `run'` are related as before.
 
 The statement covers each way of `runStates`: the state below the first boundary, the shortcut, the walk of the CSV window and a cached state.
-It says nothing when `runStates` returns an error, as it does for a first boundary at or after the CSV start time.
+It says nothing when `runStates` returns an error.
+It does so for a first boundary without a cached state whose median time is from the CSV start time, inclusive, to the timeout, exclusive.
 -/
 @[theorem_tag property]
 theorem runStates_eq_bounded {st : ChainState} {run run' : ValidateRun} (hr : AdapterRel st run)

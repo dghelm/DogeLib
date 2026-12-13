@@ -115,12 +115,12 @@ theorem no64ByteTransactions_eq (V : ValidateEmbedding ConnectRejection ConnectR
         connectBlockWith E (blockRevision verify) true true (connectContextOf ctx b) s b := by
     rw [← validateBlockWithActive_ofBaseline V E id id verify true,
       validateBlockWithActive_of_tests_ok V E fCheckPOW fCheckMerkleRoot s
-        (blockTxTests_baseline id id verify true ctx b), hconn]
+        (headerTestOf_baseline id id verify true ctx b) (blockTxTests_baseline id id verify true ctx b), hconn]
     rfl
   have hlt : (blockRevision verify).lockTimeArgs true ctx b = baselineLockTimeArgs ctx := rfl
   rw [hbase]
   unfold validateBlockWithActive
-  rw [htests, hlt]
+  rw [htests, hlt, headerTestOf_of_accept (rev := blockRevision verify) (active := true) (ctx := ctx) (b := b) rfl]
   generalize checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (baselineLockTimeArgs ctx) b = c
   generalize connectBlockWith E (blockRevision verify) true true (connectContextOf ctx b) s b = k
   cases c with

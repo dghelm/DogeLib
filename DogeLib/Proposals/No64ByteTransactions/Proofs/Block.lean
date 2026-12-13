@@ -189,7 +189,7 @@ theorem coinbase_size64_bip34 {network : WorkNetwork} {fCheckPOW fCheckMerkleRoo
 /-- The revision has the inactive equality of the block layer: with `active` false, each of its parts has its baseline value. -/
 theorem blockRevision_inactiveBaseline (verify : SignatureVerifier) :
     (blockRevision verify).InactiveBaseline id id verify :=
-  ⟨fun _ _ _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl⟩
+  ⟨fun _ _ _ => rfl, fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ => rfl, fun _ _ _ => rfl, fun _ _ => rfl⟩
 
 /--
 The target `no64ByteTransactions_inactive_eq` of design record 0017, section 9.3.

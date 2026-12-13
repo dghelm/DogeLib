@@ -19,11 +19,9 @@ This module proves that the two agree on a run from the genesis block with `chec
 
 The hypotheses are those of `adapterRun_eq_validateChain`.
 The theorems say nothing where `runStates` returns an error.
-One such case is the error `first_period`, where `versionBitsStateBounded` has a state.
-The adapter gives it when the aligned boundary is the first period boundary, with no cached state, and its median time is from the CSV start time, inclusive, to the timeout, exclusive.
-At or after the timeout the shortcut gives `FAILED` there.
 They say nothing about a request with a supplied `chain`, and nothing about `check_pow` false.
-Issue 288 is about that second case: there the adapter's shortcut at a boundary past the timeout can differ from Core.
+On these runs the view reaches height 0, so the walk of the CSV window always reaches its base or the null boundary, and `csvWalkOrAssume` never takes the assumed state `FAILED` of a short history.
+Where a supplied `chain` has a short history, the adapter takes that assumption, and these theorems do not apply.
 
 ## The proof
 
@@ -32,8 +30,8 @@ On these runs the index is quiet: no entry signals a deployment.
 `runStates` has four ways to a state, and each gives the state of that full walk:
 
 - Below the first boundary both states are `DEFINED`.
-- The shortcut at the aligned boundary is the full walk on a quiet chain (`fullWalkAt_of_shortcut`, from `versionBits_shortcut`).
-- The walk of the CSV window, `csvWindowState`, goes back to a boundary below the start time. `versionBitsWalk_reset` shows that the walk over the boundaries above it is the full walk (`csvWindowState_quiet`).
+- Below the CSV start, and for SegWit at every boundary, the shortcut at the aligned boundary is the full walk on a quiet chain (`fullWalkAt_of_shortcut`, from `versionBits_shortcut`).
+- From the CSV start on, the walk of the CSV window, `csvWindowState`, goes back to a boundary below the start time, or to the null boundary below the first period. `versionBitsWalk_reset` shows that the walk over the boundaries above a real base is the full walk. Above the null boundary it is the full walk from its first boundary (`csvWindowState_quiet`).
 - A cached state is the state of the full walk at its boundary, which is a field of `AdapterStatesRel`.
 
 `median_bridge` relates the two medians: `Work.medianTimePast` on the view of the adapter, and `medianTime` on the period of the chain.
@@ -178,7 +176,7 @@ theorem ancestorWalk_getElem?_height {index : HeaderIndex} (wf : WellFormed .mai
 What `viewStates` returns on a view with a predecessor, by the place of the predecessor.
 Below the first boundary both states are `DEFINED`, and the median time is 0.
 Otherwise the view has the aligned boundary at height `k`, and `mtp` is its median time past.
-The SegWit state is the shortcut at `mtp`. The CSV state is the shortcut at `mtp`, or the result of `gap` where the shortcut has none.
+The SegWit state is the shortcut at `mtp`. The CSV state is `DEFINED` below the CSV start, and otherwise the result of `gap` at the boundary.
 -/
 theorem viewStates_cons_cases {prev : BlockIndex} {rest : List BlockIndex}
     {gap : Nat → Int → Except Failure ThresholdState} {height : Nat} {csv seg : ThresholdState} {mtp : Int}
@@ -189,8 +187,8 @@ theorem viewStates_cons_cases {prev : BlockIndex} {rest : List BlockIndex}
           b.nHeight = prev.nHeight - (prev.nHeight + 1) % minerConfirmationWindow ∧
           medianTimePast (b :: tail) = .ok mtp ∧
           versionBitsShortcut segwitDeployment mtp = some seg ∧
-          (versionBitsShortcut csvDeployment mtp = some csv ∨
-            (versionBitsShortcut csvDeployment mtp = none ∧
+          ((mtp < csvDeployment.startTime ∧ csv = .defined) ∨
+            (¬ mtp < csvDeployment.startTime ∧
               gap (prev.nHeight - (prev.nHeight + 1) % minerConfirmationWindow) mtp = .ok csv))) := by
   have hw : minerConfirmationWindow = 10080 := rfl
   have hto : ¬ prev.nHeight + 1 < 10080 →
@@ -228,13 +226,13 @@ theorem viewStates_cons_cases {prev : BlockIndex} {rest : List BlockIndex}
          exact ⟨_, _, ‹List.drop _ _ = _ :: _›, ‹_ = prev.nHeight - _›,
            by rw [← ‹List.drop _ _ = _ :: _›]; assumption,
            ‹versionBitsShortcut segwitDeployment _ = some _›,
-           Or.inl ‹versionBitsShortcut csvDeployment _ = some _›⟩)
+           Or.inl ⟨‹_ < csvDeployment.startTime›, rfl⟩⟩)
       | (simp only [Except.ok.injEq, Prod.mk.injEq] at h
          obtain ⟨_, rfl, rfl, rfl⟩ := h
          exact ⟨_, _, ‹List.drop _ _ = _ :: _›, ‹_ = prev.nHeight - _›,
            by rw [← ‹List.drop _ _ = _ :: _›]; assumption,
            ‹versionBitsShortcut segwitDeployment _ = some _›,
-           Or.inr ⟨‹versionBitsShortcut csvDeployment _ = none›, ‹gap _ _ = Except.ok _›⟩⟩)
+           Or.inr ⟨‹¬ _ < csvDeployment.startTime›, ‹gap _ _ = Except.ok _›⟩⟩)
 
 /-! ## The full walk on a quiet index -/
 
@@ -290,7 +288,7 @@ theorem versionBitsStateBounded_quiet {index : HeaderIndex} (wf : WellFormed .ma
 /--
 The states of `viewStates` on the whole chain of an entry of a quiet index.
 The SegWit state is the state of the full walk.
-The CSV state is the state of the full walk, by the shortcut at `mtp`. Or the aligned boundary is in the gap of CSV, and the state is the result of `gap` at that boundary.
+The CSV state is the state of the full walk, `DEFINED` below the CSV start. Or the median time of the aligned boundary is at or after the start, and the state is the result of `gap` at that boundary.
 In the second case the median time that `gap` gets is the median of the last boundary of the chain.
 -/
 theorem viewStates_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) (hq : QuietIndex index)
@@ -301,8 +299,8 @@ theorem viewStates_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) 
         (versionChain index e) ((e.height + 1) / minerConfirmationWindow) ∧
       ((csv = fullWalkAt csvDeployment ruleChangeActivationThreshold minerConfirmationWindow
           (versionChain index e) ((e.height + 1) / minerConfirmationWindow) ∧
-          (versionBitsShortcut csvDeployment mtp).isSome = true) ∨
-        (¬ e.height + 1 < minerConfirmationWindow ∧ versionBitsShortcut csvDeployment mtp = none ∧
+          mtp < csvDeployment.startTime) ∨
+        (¬ e.height + 1 < minerConfirmationWindow ∧ ¬ mtp < csvDeployment.startTime ∧
           mtp = (periodBoundary csvDeployment minerConfirmationWindow (versionChain index e)
             ((e.height + 1) / minerConfirmationWindow - 1)).mtp ∧
           gap (e.height - (e.height + 1) % minerConfirmationWindow) mtp = .ok csv)) := by
@@ -344,11 +342,13 @@ theorem viewStates_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) 
     · rw [hi]
       exact (fullWalkAt_of_shortcut segwitDeployment _ (fun x hx => hquiet x hx _) i hlenw
         (by rw [← hbridge]; exact hseg)).symm
-    · rcases hcsv with hcsv | ⟨hnone, hgap⟩
+    · rcases hcsv with ⟨hlt, rfl⟩ | ⟨hnone, hgap⟩
       · left
         rw [hi]
+        have hcsv : versionBitsShortcut csvDeployment mtp = some .defined := by
+          simp [versionBitsShortcut, hlt]
         exact ⟨(fullWalkAt_of_shortcut csvDeployment _ (fun x hx => hquiet x hx _) i hlenw
-          (by rw [← hbridge]; exact hcsv)).symm, by rw [hcsv]; rfl⟩
+          (by rw [← hbridge]; exact hcsv)).symm, hlt⟩
       · right
         refine ⟨hbig, hnone, ?_, hgap⟩
         rw [hi, Nat.add_sub_cancel]
@@ -357,76 +357,95 @@ theorem viewStates_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) 
 /-! ## The walk of the CSV window -/
 
 /-- The median time past at a height of the view of `csvWindowState`: its own function `mtpAt`, as a definition. -/
-def csvMtpAt (view : Array BlockIndex) (top : Nat) (h : Nat) : Except Failure Int := do
-  if h < (top + 1 - view.size) + min 10 h || top < h then throw shortWindowError
+def csvMtpAt (view : Array BlockIndex) (top : Nat) (h : Nat) : Except Failure (Option Int) := do
+  if h < (top + 1 - view.size) + min 10 h || top < h then return none
   match Work.medianTimePast (view.extract (top - h) (top - h + 11)).toList with
-  | .ok m => pure m
+  | .ok m => pure (some m)
   | .error _ => throw shortWindowError
 
-/-- What `csvMtpAt` returns on a view that is a list: the median time past of the eleven entries from that height down. -/
+/-- What `csvMtpAt` returns on a view that is a list, when it gives a median: the median time past of the eleven entries from that height down. -/
 theorem csvMtpAt_ok {view : List BlockIndex} {top h : Nat} {m : Int}
-    (hm : csvMtpAt view.toArray top h = .ok m) :
+    (hm : csvMtpAt view.toArray top h = .ok (some m)) :
     h ≤ top ∧ medianTimePast ((view.drop (top - h)).take 11) = .ok m := by
   unfold csvMtpAt at hm
-  simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw,
+  simp only [pure, Except.pure, throw, throwThe, MonadExceptOf.throw,
     List.extract_toArray, List.extract_eq_take_drop] at hm
   split at hm
-  · cases hm
+  · simp at hm
   · rename_i hcond
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_lt] at hcond
     split at hm
     · rename_i m' hmed
-      cases hm
+      simp only [Except.ok.injEq, Option.some.injEq] at hm
+      subst hm
       have h11 : top - h + 11 - (top - h) = 11 := by omega
       rw [h11] at hmed
       exact ⟨hcond.2, hmed⟩
     · cases hm
 
 /--
-What `csvBackwardWalk` returns.
-The base is `n` periods below the start height `k`, and its median time is below the CSV start time.
-The result holds, before the entries of `acc`, one pair for each boundary above the base up to `k`, oldest first: its height and its median time, which is not below the start time.
+What `csvBackwardWalk` returns when it finds a base.
+`first` is the height of the lowest boundary above the base, and the walk passed `n` boundaries, from `first` to the start height `k`, one period apart.
+The result holds, before the entries of `acc`, one pair for each of them, oldest first: its height and its median time, which is not below the start time.
+The base is a boundary one period below `first` whose median time is below the start time, or Core's null boundary, and then `first` is below one period and `n` is positive.
 -/
-theorem csvBackwardWalk_spec (mtpAt : Nat → Except Failure Int) :
-    ∀ (fuel k : Nat) (acc : List (Nat × Int)) (base : Nat) (above : List (Nat × Int)),
-      csvBackwardWalk mtpAt fuel k acc = .ok (base, above) →
-      ∃ (n : Nat) (news : List (Nat × Int)), above = news ++ acc ∧ k = base + n * minerConfirmationWindow ∧
-        news.length = n ∧ (∃ m0, mtpAt base = .ok m0 ∧ m0 < csvDeployment.startTime) ∧
-        ∀ t, t < n → ∃ m, news[t]? = some (base + (t + 1) * minerConfirmationWindow, m) ∧
-          mtpAt (base + (t + 1) * minerConfirmationWindow) = .ok m ∧ ¬ m < csvDeployment.startTime
+theorem csvBackwardWalk_spec (mtpAt : Nat → Except Failure (Option Int)) :
+    ∀ (fuel k : Nat) (acc : List (Nat × Int)) (base : CsvBase) (above : List (Nat × Int)),
+      csvBackwardWalk mtpAt fuel k acc = .ok (some (base, above)) →
+      ∃ (first n : Nat) (news : List (Nat × Int)), above = news ++ acc ∧
+        k + minerConfirmationWindow = first + n * minerConfirmationWindow ∧ news.length = n ∧
+        ((∃ b, base = .boundary b ∧ first = b + minerConfirmationWindow ∧
+            ∃ m0, mtpAt b = .ok (some m0) ∧ m0 < csvDeployment.startTime) ∨
+          (base = .genesis ∧ first < minerConfirmationWindow ∧ 0 < n)) ∧
+        ∀ t, t < n → ∃ m, news[t]? = some (first + t * minerConfirmationWindow, m) ∧
+          mtpAt (first + t * minerConfirmationWindow) = .ok (some m) ∧ ¬ m < csvDeployment.startTime
   | 0, _, _, _, _, h => by simp [csvBackwardWalk, throw, throwThe, MonadExceptOf.throw] at h
   | fuel + 1, k, acc, base, above, h => by
     rw [csvBackwardWalk] at h
-    simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
+    simp only [bind, Except.bind, pure, Except.pure] at h
     cases hm : mtpAt k with
     | error f => rw [hm] at h; cases h
-    | ok m =>
+    | ok mo =>
       rw [hm] at h
       dsimp only at h
-      by_cases hlt : m < csvDeployment.startTime
-      · simp only [hlt, ↓reduceIte, Except.ok.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl⟩ := h
-        exact ⟨0, [], rfl, by simp, rfl, ⟨m, hm, hlt⟩, fun t ht => by omega⟩
-      · simp only [hlt, ↓reduceIte] at h
-        split at h
-        · cases h
-        · rename_i hk
-          obtain ⟨n, news, rfl, hkn, hlen, hbase, hall⟩ :=
-            csvBackwardWalk_spec mtpAt fuel (k - minerConfirmationWindow) ((k, m) :: acc) base above h
-          have hkeq : k = base + (n + 1) * minerConfirmationWindow := by
-            rw [Nat.succ_mul]
-            omega
-          refine ⟨n + 1, news ++ [(k, m)], by simp, hkeq, by simp [hlen], hbase, ?_⟩
-          intro t ht
-          by_cases htn : t < n
-          · obtain ⟨m', h1, h2, h3⟩ := hall t htn
-            refine ⟨m', ?_, h2, h3⟩
-            rw [List.getElem?_append_left (by omega), h1]
-          · have : t = n := by omega
+      cases mo with
+      | none => simp at h
+      | some m =>
+        dsimp only at h
+        by_cases hlt : m < csvDeployment.startTime
+        · simp only [hlt, ↓reduceIte, Except.ok.injEq, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          exact ⟨k + minerConfirmationWindow, 0, [], rfl, by simp, rfl,
+            Or.inl ⟨k, rfl, rfl, m, hm, hlt⟩, fun t ht => by omega⟩
+        · simp only [hlt, ↓reduceIte] at h
+          by_cases hk : k < minerConfirmationWindow
+          · simp only [hk, ↓reduceIte, Except.ok.injEq, Option.some.injEq, Prod.mk.injEq] at h
+            obtain ⟨rfl, rfl⟩ := h
+            refine ⟨k, 1, [(k, m)], rfl, by simp, rfl, Or.inr ⟨rfl, hk, by decide⟩, ?_⟩
+            intro t ht
+            have : t = 0 := by omega
             subst this
-            refine ⟨m, ?_, by rw [← hkeq]; exact hm, hlt⟩
-            rw [List.getElem?_append_right (by omega), hlen, Nat.sub_self, ← hkeq]
-            rfl
+            exact ⟨m, by simp, by simpa using hm, hlt⟩
+          · simp only [hk, ↓reduceIte] at h
+            obtain ⟨first, n, news, rfl, hkn, hlen, hbase, hall⟩ :=
+              csvBackwardWalk_spec mtpAt fuel (k - minerConfirmationWindow) ((k, m) :: acc) base above h
+            have hsub : k - minerConfirmationWindow + minerConfirmationWindow = k :=
+              Nat.sub_add_cancel (Nat.le_of_not_lt hk)
+            have hkeq : k = first + n * minerConfirmationWindow := by rw [← hsub]; exact hkn
+            refine ⟨first, n + 1, news ++ [(k, m)], by simp, by rw [Nat.succ_mul]; omega, by simp [hlen], ?_, ?_⟩
+            · rcases hbase with hb | ⟨hg, hf, _⟩
+              · exact Or.inl hb
+              · exact Or.inr ⟨hg, hf, by omega⟩
+            · intro t ht
+              by_cases htn : t < n
+              · obtain ⟨m', h1, h2, h3⟩ := hall t htn
+                refine ⟨m', ?_, h2, h3⟩
+                rw [List.getElem?_append_left (by omega), h1]
+              · have : t = n := by omega
+                subst this
+                refine ⟨m, ?_, by rw [← hkeq]; exact hm, hlt⟩
+                rw [List.getElem?_append_right (by omega), hlen, Nat.sub_self, ← hkeq]
+                rfl
 
 /-- The periods of a list of boundaries: the first `i`, then the boundary `i`, then the `n` after it. -/
 theorem map_range_split {α : Type} (f : Nat → α) (i : Nat) :
@@ -445,30 +464,38 @@ def windowSignals (versions : Array (Option UInt32)) (offset i : Nat) : Bool :=
 
 /-- A state that `csvWindowState` returns is the walk over the boundaries of its backward walk, each with its count of signalling versions. -/
 theorem csvWindowState_ok {view : Array BlockIndex} {versions : Array (Option UInt32)} {top aligned : Nat}
-    {s : ThresholdState} (h : csvWindowState view versions top aligned = .ok s) :
+    {s : ThresholdState} (h : csvWindowState view versions top aligned = .ok (some s)) :
     ∃ base above, csvBackwardWalk (csvMtpAt view top) (aligned / minerConfirmationWindow + 1) aligned []
-        = .ok (base, above) ∧
-      s = versionBitsWalk csvDeployment ruleChangeActivationThreshold (above.map fun (x : Nat × Int) =>
-        (⟨x.2, (List.range minerConfirmationWindow).countP (windowSignals versions (top - x.1))⟩ :
-          PeriodBoundary)) := by
+        = .ok (some (base, above)) ∧
+      s = csvWindowFold versions top above := by
   unfold csvWindowState at h
   simp only [bind, Except.bind, pure, Except.pure, throw, throwThe, MonadExceptOf.throw] at h
   split at h
   · cases h
   · rename_i v hwalk
-    obtain ⟨base, above⟩ := v
-    dsimp only at h
     split at h
-    all_goals first
-      | (cases h; done)
-      | (cases h; exact ⟨base, above, hwalk, rfl⟩)
+    · injection h with h'
+      cases h'
+    · rename_i base above
+      split at h
+      · injection h with h'
+        injection h' with h''
+        exact ⟨base, above, hwalk, h''.symm⟩
+      · cases h
+
+/-- `csvWindowFold` with the count of each period written with `windowSignals`. -/
+theorem csvWindowFold_eq (versions : Array (Option UInt32)) (top : Nat) (above : List (Nat × Int)) :
+    csvWindowFold versions top above =
+      versionBitsWalk csvDeployment ruleChangeActivationThreshold (above.map fun (x : Nat × Int) =>
+        (⟨x.2, (List.range minerConfirmationWindow).countP (windowSignals versions (top - x.1))⟩ :
+          PeriodBoundary)) := rfl
 
 /-- The median time that `csvMtpAt` gives at a period boundary of the whole chain of an entry is the median of that boundary in the chain. -/
 theorem csvMtpAt_bridge {index : HeaderIndex} (wf : WellFormed .mainnet index) {t : Hash256} {e : IndexEntry}
     (hl : index.lookup t = some e) (hr : ReachesGenesis index e) (dep : Deployment) (i : Nat)
     (hik : i * minerConfirmationWindow + minerConfirmationWindow ≤ e.height + 1) {m : Int}
     (hm : csvMtpAt (ancestorChain index e).toArray e.height
-      (i * minerConfirmationWindow + minerConfirmationWindow - 1) = .ok m) :
+      (i * minerConfirmationWindow + minerConfirmationWindow - 1) = .ok (some m)) :
     m = (periodBoundary dep minerConfirmationWindow (versionChain index e) i).mtp := by
   have hw : minerConfirmationWindow = 10080 := rfl
   obtain ⟨_, hmed⟩ := csvMtpAt_ok hm
@@ -491,83 +518,180 @@ theorem csvMtpAt_bridge {index : HeaderIndex} (wf : WellFormed .mainnet index) {
     have hW : 10 < minerConfirmationWindow := by decide
     omega
 
+set_option maxRecDepth 20000 in
 /--
-On a quiet index, the state that `csvWindowState` gives at the aligned boundary of the whole chain of an entry is the state of the full walk.
+On a quiet index, the boundaries that the backward walk of `csvWindowState` passed on the whole chain of an entry, each with its count, are the period boundaries of the chain from period `p0` on.
+-/
+theorem windowBoundaries_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) (hq : QuietIndex index)
+    {t : Hash256} {e : IndexEntry} (hl : index.lookup t = some e) (versions : List (Option UInt32))
+    (hv : ∀ v, some v ∈ versions → versionBitsCondition csvDeployment v = false)
+    (p0 n : Nat) (news : List (Nat × Int)) (hn : news.length = n)
+    (hperiods : ∀ j, j < p0 + n → j * minerConfirmationWindow + minerConfirmationWindow ≤ e.height + 1)
+    (hall : ∀ t, t < n → ∃ m, news[t]? = some ((p0 + t) * minerConfirmationWindow + minerConfirmationWindow - 1, m) ∧
+      csvMtpAt (ancestorChain index e).toArray e.height
+        ((p0 + t) * minerConfirmationWindow + minerConfirmationWindow - 1) = .ok (some m)) :
+    (news.map fun (x : Nat × Int) =>
+      (⟨x.2, (List.range minerConfirmationWindow).countP
+        (windowSignals versions.toArray (e.height - x.1))⟩ : PeriodBoundary)) =
+      (List.range n).map fun t =>
+        periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) (p0 + t) := by
+  obtain ⟨hr, hquiet⟩ := versionChain_quiet wf hq hl
+  apply List.ext_getElem?
+  intro j
+  by_cases hj : j < n
+  · obtain ⟨m, h1, h2⟩ := hall j hj
+    have hmtp := csvMtpAt_bridge wf hl hr csvDeployment (p0 + j) (hperiods _ (by omega)) h2
+    have hcount := periodBoundary_count_zero csvDeployment minerConfirmationWindow (versionChain index e)
+      (fun x hx => hquiet x hx _) (p0 + j)
+    rw [List.getElem?_map, h1, List.getElem?_map, List.getElem?_range hj]
+    simp only [Option.map_some, Option.some.injEq]
+    have hzero : (List.range minerConfirmationWindow).countP (windowSignals versions.toArray
+        (e.height - ((p0 + j) * minerConfirmationWindow + minerConfirmationWindow - 1))) = 0 := by
+      rw [List.countP_eq_zero]
+      intro a _
+      unfold windowSignals
+      split
+      · rename_i v heq
+        have hmem : some v ∈ versions := List.mem_of_getElem? (by simpa using heq)
+        rw [hv v hmem]
+        exact Bool.false_ne_true
+      · exact Bool.false_ne_true
+    rw [hzero, hmtp]
+    cases hpb : periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) (p0 + j)
+    rw [hpb] at hcount
+    simp only at hcount
+    rw [hcount]
+  · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
+
+/--
+On a quiet index, a state that `csvWindowState` gives at the aligned boundary of the whole chain of an entry is the state of the full walk.
 `versions` are the versions of the run, none of which signals CSV.
 The predecessor is at or above the first boundary.
+The base of the walk is a boundary below the CSV start, or Core's null boundary below the first period.
 -/
 theorem csvWindowState_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) (hq : QuietIndex index)
     {t : Hash256} {e : IndexEntry} (hl : index.lookup t = some e) (versions : List (Option UInt32))
     (hv : ∀ v, some v ∈ versions → versionBitsCondition csvDeployment v = false)
     (hbig : ¬ e.height + 1 < minerConfirmationWindow) {s : ThresholdState}
     (h : csvWindowState (ancestorChain index e).toArray versions.toArray e.height
-      (e.height - (e.height + 1) % minerConfirmationWindow) = .ok s) :
+      (e.height - (e.height + 1) % minerConfirmationWindow) = .ok (some s)) :
     s = fullWalkAt csvDeployment ruleChangeActivationThreshold minerConfirmationWindow
       (versionChain index e) ((e.height + 1) / minerConfirmationWindow) := by
-  obtain ⟨hr, hquiet⟩ := versionChain_quiet wf hq hl
+  obtain ⟨hr, _⟩ := versionChain_quiet wf hq hl
   have hw : minerConfirmationWindow = 10080 := rfl
   have hbig' : ¬ e.height + 1 < 10080 := hbig
   have hlen := versionChain_length hr
   obtain ⟨base, above, hwalk, rfl⟩ := csvWindowState_ok h
-  obtain ⟨n, news, rfl, hk, hnews, ⟨m0, hm0, hlt0⟩, hall⟩ := csvBackwardWalk_spec _ _ _ _ _ _ hwalk
-  rw [List.append_nil]
-  -- The base is the boundary of period `i0`, and the chain has `i0 + 1 + n` periods.
-  obtain ⟨i0, hbase⟩ : ∃ i0, base = i0 * minerConfirmationWindow + minerConfirmationWindow - 1 :=
-    ⟨(e.height + 1) / minerConfirmationWindow - n - 1, by rw [hw] at hk ⊢; omega⟩
-  have hq' : (e.height + 1) / minerConfirmationWindow = i0 + 1 + n := by
-    rw [hw] at hk hbase ⊢
-    omega
-  have hperiods : ∀ j, j < i0 + 1 + n →
-      j * minerConfirmationWindow + minerConfirmationWindow ≤ e.height + 1 := by
-    intro j hj
-    rw [hw] at hq' ⊢
-    omega
-  have hbase0 : (periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) i0).mtp
-      < csvDeployment.startTime := by
-    rw [hbase] at hm0
-    rw [← csvMtpAt_bridge wf hl hr csvDeployment i0 (hperiods i0 (by omega)) hm0]
-    exact hlt0
-  have hlist : (news.map fun (x : Nat × Int) =>
-      (⟨x.2, (List.range minerConfirmationWindow).countP
-        (windowSignals versions.toArray (e.height - x.1))⟩ : PeriodBoundary)) =
-      (List.range n).map fun t =>
-        periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) (i0 + 1 + t) := by
-    apply List.ext_getElem?
-    intro j
-    by_cases hj : j < n
-    · obtain ⟨m, h1, h2, _⟩ := hall j hj
-      have hheight : base + (j + 1) * minerConfirmationWindow =
-          (i0 + 1 + j) * minerConfirmationWindow + minerConfirmationWindow - 1 := by
-        rw [hbase, hw]
-        omega
-      rw [hheight] at h2
-      have hmtp := csvMtpAt_bridge wf hl hr csvDeployment (i0 + 1 + j) (hperiods _ (by omega)) h2
-      have hcount := periodBoundary_count_zero csvDeployment minerConfirmationWindow (versionChain index e)
-        (fun x hx => hquiet x hx _) (i0 + 1 + j)
-      rw [List.getElem?_map, h1, List.getElem?_map, List.getElem?_range hj]
-      simp only [Option.map_some, Option.some.injEq]
-      have hzero : (List.range minerConfirmationWindow).countP (windowSignals versions.toArray
-          (e.height - (base + (j + 1) * minerConfirmationWindow))) = 0 := by
-        rw [List.countP_eq_zero]
-        intro a _
-        unfold windowSignals
-        split
-        · rename_i v heq
-          have hmem : some v ∈ versions := List.mem_of_getElem? (by simpa using heq)
-          rw [hv v hmem]
-          exact Bool.false_ne_true
-        · exact Bool.false_ne_true
-      rw [hzero, hmtp]
-      cases hpb : periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) (i0 + 1 + j)
-      rw [hpb] at hcount
-      simp only at hcount
-      rw [hcount]
-    · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
-  rw [hlist, fullWalkAt, hq',
-    chainBoundaries_take csvDeployment _ (by decide) _ _ (by
-      rw [hlen, ← hq']
-      exact Nat.div_mul_le_self _ _),
-    map_range_split, versionBitsWalk_reset csvDeployment _ _ _ _ hbase0]
+  obtain ⟨first, n, news, rfl, hk, hnews, hbase, hall⟩ := csvBackwardWalk_spec _ _ _ _ _ _ hwalk
+  rw [List.append_nil, csvWindowFold_eq]
+  rcases hbase with ⟨b, -, hfirst, m0, hm0, hlt0⟩ | ⟨-, hfirst, hn⟩
+  · -- The base is the boundary of period `i0`, and the chain has `i0 + 1 + n` periods.
+    obtain ⟨i0, hbase⟩ : ∃ i0, b = i0 * minerConfirmationWindow + minerConfirmationWindow - 1 :=
+      ⟨(e.height + 1) / minerConfirmationWindow - n - 1, by rw [hw] at hk hfirst ⊢; omega⟩
+    have hq' : (e.height + 1) / minerConfirmationWindow = i0 + 1 + n := by
+      rw [hw] at hk hbase hfirst ⊢
+      omega
+    have hperiods : ∀ j, j < i0 + 1 + n →
+        j * minerConfirmationWindow + minerConfirmationWindow ≤ e.height + 1 := by
+      intro j hj
+      rw [hw] at hq' ⊢
+      omega
+    have hbase0 : (periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) i0).mtp
+        < csvDeployment.startTime := by
+      rw [hbase] at hm0
+      rw [← csvMtpAt_bridge wf hl hr csvDeployment i0 (hperiods i0 (by omega)) hm0]
+      exact hlt0
+    have hlist := windowBoundaries_quiet wf hq hl versions hv (i0 + 1) n news hnews
+      (fun j hj => hperiods j hj) (fun j hj => by
+        obtain ⟨m, h1, h2, _⟩ := hall j hj
+        have hheight : first + j * minerConfirmationWindow =
+            (i0 + 1 + j) * minerConfirmationWindow + minerConfirmationWindow - 1 := by
+          rw [hfirst, hbase, hw]
+          omega
+        rw [hheight] at h1 h2
+        exact ⟨m, h1, h2⟩)
+    rw [hlist, fullWalkAt, hq',
+      chainBoundaries_take csvDeployment _ (by decide) _ _ (by
+        rw [hlen, ← hq']
+        exact Nat.div_mul_le_self _ _),
+      map_range_split, versionBitsWalk_reset csvDeployment _ _ _ _ hbase0]
+  · -- Core's null boundary: the walk passed every boundary of the chain.
+    have hf : first = minerConfirmationWindow - 1 := by
+      rw [hw] at hk hfirst ⊢
+      omega
+    have hq' : (e.height + 1) / minerConfirmationWindow = n := by
+      rw [hw] at hk hf ⊢
+      omega
+    have hperiods : ∀ j, j < 0 + n →
+        j * minerConfirmationWindow + minerConfirmationWindow ≤ e.height + 1 := by
+      intro j hj
+      rw [hw] at hq' ⊢
+      omega
+    have hlist := windowBoundaries_quiet wf hq hl versions hv 0 n news hnews hperiods (fun j hj => by
+        obtain ⟨m, h1, h2, _⟩ := hall j hj
+        have hheight : first + j * minerConfirmationWindow =
+            (0 + j) * minerConfirmationWindow + minerConfirmationWindow - 1 := by
+          rw [hf, hw]
+          omega
+        rw [hheight] at h1 h2
+        exact ⟨m, h1, h2⟩)
+    rw [hlist, fullWalkAt, hq',
+      chainBoundaries_take csvDeployment _ (by decide) _ _ (by
+        rw [hlen, ← hq']
+        exact Nat.div_mul_le_self _ _)]
+    simp only [Nat.zero_add]
+
+/--
+On a quiet index, a state that `csvWalkOrAssume` gives at the aligned boundary of the whole chain of an entry is the state of the full walk.
+The walk gives it by `csvWindowState_quiet`. The assumed `FAILED` at or after the timeout is the shortcut, which is the full walk on a quiet chain.
+`mtp` is the median time of the aligned boundary.
+-/
+theorem csvWalkOrAssume_quiet {index : HeaderIndex} (wf : WellFormed .mainnet index) (hq : QuietIndex index)
+    {t : Hash256} {e : IndexEntry} (hl : index.lookup t = some e) (versions : List (Option UInt32))
+    (hv : ∀ v, some v ∈ versions → versionBitsCondition csvDeployment v = false)
+    (hbig : ¬ e.height + 1 < minerConfirmationWindow) {mtp : Int}
+    (hmtp : mtp = (periodBoundary csvDeployment minerConfirmationWindow (versionChain index e)
+      ((e.height + 1) / minerConfirmationWindow - 1)).mtp) {s : ThresholdState}
+    (h : csvWalkOrAssume (ancestorChain index e).toArray versions.toArray e.height
+      (e.height - (e.height + 1) % minerConfirmationWindow) mtp = .ok s) :
+    s = fullWalkAt csvDeployment ruleChangeActivationThreshold minerConfirmationWindow
+      (versionChain index e) ((e.height + 1) / minerConfirmationWindow) := by
+  have hw : minerConfirmationWindow = 10080 := rfl
+  cases hwin : csvWindowState (ancestorChain index e).toArray versions.toArray e.height
+      (e.height - (e.height + 1) % minerConfirmationWindow) with
+  | error f =>
+    simp [csvWalkOrAssume, hwin, bind, Except.bind] at h
+  | ok r =>
+    cases r with
+    | some s' =>
+      have hs : s = s' := by
+        simp [csvWalkOrAssume, hwin, bind, Except.bind, pure, Except.pure] at h
+        exact h.symm
+      subst hs
+      exact csvWindowState_quiet wf hq hl versions hv hbig hwin
+    | none =>
+      by_cases hT : csvDeployment.timeout ≤ mtp
+      · have hs : s = .failed := by
+          simp [csvWalkOrAssume, hwin, hT, bind, Except.bind, pure, Except.pure] at h
+          exact h.symm
+        subst hs
+        obtain ⟨hr, hquiet⟩ := versionChain_quiet wf hq hl
+        have hlen := versionChain_length hr
+        obtain ⟨i, hi⟩ : ∃ i, (e.height + 1) / minerConfirmationWindow = i + 1 :=
+          ⟨(e.height + 1) / minerConfirmationWindow - 1, by rw [hw] at hbig ⊢; omega⟩
+        rw [hi, Nat.add_sub_cancel] at hmtp
+        have hlenw : (i + 1) * minerConfirmationWindow ≤ (versionChain index e).length := by
+          rw [hlen, ← hi]
+          exact Nat.div_mul_le_self _ _
+        have hST : csvDeployment.startTime ≤ csvDeployment.timeout := by decide
+        have hsc : versionBitsShortcut csvDeployment
+            (periodBoundary csvDeployment minerConfirmationWindow (versionChain index e) i).mtp = some .failed := by
+          rw [← hmtp]
+          have hS : ¬ mtp < csvDeployment.startTime := by omega
+          simp [versionBitsShortcut, hS, hT]
+        rw [hi]
+        exact (fullWalkAt_of_shortcut csvDeployment _ (fun x hx => hquiet x hx _) i hlenw hsc).symm
+      · simp [csvWalkOrAssume, hwin, hT, bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at h
 
 /-! ## The states of a related run -/
 
@@ -607,7 +731,7 @@ If `st` has the tip `t` with the entry `e`, then `csv` and `seg` are the states 
 Those are the two states from which `chainContext` derives the flags of the next block.
 The state `st` and the run `run'` are related as before.
 
-The statement covers each way of `runStates`: the state below the first boundary, the shortcut, the walk of the CSV window and a cached state.
+The statement covers each way of `runStates`: the state below the first boundary, the shortcut below the CSV start and for SegWit, the walk of the CSV window, the assumed state of a short history and a cached state.
 It says nothing when `runStates` returns an error.
 It does so for a first boundary without a cached state whose median time is from the CSV start time, inclusive, to the timeout, exclusive.
 -/
@@ -653,13 +777,16 @@ theorem runStates_eq_bounded {st : ChainState} {run run' : ValidateRun} (hr : Ad
       have hfull : height' ≥ 0 ∧ csv' = fullWalkAt csvDeployment ruleChangeActivationThreshold
           minerConfirmationWindow (versionChain st.index e) ((e.height + 1) / minerConfirmationWindow) := by
         refine ⟨Nat.zero_le _, ?_⟩
-        rcases hcsv with ⟨hc, _⟩ | ⟨hbig, _, _, hgap⟩
+        rcases hcsv with ⟨hc, _⟩ | ⟨hbig, _, hmtp, hgap⟩
         · exact hc
         · have hbig' : ¬ e.height + 1 < 10080 := hbig
+          unfold runCsvState at hgap
           cases hcache : run.csvCache with
           | none =>
             rw [hcache] at hgap
-            exact csvWindowState_quiet hroot.wf hroot.quiet hl run.versions hs.quiet hbig hgap
+            dsimp only at hgap
+            rw [hview] at hgap
+            exact csvWalkOrAssume_quiet hroot.wf hroot.quiet hl run.versions hs.quiet hbig hmtp hgap
           | some ks =>
             obtain ⟨k, s⟩ := ks
             rw [hcache] at hgap
@@ -673,8 +800,8 @@ theorem runStates_eq_bounded {st : ChainState} {run run' : ValidateRun} (hr : Ad
               congr 1
               rw [hkeq, hw]
               omega
-            · rw [ite_eq_right hk] at hgap
-              exact csvWindowState_quiet hroot.wf hroot.quiet hl run.versions hs.quiet hbig hgap
+            · rw [ite_eq_right hk, hview] at hgap
+              exact csvWalkOrAssume_quiet hroot.wf hroot.quiet hl run.versions hs.quiet hbig hmtp hgap
       refine ⟨?_, hs.quiet, ?_, ?_⟩
       rotate_left
       · intro ht'
@@ -702,7 +829,7 @@ theorem runStates_eq_bounded {st : ChainState} {run run' : ValidateRun} (hr : Ad
           obtain ⟨rfl, rfl⟩ := hcache
           have hbig : ¬ e.height + 1 < 10080 := by
             rcases hcsv with ⟨_, hsome⟩ | ⟨hbig, _⟩
-            · simp only [Bool.or_eq_true, not_or] at hcond
+            · simp only [Bool.or_eq_true, not_or, decide_eq_true_eq] at hcond
               exact absurd hsome hcond.2
             · exact hbig
           rw [htop, hfull.2, hw]

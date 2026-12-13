@@ -15,6 +15,16 @@ test has seven parts:
    that `block.validate` of the oracle reports by its walk in the window. A chain one entry
    shorter, and an entry above that boundary without a version, are request errors in both programs.
    A block after a boundary whose state is `ACTIVE` is the error `outside_model` in the oracle.
+   Issue 288 adds four chains with hand-derived states: a lock-in and then the CSV timeout
+   (`ACTIVE` past it), one signal below the threshold and then the timeout (`FAILED`), and a first
+   boundary in the window and past the timeout, where Core's walk stops at its null boundary.
+   A chain past the timeout that lacks a median below the boundary gives the assumed `FAILED` in
+   both programs, also where Core's walk on the whole chain gives `ACTIVE`. A missing median at the
+   boundary stays an error. A missing version is an error when the chain reaches the base, and the
+   same entry without a version on the short history gets the assumed `FAILED`. The made chain of scripts/made_signalling_chain.py,
+   from the genesis block with `check_pow` false, gives the same records and states in both
+   programs to height 40,319, where CSV is `ACTIVE`. The next block is `outside_model` in the
+   oracle, and Core accepts it.
 2. The coin database. Each small request of scripts/oracle_block_validate.py gives the same
    response with `coins_db` as without it, apart from the digests of the whole set in the block
    records and the fields of the database.
@@ -63,6 +73,7 @@ import oracle_block_validate as validate
 import compare_range
 import restrict_coins
 import run_range
+import made_signalling_chain
 from replay_blocks import ReplayError
 from oracle_block_check import compact_size
 
@@ -94,6 +105,22 @@ def synthetic(periods: int, t0: int, spacing: int, signalling: set[int]) -> list
              "version": SIGNAL if h // PERIOD in signalling else 0x00620004} for h in range(periods * PERIOD)]
 
 
+def periods_chain(periods: list[tuple[int, int]]) -> list[dict]:
+    """A chain from the genesis block, one period of 10,080 blocks for each `(time, signals)`.
+
+    The blocks of a period are 60 seconds apart from `time`, so the median time past at its boundary
+    is `time + 60 * 10074`. The first `signals` blocks of the period signal CSV.
+    """
+    return [{"height": p * PERIOD + i, "time": t0 + 60 * i, "bits": 0x1e0ffff0,
+             "version": SIGNAL if i < signals else 0x00620004}
+            for p, (t0, signals) in enumerate(periods) for i in range(PERIOD)]
+
+
+def boundary_mtp(chain: list[dict], tip: int) -> int:
+    """The median time past at a boundary of a chain whose times rise within each period."""
+    return chain[tip - 5]["time"]
+
+
 def window_request(chain: list[dict], tip: int, floor: int, drop_version: int | None = None) -> dict:
     entries = []
     for h in range(tip, floor - 1, -1):
@@ -106,18 +133,41 @@ def window_request(chain: list[dict], tip: int, floor: int, drop_version: int | 
     return req
 
 
+# Issue 288. Period 0 is below the CSV start, periods 1 and 2 are in the window, and periods 3 and 4
+# are past the timeout. Each boundary's median time is its period's time plus 604,440 seconds.
+BELOW = core_pass.CSV_START - 2_000_000
+IN_WINDOW = core_pass.CSV_START + 1000
+PAST = core_pass.CSV_TIMEOUT + 1000
+LOCK_IN_TIMEOUT = [(BELOW, 0), (IN_WINDOW, 0), (IN_WINDOW + 700_000, PERIOD), (PAST, 0), (PAST + 700_000, 0)]
+
+
 def test_window(oracle: str, harness: str, fixture: str | None = None) -> int:
     start = core_pass.CSV_START
+    # Each case: its name, the chain, the lowest height of the chain of block.validate, and the CSV
+    # states of GetStateFor at the boundaries, derived by hand (src/versionbits.cpp, lines 24 to 106).
     cases = [
         # Boundary 10,079 is below the CSV start. Period 2 signals, so CSV locks in and then activates.
-        ("lock-in", synthetic(5, start - PERIOD * 60 - 30000, 60, {2}), 10079),
-        ("no signal", synthetic(5, start - PERIOD * 60 - 30000, 60, set()), 10079),
+        ("lock-in", synthetic(5, start - PERIOD * 60 - 30000, 60, {2}), 10069, None),
+        ("no signal", synthetic(5, start - PERIOD * 60 - 30000, 60, set()), 10069, None),
         # Twenty-minute spacing crosses the CSV timeout in the fifth period.
-        ("timeout", synthetic(6, start - PERIOD * 1200 - 30000, 1200, set()), 10079),
+        ("timeout", synthetic(6, start - PERIOD * 1200 - 30000, 1200, set()), 10069, None),
+        # Issue 288: STARTED at boundary 1, LOCKED_IN at 2 (10,080 signals), then ACTIVE at 3, past the
+        # timeout, and ACTIVE stays. The shortcut gave FAILED at 3 and 4.
+        ("lock-in, then timeout", periods_chain(LOCK_IN_TIMEOUT), 10069,
+         ["defined", "started", "locked_in", "active", "active"]),
+        # 9,575 signals, one below the threshold: STARTED stays, and FAILED past the timeout.
+        ("below the threshold, then timeout",
+         periods_chain([(BELOW, 0), (IN_WINDOW, 0), (IN_WINDOW + 700_000, 9575), (PAST, 0), (PAST + 700_000, 0)]),
+         10069, ["defined", "started", "started", "failed", "failed"]),
+        # The first boundary is in the window. Core's walk stops at the null boundary below it, whose
+        # state is DEFINED: STARTED. Then FAILED past the timeout. The chain reaches height 0.
+        ("first boundary in the window", periods_chain([(IN_WINDOW, 0), (PAST, 0)]), 0, ["started", "failed"]),
+        # The first boundary is past the timeout: FAILED from the null boundary.
+        ("first boundary past the timeout", periods_chain([(PAST, 0), (PAST + 700_000, 0)]), 0, ["failed", "failed"]),
     ]
     seen = set()
     count = 0
-    for name, chain, base in cases:
+    for name, chain, floor, expected in cases:
         tips = [h for h in range(PERIOD - 1, len(chain), PERIOD)]
         walks = []
         for tip in tips:
@@ -125,8 +175,11 @@ def test_window(oracle: str, harness: str, fixture: str | None = None) -> int:
             walks.append(full)
         ours = run(oracle, walks)
         core = run(harness, walks)
-        local = run(harness, [window_request(chain, tip, base - 10) for tip in tips])
-        mine = run(oracle, [window_request(chain, tip, base - 10) for tip in tips])
+        local = run(harness, [window_request(chain, tip, floor) for tip in tips])
+        mine = run(oracle, [window_request(chain, tip, floor) for tip in tips])
+        if expected is not None:
+            states = [b.get("ok", {}).get("csv") for b in core]
+            check(states == expected, f"{name}: Core's walk gives {states}, the derivation {expected}")
         for tip, a, b, c, d in zip(tips, ours, core, local, mine):
             check(a.get("ok") == b.get("ok"), f"{name} {tip}: the oracle's walk {a} and Core's walk {b} differ")
             check("ok" in c, f"{name} {tip}: block.validate returned {c}")
@@ -136,13 +189,15 @@ def test_window(oracle: str, harness: str, fixture: str | None = None) -> int:
                   f"{name} {tip}: block.validate of the oracle returned {json.dumps(d)[:300]}, and Core {states}")
             seen.add(b["ok"]["csv"])
             count += 1
-        # The refusals, at the last boundary inside the window.
-        inside = [tip for tip, b in zip(tips, core) if b["ok"]["csv"] in ("started", "locked_in", "active")]
+        # The refusals, at the last boundary inside the window: a chain one entry short of the median of
+        # the base, and an entry above the base without a version. With the null base, the chain must
+        # reach height 0.
+        inside = [tip for tip in tips if core_pass.CSV_START <= boundary_mtp(chain, tip) < core_pass.CSV_TIMEOUT]
         if inside:
             tip = inside[-1]
             for program in (harness, oracle):
-                short, unversioned = run(program, [window_request(chain, tip, base - 9),
-                                                   window_request(chain, tip, base - 10, drop_version=base + 1)])
+                short, unversioned = run(program, [window_request(chain, tip, floor + 1),
+                                                   window_request(chain, tip, floor, drop_version=floor + 11)])
                 check(short.get("error", {}).get("kind") == "request", f"{name}: a short chain gave {short}")
                 check(unversioned.get("error", {}).get("kind") == "request",
                       f"{name}: an entry without a version gave {unversioned}")
@@ -150,7 +205,7 @@ def test_window(oracle: str, harness: str, fixture: str | None = None) -> int:
         active = [tip for tip, b in zip(tips, core) if b["ok"]["csv"] == "active"]
         if active and fixture is not None:
             raw = next(r for h, r in validate_blocks(Path(fixture) / "blocks.bin") if h == 1)
-            req = window_request(chain, active[0], base - 10)
+            req = window_request(chain, active[0], floor)
             req.update(blocks_hex=[raw.hex()], version_bits_heights=[])
             (answer,) = run(oracle, [req])
             error = answer.get("error", {})
@@ -159,6 +214,76 @@ def test_window(oracle: str, harness: str, fixture: str | None = None) -> int:
     check({"defined", "started", "locked_in", "active", "failed"} <= seen, f"the cases reach only the states {seen}")
     print(f"CSV window: {count} boundaries agree with both full walks, states {sorted(seen)}; refusals OK")
     return count
+
+
+def test_short_history(oracle: str, harness: str) -> None:
+    """Issue 288: which requests past the timeout take the assumed state, and which are errors.
+
+    On the chain of "lock-in, then timeout", boundary 40,319 is past the timeout, and Core's walk
+    gives ACTIVE there. A chain from 10,070 lacks the median of the base, boundary 10,079. The state
+    is then unknown, and both programs assume FAILED: no boundary of the history is LOCKED_IN or
+    ACTIVE. Here the assumption is false, and the answer is not Core's. A missing median at the
+    boundary itself stays an error. A missing version is an error when the chain reaches the base,
+    from 10,069. The short history reads no version, so the same entry without a version on the
+    chain from 10,070 gets the assumed FAILED.
+    """
+    chain = periods_chain(LOCK_IN_TIMEOUT)
+    tip = 4 * PERIOD - 1
+    requests = [window_request(chain, tip, 10069), window_request(chain, tip, 10070),
+                window_request(chain, tip, 10069, drop_version=20000), window_request(chain, tip, tip - 5),
+                window_request(chain, tip, 10070, drop_version=20000)]
+    for program in (oracle, harness):
+        full, short, unversioned, no_median, short_unversioned = run(program, requests)
+        check(full.get("ok", {}).get("version_bits_states") == [{"height": tip, "csv": "active", "segwit": "failed"}],
+              f"{program}: the full history gave {json.dumps(full)[:300]}")
+        check(short.get("ok", {}).get("version_bits_states") == [{"height": tip, "csv": "failed", "segwit": "failed"}],
+              f"{program}: the short history gave {json.dumps(short)[:300]}")
+        check(unversioned.get("error", {}).get("kind") == "request",
+              f"{program}: an entry without a version gave {json.dumps(unversioned)[:300]}")
+        check("error" in no_median, f"{program}: a chain without the median of the boundary gave {json.dumps(no_median)[:300]}")
+        check(short_unversioned.get("ok", {}).get("version_bits_states") == [{"height": tip, "csv": "failed", "segwit": "failed"}],
+              f"{program}: the short history with an entry without a version gave {json.dumps(short_unversioned)[:300]}")
+    print("short history: the assumed FAILED only where the chain lacks a median below the boundary, also without a version; "
+          "a missing version on the full history and a missing median at the boundary stay errors")
+
+
+def test_made_chain(oracle: str, harness: str) -> None:
+    """Issue 288: the made chain of scripts/made_signalling_chain.py, from the genesis block with check_pow false.
+
+    The request of blocks 0 to 40,319 ends at the first report of ACTIVE. Both programs must accept
+    every block, agree in every field of the comparison, and report the derived states. A second
+    request holds the chain to 40,319 and the block at 40,320, which reads ACTIVE. The oracle gives
+    its documented refusal `outside_model`, and Core accepts the block. That request is not a
+    comparison.
+    """
+    chain = made_signalling_chain.blocks()
+    with tempfile.TemporaryDirectory() as scratch:
+        path = Path(scratch) / "blocks.bin"
+        made_signalling_chain.write(path, chain[:4 * PERIOD])
+        req = {"op": "block.validate", "mode": "base", "check_pow": False, "check_merkle_root": True,
+               "adjusted_time": validate.ADJUSTED_TIME, "chain": [], "bip34_ancestor_hex": None, "coins": [],
+               "blocks_file": str(path), "version_bits_heights": sorted(made_signalling_chain.STATES)}
+        (ours,) = run(oracle, [req])
+        (core,) = run(harness, [req])
+    for side, answer in (("oracle", ours), ("harness", core)):
+        records = answer.get("ok", {}).get("blocks", [])
+        check(len(records) == 4 * PERIOD and all(r["valid"] for r in records),
+              f"{side}: the made chain gave {json.dumps(answer)[:300]}")
+        states = {s["height"]: {"csv": s["csv"], "segwit": s["segwit"]} for s in answer["ok"]["version_bits_states"]}
+        check(states == made_signalling_chain.STATES, f"{side}: the made chain reports {states}")
+    fault = validate.compare({**req, "id": "0"}, ours, core)
+    check(fault is None, f"the comparator refuses the made chain: {fault}")
+    entries = [made_signalling_chain.entry(h, raw) for h, raw in reversed(list(enumerate(chain[:4 * PERIOD])))]
+    after = validate.request([chain[4 * PERIOD]], chain=entries)
+    (ours,) = run(oracle, [after])
+    (core,) = run(harness, [after])
+    error = ours.get("error", {})
+    check(error.get("reason") == "outside_model" and error.get("detail") == "csv_active",
+          f"the oracle gave {json.dumps(ours)[:300]} for the block that reads ACTIVE")
+    check([r["valid"] for r in core.get("ok", {}).get("blocks", [])] == [True],
+          f"the harness gave {json.dumps(core)[:300]} for the block that reads ACTIVE")
+    print(f"made chain: {4 * PERIOD} blocks with check_pow false agree, CSV ACTIVE at {4 * PERIOD - 1}; "
+          "the next block is outside the oracle's model")
 
 
 # 2. The coin database
@@ -494,6 +619,8 @@ def main(argv=None) -> int:
         return 2
     oracle, harness, trap, fixture = args
     test_window(oracle, harness, fixture)
+    test_short_history(oracle, harness)
+    test_made_chain(oracle, harness)
     test_database(harness)
     test_pass(oracle, harness, trap, fixture)
     test_trap(harness, trap)

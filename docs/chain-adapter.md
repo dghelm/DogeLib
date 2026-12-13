@@ -78,7 +78,7 @@ Where the full walk `versionBitsStateInIndex` has a value and no state is suppli
 Two views above an anchor supply a state for CSV at a boundary.
 
 Each case states the result of both sides.
-A person derived each result from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
+A person derived each result from `thresholdStep`, from the walk of `csvWindowState`, from the assumed state of `csvWalkOrAssume` and from the errors of `viewStates`.
 The comment of each case in the source gives the derivation.
 
 `S` is the start time of CSV and `T` is its timeout.
@@ -93,8 +93,9 @@ A boundary is *in the gap* when its median time is from `S` to below `T`.
 | The gap, one period after the lock-in | `active` | `active` |
 | A boundary below `S` after a lock-in, then one in the gap | `started` | `started` |
 | A boundary at `T`, no signal | `failed` | `failed` |
-| A boundary at `T` after a lock-in | `failed` | `active` |
-| The first boundary at `S` | Error `first_period` | `started` |
+| A boundary at `T` after a lock-in | `active` | `active` |
+| The first boundary at `S` | `started` | `started` |
+| The first boundary at `T` | `failed` | `failed` |
 | A view from an anchor, without the median input of its boundary | Error `short_boundary_window` | Error `versionBitsBelowAnchor` |
 | A view from an anchor above the base of the walk | Request error | Error `versionBitsBelowAnchor` |
 | A view from an anchor, with its boundary at `T` | `failed` | Error `versionBitsBelowAnchor` |
@@ -105,11 +106,9 @@ A boundary is *in the gap* when its median time is from `S` to below `T`.
 | A made cache entry with `locked_in` at the aligned boundary | `locked_in` | `started` |
 | A cache entry of the boundary before, then 9,576 signals | `locked_in` | `locked_in` |
 
-The cases show five differences between the two definitions:
+The cases show four differences between the two definitions:
 
-- **A timeout after a lock-in.** The shortcut of the adapter reads the last boundary alone, and gives `FAILED`. The full walk gives `ACTIVE`. `versionBits_shortcut` needs a chain in which no period has a signal. A mainnet header that passes `checkBlockHeader` does not signal (`versionBitsCondition_false_of_checkBlockHeader`). `acceptBlockHeader` checks every header for both values of `fCheckPOW`, so no chain that `validateChain` accepts from the genesis block reaches this case. The adapter can reach it without `validateChain`: by a made `chain` argument with versions, or with `check_pow` false, where `validateBlock` does not call `checkBlockHeader`. The guide of the oracle states the shortcut without a condition ([docs/oracle.md](oracle.md)). So the case is a possible difference between the oracle and Dogecoin Core, whose walk can give `ACTIVE` there. Issue #288 tracks it. No one ran the Core harness on such a request.
-- **The first period.** With the first boundary in the gap, from `S` to below `T`, the adapter gives the error `first_period`. The full walk has a state. At or after `T` the shortcut gives `FAILED`.
-- **A view above an anchor.** The adapter gives the state of the shortcut from the boundary alone. `chainContext` walks back as Core does, and gives `versionBitsBelowAnchor` when the walk reads an entry that the index lacks. With a supplied state at a boundary of the index, it has a state. It does not check the supplied state: the last case supplies `LOCKED_IN` where the chain has `STARTED`, and the context is then active.
+- **A view above an anchor.** Take a view that does not reach the base of the walk. At a boundary at or after `T` the adapter assumes `FAILED`, and at one in the gap it gives a request error. The assumption is that no boundary of the history of the view is `LOCKED_IN` or `ACTIVE` ([docs/oracle.md](oracle.md#the-csv-window)). `chainContext` walks back as Core does, and gives `versionBitsBelowAnchor` when the walk reads an entry that the index lacks. With a supplied state at a boundary of the index, it has a state. It does not check the supplied state: the last case supplies `LOCKED_IN` where the chain has `STARTED`, and the context is then active.
 - **The cache.** A hit returns the cached state without a walk. A run writes an entry only after its own walk of that boundary. The case with a made entry shows that the hit does not check the entry.
 - **An active state.** `runStates` gives `ACTIVE`, and `validateStep` then returns the error `outside_model` before its checks. `chainContext` gives a context with `csvActive` true.
 
@@ -119,7 +118,7 @@ The run was at commit `76510b4` plus this program, with Lean `v4.36.0`, on a sha
 
 `all` with the last height 100 passed.
 Both paths accepted the 101 blocks, and every check of every block passed.
-The 16 made views of that revision gave the derived results. The program has 18 views since `chainContext` takes the bounded walk.
+The 16 made views of that revision gave the derived results. The program has 18 views since `chainContext` takes the bounded walk, and 19 since the adapter walks past the CSV timeout ([issue 288](https://github.com/dghelm/DogeLib/issues/288)).
 The block comparison took about 1 second on one core.
 The made views took about 42 seconds on four cores, most of it in the index side: each lookup in a `HeaderIndex` reads a list.
 

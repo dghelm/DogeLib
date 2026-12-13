@@ -434,15 +434,17 @@ The candidate height, the CSV and SegWit states and a median time of a request w
 `chain` is a contiguous view from the predecessor, newest first, empty for a block at the genesis position where Core passes a null predecessor.
 The candidate height is the predecessor's height plus one.
 Below the first period the aligned boundary is null, and both states are `DEFINED`.
-Otherwise the chain reaches the aligned boundary, whose median time past gives the states through `versionBitsStateFromBoundary`.
-In the case-3 gap of CSV, `gap` gets the height and the median time of the aligned boundary and gives the state of CSV.
-SegWit has a timeout of 0, so its shortcut always gives a state.
+Otherwise the chain reaches the aligned boundary, and its median time past selects the states.
+SegWit has a timeout of 0, so its state is the shortcut `versionBitsStateFromBoundary` at that median time on every chain.
+CSV is `DEFINED` when the median time is below the CSV start, as Core's `GetStateFor` stops there.
+From the start on, `csvAt` gets the height and the median time of the aligned boundary and gives the state of CSV.
+`block.validate` walks there, and `block.contextual_check_body` keeps the shortcut (`bodyStates`).
 
 A predecessor at height 2147483646 or above gives an adapter error.
 Core can represent the candidate height 2147483647, so this limit is the adapter's own and narrower than Core's domain.
-The returned median time is the aligned boundary's, a stand-in for the predecessor's own: on mainnet both states are never `ACTIVE`, so the body never reads it.
+The returned median time is the aligned boundary's, a stand-in for the predecessor's own: the body reads it only with an active CSV state, which the callers refuse.
 -/
-def viewStates (chain : List Work.BlockIndex) (gap : Nat → Int → Except Failure ThresholdState) :
+def viewStates (chain : List Work.BlockIndex) (csvAt : Nat → Int → Except Failure ThresholdState) :
     Except Failure (Nat × ThresholdState × ThresholdState × Int) := do
   match Work.validateWorkView chain with
   | .error e => throw (.spec (Work.Exports.viewErrorJson e))
@@ -467,16 +469,19 @@ def viewStates (chain : List Work.BlockIndex) (gap : Nat → Int → Except Fail
           throw (.spec (Json.mkObj [("kind", .str "work_view"), ("reason", .str "short_boundary_window")]))
         | .ok mtp =>
           let some seg := versionBitsStateFromBoundary segwitDeployment (some mtp) | throw versionBitsGapError
-          match versionBitsStateFromBoundary csvDeployment (some mtp) with
-          | some csv => return (height, csv, seg, mtp)
-          | none => return (height, ← gap aligned.toNat mtp, seg, mtp)
+          if mtp < csvDeployment.startTime then return (height, .defined, seg, mtp)
+          else return (height, ← csvAt aligned.toNat mtp, seg, mtp)
 
 /--
-The candidate height and the CSV and SegWit activeness of a `block.contextual_check_body` request: `viewStates` with no walk in the gap.
+The candidate height and the CSV and SegWit activeness of a `block.contextual_check_body` request: `viewStates` with the shortcut and no walk.
 A boundary in the case-3 gap is an adapter error outside the comparison domain.
+At or after the CSV timeout the state is `FAILED`, which assumes that CSV never locked in on the history of the chain (`csv_never_lockedIn` on mainnet header chains, design record 0010, decision 3).
 -/
 def bodyStates (chain : List Work.BlockIndex) : Except Failure (Nat × Bool × Bool × Int) := do
-  let (height, csv, seg, mtp) ← viewStates chain fun _ _ => throw versionBitsGapError
+  let (height, csv, seg, mtp) ← viewStates chain fun _ mtp =>
+    match versionBitsShortcut csvDeployment mtp with
+    | some s => pure s
+    | none => throw versionBitsGapError
   return (height, csv == .active, seg == .active, mtp)
 
 /--

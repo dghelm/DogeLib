@@ -116,7 +116,7 @@ Results use these types:
 | `trailing_bytes` | A transaction or a block was read and bytes remain. | `count`: the number of bytes after the transaction or the block. For `sighash.legacy`, `argument`. |
 | `subsidy` | The draw of `block.subsidy` rejected every word that its fuel allows. Core has no such result. | `reason`: `fuel_exhausted`. `index`: the position of the case in `cases`. |
 | `block_validate` | A `block.validate` request that the operation cannot run. | `reason`, and `index` or `record` when a block or a snapshot record causes it. See the errors of [`block.validate`](#errors-1). |
-| `version_bits` | The version-bits state of a boundary is outside the domain of the operation. | `reason`: `gap` (an aligned boundary in the case-3 gap of design record 0010, section 4, where the shortcut gives no state, [the CSV window](#the-csv-window)) or `first_period` (the backward walk of `block.validate` reaches the first period with a median time at or after the CSV start). |
+| `version_bits` | The version-bits state of a boundary is outside the domain of the operation. | `reason`: `gap` (an aligned boundary in the case-3 gap of design record 0010, section 4, where the shortcut gives no state, [the CSV window](#the-csv-window)). Only `block.contextual_check_body` gives it. |
 | `contextual_body` | `block.contextual_check_body` reached a result of the body check that is not a Core rejection. | `reason`: `no_coinbase` or `segwit_active`. |
 
 `work_view` errors describe the finite-view adapter in the specification.
@@ -691,7 +691,7 @@ The body reads the version-bits states of CSV and SegWit only to test whether ei
 
 Below the first period the aligned boundary is null and both states are `DEFINED`.
 Otherwise the boundary's median time selects the case of design record 0010, section 4.
-Below the CSV start the state is `DEFINED`, and at or after the CSV timeout the state is `FAILED`.
+Below the CSV start the state is `DEFINED`. At or after the CSV timeout the operation assumes `FAILED`, the assumption of [the CSV window](#the-csv-window).
 A boundary in the gap between them, which the window from 2016 to 2017 would reach, is an adapter error outside the comparison domain.
 `block.validate` walks that gap ([the CSV window](#the-csv-window)).
 
@@ -764,22 +764,41 @@ A request with `version_bits_heights` has the field `version_bits_states`: one o
 
 #### The CSV window
 
-Between about heights 1.2 million and 1.72 million, a block's aligned version-bits boundary has a median time between the CSV start and timeout.
-That is the case-3 gap of design record 0010, section 4, where the shortcut gives no state.
+From the CSV start on, a block's aligned version-bits boundary has a median time at or after the CSV start.
 There `block.validate` computes the state of CSV as Core's `GetStateFor` does (design record 0011, stage 4).
-It walks back one period at a time from the aligned boundary to the *base*: the latest boundary whose median time is below the CSV start.
+
+It walks back one period at a time from the aligned boundary to the *base*.
+The base is the latest boundary whose median time is below the CSV start.
+If the walk passes the first boundary, at height 10,079, the base is Core's null boundary below the first period, whose state is `DEFINED`.
 Then it folds the step of the walk over the boundaries above the base.
 Each has its median time and the number of blocks of its period that signal CSV.
 `versionBitsStateFull_of_reset` shows that this fold equals the full walk from the genesis block over the same boundaries.
+So a lock-in and then the CSV timeout give `ACTIVE`, as in Core ([issue 288](https://github.com/dghelm/DogeLib/issues/288)).
 
-So the chain of such a request reaches the base and its ten predecessors, and every entry above the base has a version.
-Otherwise the request is a request error, in the oracle and in the harness.
+The chain of such a request reaches the base and its ten predecessors, and every entry above the base has a version.
+For the null base the chain starts at height 0, and every entry has a version.
 On mainnet the base of the whole window is the boundary at 1,189,439.
 So the chain of a block near the CSV timeout has about 515,000 entries.
 The oracle keeps the state of the last boundary that it walked, so a request walks each boundary once.
+
+A chain that does not reach the base has a *short history*.
+Inside the window, before the CSV timeout, a short history is a request error, in the oracle and in the harness.
+At or after the timeout, both programs assume the state `FAILED` at the aligned boundary.
+
+A missing median at the aligned boundary never selects the assumption: it stays an error.
+A missing version is an error when the walk reaches its base, because the walk then reads the version.
+A short history past the timeout reads no version, so an entry without one there still gets the assumed `FAILED`.
+Ranges F and H of the conformance corpus start above the timeout, and their chains have a short history.
+
+The state `FAILED` of a short history is an assumption, not Core's computation.
+The assumption is that no boundary of the history of the chain is `LOCKED_IN` or `ACTIVE`.
+It holds on a mainnet header chain whose headers pass `checkBlockHeader`, by `csv_never_lockedIn` (design record 0010, decision 3).
+On another chain the assumed state can differ from Core's walk on the whole chain.
+The comparison then shows only that both programs make the same assumption.
+
 SegWit has a timeout of 0, and its shortcut gives its state at every boundary.
 The walk can give `ACTIVE` on a made chain that signals. It never does on a mainnet header chain whose headers pass `checkBlockHeader` (`csv_never_lockedIn`). A block in that context gets the error `outside_model` with the detail `csv_active`, before its checks, because the context holds the aligned boundary's median time in the place of the predecessor's.
-`block.contextual_check_body` still returns the adapter error `{kind: "version_bits", reason: "gap"}` in the gap.
+`block.contextual_check_body` keeps the shortcut. It returns the adapter error `{kind: "version_bits", reason: "gap"}` in the gap, and assumes `FAILED` at or after the timeout.
 
 Each record has these fields:
 

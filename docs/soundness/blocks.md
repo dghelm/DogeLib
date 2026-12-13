@@ -176,16 +176,22 @@ The theorem holds for every threshold and every signal count.
 `versionBitsStateFull_of_reset` applies it to the boundaries of a chain from the genesis block.
 The reset is the stop of Core's backward walk: Core walks forward only over the boundaries above the latest boundary below the start time.
 
-`block.validate` uses this walk in the case-3 gap of CSV (design record 0011, stage 4).
+`block.validate` uses this walk at every aligned boundary whose median time is at or after the CSV start (design record 0011, stage 4, and [issue 288](https://github.com/dghelm/DogeLib/issues/288)).
 Its adapter `csvWindowState` walks back from the aligned boundary to the latest boundary whose median time is below the CSV start.
+When the walk passes the first boundary, it stops at Core's null boundary below the first period, whose state is `DEFINED`.
 For each boundary above that one, it reads the median time and the CSV signal count from the request's chain view and versions.
 Then it returns `versionBitsWalk` over those boundaries.
 
 No theorem shows that these boundaries are those of `chainBoundaries` of the chain from the genesis block.
 The adapter computes them from a finite view, and the request supplies that view, as for every other context of `block.validate`.
 A comparison gives the evidence for the adapter.
-In `scripts/test_core_pass.py`, the oracle and the harness report the same state in `block.validate` at 16 boundaries of three synthetic chains.
+In `scripts/test_core_pass.py`, the oracle and the harness report the same state in `block.validate` at 30 boundaries of seven synthetic chains.
 The states cover all five, and each equals both full walks.
+Four of the chains have states derived by hand.
+They are a lock-in and then the timeout, one signal below the threshold and then the timeout, and a first boundary in the window and past the timeout.
+
+The made chain of `scripts/made_signalling_chain.py` starts at the genesis block and runs with `check_pow` false.
+It locks CSV in and reaches `ACTIVE` past the timeout, and both programs report the same states and records.
 The ranges E1 and E2 compare the states on mainnet ([recorded runs](../comparison-evidence.md#the-csv-window-ranges-e1-and-e2)). Both programs report `DEFINED` and `STARTED` in E1, and `STARTED` and `FAILED` in E2.
 The walk can give `ACTIVE` on a made chain that signals. `block.validate` then returns the error `outside_model` before the checks of the block, because its context holds the aligned boundary's median time and not the predecessor's.
 
@@ -210,13 +216,13 @@ So on such a chain the two reasons behind that branch, `bad-witness-nonce-size` 
 This body returns the adapter error `segwitActive` on an active SegWit state, which the mainnet comparison never sends, and it never returns those two reasons.
 
 The harness builds the block's predecessor and the aligned version-bits boundary from the request's chain, and lets Core compute `VersionBitsState`.
-At a boundary whose median time is at or after the CSV timeout, the harness installs `THRESHOLD_FAILED` for CSV and SegWit.
+At a boundary whose median time is at or after the CSV timeout, the harness installs `THRESHOLD_FAILED` for CSV and SegWit in this operation.
 It writes the state into `versionbitscache` for that request only.
 The seed lets the harness answer without the dense block history that Core's walk would otherwise read.
 
 For `block.contextual_check_body`, a boundary in the gap between the CSV start and timeout is an adapter error, outside the comparison domain.
 So no continuous-integration request depends on the seed in that gap.
-`block.validate` walks the gap in both programs from a chain with versions, and the harness installs no seed there (see *Version bits* above).
+`block.validate` walks from the CSV start on in both programs, from a chain with versions. The harness installs no seed when the chain reaches the base of the walk (see *Version bits* above). With a short history past the timeout it installs the same seed ([the assumed state of a short history](#the-assumed-state-of-a-short-history)).
 This seed is a harness input, so the comparison trusts it.
 
 `csv_never_lockedIn` shows that the state is never `LOCKED_IN` or `ACTIVE` on a chain that meets its hypothesis.
@@ -658,9 +664,9 @@ The index has no failed entry.
 
 ### What the theorems do not say
 
-- **A request that the adapter does not answer.** When a step returns an error, the adapter gives no run, and the theorems say nothing. Examples are `first_period`, `outside_model`, `file_height`, `not_linked` and a block that does not decode.
+- **A request that the adapter does not answer.** When a step returns an error, the adapter gives no run, and the theorems say nothing. Examples are `short_boundary_window`, `outside_model`, `file_height`, `not_linked` and a block that does not decode.
 - **A supplied start.** The recorded runs of `block.validate` from the genesis block are in the domain: heights 0 to 10,000 and the replay to height 145,000. The ranges from a snapshot, the conformance corpus and the negative corpus supply a `chain` and coins, and no theorem covers them ([issue 292](https://github.com/dghelm/DogeLib/issues/292)).
-- **The version-bits states where `runStates` returns an error.** `adapterRun_states_eq_bounded` covers the states that the adapter derives and reports ([below](#the-version-bits-states-of-the-adapter)). It says nothing where `runStates` returns an error, as for a first boundary whose median time is from the CSV start time to below the timeout.
+- **The version-bits states where `runStates` returns an error.** `adapterRun_states_eq_bounded` covers the states that the adapter derives and reports ([below](#the-version-bits-states-of-the-adapter)). It says nothing where `runStates` returns an error.
 - **The error.** At a block that the adapter rejects, `validateChain` returns an error, which need not be the adapter's: `acceptBlockHeader` can fail first.
 - **The file loop and the response.** `validateFileRun` is `IO` code. A known answer of `lake test` runs it, the loop over `blocks_hex` and `adapterRun` on one accepted and one rejected block, and requires one response. No theorem is about the records or the digests of the response.
 - **Core.** The theorems relate two Lean definitions. They add no evidence that either agrees with Core.
@@ -684,15 +690,35 @@ The theorems of `DogeLib.Block.Exports.Proofs.ChainAdapterStates` relate the two
 - `adapterRun_statesRel_of_rel`: both relations hold after a run. So the first theorem covers each call of `runStates` of a later step, and each reported state.
 
 `AdapterStatesRel` says that no version of the run signals CSV, and that a cached state is the state of the full walk at its boundary.
-The theorems cover each way of `runStates` to a state: below the first boundary, the shortcut, the walk of the CSV window and a cached state.
+The theorems cover each way of `runStates` to a state. The ways are below the first boundary, below the CSV start, the walk of the CSV window and a cached state. The walk ends at a base or at the null boundary.
 
 They say nothing where `runStates` returns an error.
-The adapter gives `first_period` when the aligned boundary is the first period boundary, with no cached state, and its median time is from the CSV start time, inclusive, to the timeout, exclusive.
-`versionBitsStateBounded` has a state there. At or after the timeout the shortcut of the adapter gives `FAILED`.
-They say nothing about a supplied `chain` or about `check_pow` false, where the shortcut of the adapter past the timeout can differ from Core ([issue 288](https://github.com/dghelm/DogeLib/issues/288)).
+On a run of the theorems the view reaches height 0. So the walk of the CSV window reaches its base or the null boundary, and the assumed state is never taken.
+They say nothing about a supplied `chain` or about `check_pow` false.
+With a supplied `chain` that does not reach the base, at or after the CSV timeout, the adapter assumes `FAILED` ([the CSV window](#the-assumed-state-of-a-short-history)).
 On the runs of the theorems no block signals, so the proofs compare no signal count: both sides have the count 0.
 
 By `#print axioms` with Lean `v4.36.0`, `adapterRun_states_eq_bounded`, `runStates_eq_bounded` and `adapterRun_statesRel_of_rel` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+### The assumed state of a short history
+
+`block.validate` walks the CSV window as Core's `GetStateFor` does.
+The walk ends at a boundary below the CSV start, or at the null boundary below the first period.
+A supplied `chain` can end above that base.
+Inside the window such a request is a request error.
+At or after the CSV timeout the oracle and the harness both assume the state `FAILED` at the aligned boundary, without the walk.
+
+The assumption is that no boundary of the history of the chain is `LOCKED_IN` or `ACTIVE`.
+`csv_never_lockedIn` proves it for a mainnet header chain from the genesis block whose headers pass `checkBlockHeader .mainnet` (design record 0010, decision 3).
+No theorem shows that a supplied `chain` is such a chain: a user trusts that the supplied history is mainnet's.
+On another chain the assumed state can differ from Core's walk on the whole chain.
+`scripts/test_core_pass.py` shows such a chain: a lock-in, then the timeout, with the chain cut above its base.
+The comparison with the harness then shows only that both programs make the same assumption.
+
+The assumption is never taken for a missing median at the aligned boundary: that stays an error.
+A missing version is an error when the walk reaches its base.
+A short history past the timeout reads no version, so an entry without one there gets the assumed state.
+`block.contextual_check_body` keeps the shortcut of design record 0010, section 4, with the same assumption at or after the timeout.
 
 ## `validateBlock_branch_input`: a Merkle branch to a validated block
 

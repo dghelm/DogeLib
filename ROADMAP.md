@@ -267,5 +267,4 @@ The specification has no human line-by-line audit against Core ([SOUNDNESS.md](S
 
 The EthLib pin audit leaves these follow-up tasks:
 
-- Port EthLib `d59f0e3a` (SHA-256 kernel evaluation) while preserving DogeLib's public APIs, theorem statements and SHA-1 reuse of padding and word reads.
 - Port EthLib `4f798a14` (RIPEMD-160 bounds proofs) while preserving the public `little32` and `compress` contracts and every existing theorem statement.

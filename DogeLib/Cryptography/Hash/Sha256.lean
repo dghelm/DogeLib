@@ -6,26 +6,30 @@ module
 SHA-256, as FIPS 180-4 defines it, for messages of whole bytes shorter than 2^61 bytes.
 For longer messages, the definition wraps the bit length modulo 2^64 and lies outside the FIPS domain.
 
-Each step of the standard is one definition here:
+Each step of the standard is one definition in each of the two forms of the module:
 
 ```text
-pad        §5.1.1   the message, a set bit, zeros, and the length in bits
-schedule   §6.2.2   step 1: the sixty-four words of one block
-round      §6.2.2   step 3: one of the sixty-four rounds
-compress   §6.2.2   steps 2 to 4: one block absorbed into the hash value
-digest     §6.2.2   the final hash value as thirty-two bytes
-hash       §6.2     every block of the padded message, in order
+vector form   kernel form     FIPS 180-4
+pad           padBytes        §5.1.1   the message, a set bit, zeros, and the length in bits
+schedule      Window          §6.2.2   step 1: the words of the message schedule
+round         roundState      §6.2.2   step 3: one of the sixty-four rounds
+compress      compressBlock   §6.2.2   steps 2 to 4: one block absorbed into the hash value
+digest        digestState     §6.2.2   the final hash value as thirty-two bytes
+hash                          §6.2     every block of the padded message, in order, in the kernel form
 ```
 
 Dogecoin hashes transactions and signature preimages with double SHA-256, which applies this function twice.
 That composition is not defined here.
 Neither use needs constant time, so this is written for clarity.
 
-Adapted from EthLib, [`EthLib/Cryptography/Hash/Sha256.lean`](https://github.com/ethereum/EthLib/blob/6a93711e7cc062e787fff6747e4101a141d38b7a/EthLib/Cryptography/Hash/Sha256.lean),
+The module has two forms of the same hash.
+The vector form is the definitions above `digest`, which SHA-1 reuses for its padding and its word reads.
+The form that the kernel evaluates is the section of that name, and `hash` runs it.
+
+The vector form is adapted from EthLib, [`EthLib/Cryptography/Hash/Sha256.lean`](https://github.com/ethereum/EthLib/blob/6a93711e7cc062e787fff6747e4101a141d38b7a/EthLib/Cryptography/Hash/Sha256.lean),
 commit `6a93711`, dedicated to the public domain under CC0 1.0.
-The current EthLib pin `bb6dfe5` restructures this file in `d59f0e3a`.
-DogeLib retains the earlier definitions and theorem contracts, so that restructuring is not ported.
 The adaptation changes the namespace and documentation.
+The form that the kernel evaluates is adapted from EthLib commit `d59f0e3a`, as its section says.
 -/
 
 @[expose] public section
@@ -154,16 +158,116 @@ def compress (state : Vector UInt32 8) (block : ByteArray) (start : Nat) : Vecto
   let working := (List.finRange 64).foldl (fun current t => round current K[t] W[t]) state
   state.zipWith (· + ·) working
 
-/-! ## The hash -/
+/-! ## The digest -/
 
 /-- The final hash value as thirty-two bytes, each word big-endian, FIPS 180-4 §6.2.2. -/
 def digest (state : Vector UInt32 8) : ByteArray :=
   ⟨Array.ofFn fun i : Fin 32 => (state[i.val / 4]'(by omega) >>> (24 - 8 * UInt32.ofNat (i.val % 4))).toUInt8⟩
 
-/-- SHA-256 of a message, FIPS 180-4 §6.2: every block of the padded message, in order, from the initial value. -/
+/-! ## The form that the kernel evaluates
+
+The definitions above keep the hash value in a vector, and read the message from a byte array.
+The kernel reads a vector or a byte array by walking a list, so it evaluates them slowly.
+The definitions below compute the same hash in a form that the kernel evaluates in time linear in the message.
+The hash value is a record of eight words, the schedule is a window of sixteen words, and the padded message is a list.
+`hash` uses this form.
+`Proofs.Hash.Sha256` proves each form equal to the model of FIPS 180-4.
+
+Adapted from EthLib, [`EthLib/Cryptography/Hash/Sha256.lean`](https://github.com/ethereum/EthLib/blob/d59f0e3a698bd8bc189d5b0ba92dea6880eab375/EthLib/Cryptography/Hash/Sha256.lean),
+commit `d59f0e3a`, dedicated to the public domain under CC0 1.0.
+EthLib replaces its definitions above with this form.
+DogeLib adds the form beside them and renames each definition whose name the form above uses.
+The renamed definitions are `padBytes`, `bigWord`, `roundState`, `runRounds`, `compressBlock` and `digestState`.
+-/
+
+/-- The padded message of `pad` as a list of bytes, FIPS 180-4 §5.1.1. -/
+def padBytes (message : ByteArray) : List UInt8 :=
+  message.data.toList ++ 0x80 :: List.replicate (paddingZeros message.size) 0 ++
+    (lengthBytes message.size).data.toList
+
+/-- Four bytes read as one big-endian word, FIPS 180-4 §3.1. -/
+@[inline] def bigWord (b0 b1 b2 b3 : UInt8) : UInt32 :=
+  b0.toUInt32 <<< 24 ||| b1.toUInt32 <<< 16 ||| b2.toUInt32 <<< 8 ||| b3.toUInt32
+
+/-- Bytes as 32-bit words, four bytes each, FIPS 180-4 §5.2.1. -/
+def words : List UInt8 → List UInt32
+  | b0 :: b1 :: b2 :: b3 :: rest => bigWord b0 b1 b2 b3 :: words rest
+  | _ => []
+
+/-- The eight words `a` to `h` of the working variables, or of a hash value. -/
+structure State where
+  (a b c d e f g h : UInt32)
+
+/-- The initial hash value `IV` as a state. -/
+def initial : State := ⟨IV[0], IV[1], IV[2], IV[3], IV[4], IV[5], IV[6], IV[7]⟩
+
+/-- Sixteen consecutive words `W_t` to `W_(t+15)` of the message schedule. -/
+structure Window where
+  (w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 : UInt32)
+
+/-- The first sixteen words of the schedule are the block's, FIPS 180-4 §6.2.2, step 1. -/
+def Window.ofWords (block : List UInt32) : Window :=
+  ⟨block[0]!, block[1]!, block[2]!, block[3]!, block[4]!, block[5]!, block[6]!, block[7]!,
+    block[8]!, block[9]!, block[10]!, block[11]!, block[12]!, block[13]!, block[14]!, block[15]!⟩
+
+/--
+The schedule one word later, FIPS 180-4 §6.2.2, step 1.
+
+The new last word is `W_(t+16) = W_t + σ0(W_(t+1)) + W_(t+9) + σ1(W_(t+14))`.
+-/
+def Window.next (w : Window) : Window :=
+  ⟨w.w1, w.w2, w.w3, w.w4, w.w5, w.w6, w.w7, w.w8, w.w9, w.w10, w.w11, w.w12, w.w13, w.w14, w.w15,
+    w.w0 + smallSigma0 w.w1 + w.w9 + smallSigma1 w.w14⟩
+
+/-- One round on the working variables a to h, FIPS 180-4 §6.2.2, step 3. -/
+@[inline] def roundState (s : State) (constant word : UInt32) : State :=
+  let t1 := s.h + bigSigma1 s.e + ch s.e s.f s.g + constant + word
+  let t2 := bigSigma0 s.a + maj s.a s.b s.c
+  ⟨t1 + t2, s.a, s.b, s.c, s.d + t1, s.e, s.f, s.g⟩
+
+/-- One round per constant, each with the first word of the schedule, which then moves on. -/
+def runRounds : List UInt32 → Window → State → State
+  | [], _, s => s
+  | constant :: rest, w, s => runRounds rest w.next (roundState s constant w.w0)
+
+/--
+The hash value after one more block, FIPS 180-4 §6.2.2, steps 2 to 4.
+
+The block is the first 64 bytes of the list.
+The working variables start as the hash value, go through the rounds, and are added back to it.
+-/
+def compressBlock (s : State) (block : List UInt8) : State :=
+  let r := runRounds K.toList (Window.ofWords (words (block.take 64))) s
+  ⟨s.a + r.a, s.b + r.b, s.c + r.c, s.d + r.d, s.e + r.e, s.f + r.f, s.g + r.g, s.h + r.h⟩
+
+/--
+The hash value after the first `count` blocks of 64 bytes, each absorbed by one step.
+
+The step is an argument: with the compression inside, the kernel overflows on the equations.
+-/
+def chain (step : State → List UInt8 → State) : (count : Nat) → List UInt8 → State → State
+  | 0, _, s => s
+  | count + 1, block, s => chain step count (block.drop 64) (step s block)
+
+/-- One word as four big-endian bytes, FIPS 180-4 §3.1. -/
+def wordBytes (w : UInt32) : List UInt8 :=
+  [(w >>> 24).toUInt8, (w >>> 16).toUInt8, (w >>> 8).toUInt8, w.toUInt8]
+
+/-- The final hash value as thirty-two bytes, each word big-endian, FIPS 180-4 §6.2.2. -/
+def digestState (s : State) : ByteArray :=
+  ⟨(wordBytes s.a ++ wordBytes s.b ++ wordBytes s.c ++ wordBytes s.d ++
+    wordBytes s.e ++ wordBytes s.f ++ wordBytes s.g ++ wordBytes s.h).toArray⟩
+
+/-! ## The hash -/
+
+/--
+SHA-256 of a message, FIPS 180-4 §6.2: every block of the padded message, in order, from the initial value.
+
+It runs the form that the kernel evaluates, `compressBlock` on the list `padBytes`.
+-/
 def hash (message : ByteArray) : ByteArray :=
-  let padded := pad message
-  digest ((List.range (padded.size / 64)).foldl (fun state i => compress state padded (64 * i)) IV)
+  let padded := padBytes message
+  digestState (chain compressBlock (padded.length / 64) padded initial)
 
 end DogeLib.Cryptography.Hash.Sha256
 

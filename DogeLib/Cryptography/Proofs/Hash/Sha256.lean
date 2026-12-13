@@ -12,9 +12,15 @@ The model shares the round constants `K` with the executable code.
 
 Adapted from EthLib, [`EthLib/Cryptography/Proofs/Hash/Sha256.lean`](https://github.com/ethereum/EthLib/blob/6a93711e7cc062e787fff6747e4101a141d38b7a/EthLib/Cryptography/Proofs/Hash/Sha256.lean),
 commit `6a93711`, dedicated to the public domain under CC0 1.0.
-The current EthLib pin `bb6dfe5` restructures this file in `d59f0e3a`.
-DogeLib retains the earlier definitions and theorem contracts, so that restructuring is not ported.
 The adaptation changes the namespace and documentation.
+
+The section *The form that the kernel evaluates* is adapted from EthLib,
+[`EthLib/Cryptography/Proofs/Hash/Sha256.lean`](https://github.com/ethereum/EthLib/blob/d59f0e3a698bd8bc189d5b0ba92dea6880eab375/EthLib/Cryptography/Proofs/Hash/Sha256.lean),
+commit `d59f0e3a`, dedicated to the public domain under CC0 1.0.
+So are the proofs of `hash_size` and `hash_eq_spec`, and the two known answers.
+EthLib replaces its earlier theorems with them.
+DogeLib keeps every earlier theorem with its statement, and renames each theorem of the form whose name an earlier theorem uses.
+The earlier theorems prove the vector form equal to the model, and the new ones prove the form that `hash` runs equal to it.
 -/
 
 @[expose] public section
@@ -452,11 +458,174 @@ theorem pad_eq_spec (message : ByteArray) (admitted : message.size < 2 ^ 61) :
   apply ByteArray.ext
   simp only [pad, Spec.padded, ByteArray.data_append, ByteArray.data_push, zeros, length, Array.push_eq_append]
 
+/-! ## The form that the kernel evaluates -/
+
+/-- Four bytes of a byte array, read as one big-endian word, FIPS 180-4 §3.1. -/
+theorem bigWord_toBitVec (b : ByteArray) (off : Nat) :
+    (bigWord b[off]! b[off + 1]! b[off + 2]! b[off + 3]!).toBitVec = Spec.inputWord b off := by
+  -- Widening a byte keeps its value.
+  have byte (v : UInt8) : v.toBitVec.setWidth 32 = BitVec.ofNat 32 v.toNat :=
+    BitVec.eq_of_toNat_eq (by simp)
+  simp [bigWord, Spec.inputWord, byte]
+
+/-- Each word of the parsed bytes is the big-endian word of four bytes. -/
+theorem words_getElem! (bytes : List UInt8) (j : Nat) (within : 4 * j + 4 ≤ bytes.length) :
+    (words bytes)[j]!
+      = bigWord bytes[4 * j]! bytes[4 * j + 1]! bytes[4 * j + 2]! bytes[4 * j + 3]! := by
+  induction j generalizing bytes with
+  | zero =>
+    match bytes, within with
+    | _ :: _ :: _ :: _ :: _, _ => rfl
+  | succ j ih =>
+    match bytes, within with
+    | _ :: _ :: _ :: _ :: rest, within =>
+      -- One word less, and four bytes less, on each side.
+      simp only [words, List.getElem!_cons_succ]
+      rw [ih rest (by simp at within; omega)]
+      simp only [show 4 * (j + 1) = 4 * j + 3 + 1 by omega, List.getElem!_cons_succ]
+
+/-- A byte of a byte array, read from the list of its bytes after an offset. -/
+private theorem getElem!_drop (block : ByteArray) (start i : Nat) :
+    (block.data.toList.drop start)[i]! = block[start + i]! := by
+  simp only [getElem!_def, Array.getElem?_toList, List.getElem?_drop]
+  rfl
+
+/-- A byte of a list, read after the first bytes are kept. -/
+private theorem getElem!_take (bytes : List UInt8) (i n : Nat) (within : i < n) :
+    (bytes.take n)[i]! = bytes[i]! := by
+  simp only [getElem!_def, List.getElem?_take, within, ite_true]
+
+/-- The schedule words of the model, as machine words. -/
+private def scheduleWord (input : Vector Spec.Word 16) (t : Nat) : UInt32 :=
+  UInt32.ofBitVec (Spec.messageWord input t)
+
+/-- The window of sixteen values of a sequence of words. -/
+private def windowOf (f : Nat → UInt32) : Window :=
+  ⟨f 0, f 1, f 2, f 3, f 4, f 5, f 6, f 7, f 8, f 9, f 10, f 11, f 12, f 13, f 14, f 15⟩
+
+/-- The first word of a window. -/
+private theorem windowOf_w0 (f : Nat → UInt32) : (windowOf f).w0 = f 0 := rfl
+
+/-- The first window holds the words of the block, FIPS 180-4 §6.2.2, step 1. -/
+private theorem ofWords_block (block : ByteArray) (start : Nat) (whole : start + 64 ≤ block.size) :
+    Window.ofWords (words ((block.data.toList.drop start).take 64))
+      = windowOf fun i => scheduleWord (Spec.inputWords block start) (0 + i) := by
+  -- Each of the sixteen words reads four bytes of the block.
+  have word (i : Nat) (input : i < 16) :
+      (words ((block.data.toList.drop start).take 64))[i]!
+        = scheduleWord (Spec.inputWords block start) (0 + i) := by
+    rw [words_getElem! ((block.data.toList.drop start).take 64) i (by simp; omega)]
+    simp (disch := omega) only [getElem!_take, getElem!_drop]
+    apply UInt32.toBitVec_inj.mp
+    rw [scheduleWord, UInt32.toBitVec_ofBitVec, Nat.zero_add, Spec.messageWord]
+    simp only [input, ↓reduceDIte, Spec.inputWords, Vector.getElem_ofFn, ← bigWord_toBitVec,
+      Nat.add_assoc]
+  simp (disch := decide) only [Window.ofWords, windowOf, word]
+
+/-- Each move of the window is one more word of the schedule, by the recurrence. -/
+private theorem next_windowOf (input : Vector Spec.Word 16) (t : Nat) :
+    (windowOf fun i => scheduleWord input (t + i)).next
+      = windowOf fun i => scheduleWord input (t + 1 + i) := by
+  have last : scheduleWord input (t + 16) = scheduleWord input t +
+      smallSigma0 (scheduleWord input (t + 1)) + scheduleWord input (t + 9) +
+      smallSigma1 (scheduleWord input (t + 14)) := by
+    apply UInt32.toBitVec_inj.mp
+    simp only [scheduleWord, UInt32.toBitVec_add, smallSigma0_toBitVec, smallSigma1_toBitVec,
+      UInt32.toBitVec_ofBitVec]
+    rw [Spec.messageWord]
+    simp only [show ¬ t + 16 < 16 by omega, ↓reduceDIte, show t + 16 - 16 = t by omega,
+      show t + 16 - 15 = t + 1 by omega, show t + 16 - 7 = t + 9 by omega,
+      show t + 16 - 2 = t + 14 by omega]
+  -- The other words only move one place.
+  simp only [Window.next, windowOf, last, Nat.add_zero, Nat.add_assoc]
+
+/-- A state read as the model's working variables. -/
+def interpretState (s : State) : Spec.State :=
+  ⟨s.a.toBitVec, s.b.toBitVec, s.c.toBitVec, s.d.toBitVec,
+    s.e.toBitVec, s.f.toBitVec, s.g.toBitVec, s.h.toBitVec⟩
+
+/-- One round of the record form is one round of the model. -/
+theorem roundState_toState (s : State) (constant word : UInt32) :
+    interpretState (roundState s constant word) =
+      Spec.step (interpretState s) constant.toBitVec word.toBitVec := by
+  -- Machine addition and bit operations are the model's, word for word.
+  simp [interpretState, roundState, Spec.step, ch, maj, bigSigma0_toBitVec, bigSigma1_toBitVec]
+
+/-- The rounds from any round on finish the model's rounds. -/
+private theorem runRounds_toState (input : Vector Spec.Word 16) (initial : Spec.State) :
+    ∀ m n, m + n = 64 → ∀ s, interpretState s = Spec.rounds input initial n →
+      interpretState (runRounds (K.toList.drop n) (windowOf fun i => scheduleWord input (n + i)) s)
+        = Spec.rounds input initial 64 := by
+  intro m
+  induction m with
+  | zero =>
+    intro n sum s hs
+    -- After the last round, no constant is left.
+    obtain rfl : n = 64 := by omega
+    exact hs
+  | succ m ih =>
+    intro n sum s hs
+    -- Round `n` takes constant `K_n` and the first word of the window, `W_n`.
+    rw [List.drop_eq_getElem_cons (by simp; omega), runRounds, next_windowOf]
+    apply ih (n + 1) (by omega)
+    rw [windowOf_w0, roundState_toState, hs, Spec.rounds, Nat.add_zero, scheduleWord,
+      UInt32.toBitVec_ofBitVec, Vector.getElem_toList, getElem!_pos K n (by omega)]
+
+/-- The compression of a whole block is the one of FIPS 180-4 §6.2.2, steps 2 to 4. -/
+theorem compressBlock_toState (s : State) (block : ByteArray) (start : Nat)
+    (whole : start + 64 ≤ block.size) :
+    interpretState (compressBlock s (block.data.toList.drop start)) =
+      Spec.compression (Spec.inputWords block start) (interpretState s) := by
+  have all := runRounds_toState (Spec.inputWords block start) (interpretState s) 64 0 rfl s rfl
+  simp only [compressBlock]
+  rw [ofWords_block block start whole]
+  simp only [List.drop_zero] at all
+  simp only [Spec.compression, ← all]
+  simp [interpretState]
+
+/-- The blocks from any block on continue the model's chain of blocks. -/
+theorem chain_toState (block : ByteArray) (initial : Spec.State) :
+    ∀ count first s, 64 * (first + count) ≤ block.size →
+      interpretState s = Spec.blocks block initial first →
+      interpretState (chain compressBlock count (block.data.toList.drop (64 * first)) s)
+        = Spec.blocks block initial (first + count) := by
+  intro count
+  induction count with
+  | zero => intro first s _ hs; exact hs
+  | succ count ih =>
+    intro first s whole hs
+    -- One block, then the rest from the next block on.
+    rw [chain, List.drop_drop, show 64 * first + 64 = 64 * (first + 1) by omega,
+      ih (first + 1) _ (by omega), show first + 1 + count = first + (count + 1) by omega]
+    rw [compressBlock_toState s block (64 * first) (by omega), hs, Spec.blocks]
+
+/-- The list `padBytes` holds the bytes of `pad`. -/
+theorem padBytes_eq_pad (message : ByteArray) : padBytes message = (pad message).data.toList := by
+  simp [padBytes, pad, ByteArray.data_append, ByteArray.data_push]
+
+/-- The list `padBytes` is the padding of FIPS 180-4 §5.1.1, below 2⁶¹ bytes. -/
+theorem padBytes_eq_spec (message : ByteArray) (admitted : message.size < 2 ^ 61) :
+    padBytes message = (Spec.padded message).data.toList := by
+  rw [padBytes_eq_pad, pad_eq_spec message admitted]
+
+/-- The digest of the record form is the model's digest. -/
+theorem digestState_eq_spec (s : State) : digestState s = Spec.digest (interpretState s) := by
+  apply ByteArray.ext
+  simp only [digestState, wordBytes, Spec.digest, Spec.State.words, interpretState]
+  apply Array.toList_inj.mp
+  simp only [Array.toList_ofFn, List.ofFn_succ, List.ofFn_zero, Fin.val_succ,
+    Fin.val_zero]
+  -- Each output byte is one base-256 digit of its word.
+  simp only [List.cons_append, List.nil_append, List.cons.injEq, and_true]
+  repeat' constructor
+  all_goals (apply UInt8.toNat_inj.mp; simp [Nat.shiftRight_eq_div_pow])
+
 /-! ## The hash -/
 
 /-- Every digest is 32 bytes long, whatever the message. -/
 @[simp] theorem hash_size (message : ByteArray) : (hash message).size = 32 := by
-  simp only [hash, digest, ByteArray.size, Array.size_ofFn]
+  simp only [hash, digestState, wordBytes, ByteArray.size, List.size_toArray, List.length_append,
+    List.length_cons, List.length_nil]
 
 /-- Compressing the first `n` blocks is the model's chain of blocks. -/
 theorem blocks_toState (message : ByteArray) (state : Vector UInt32 8) (n : Nat) :
@@ -497,7 +666,36 @@ FIPS 180-4 §5.1.1 bounds a message at 2⁶⁴ bits, which is 2⁶¹ bytes.
 -/
 theorem hash_eq_spec (message : ByteArray) (admitted : message.size < 2 ^ 61) :
     hash message = Spec.hash message := by
-  have start : interpret IV = Spec.initial := by decide
-  simp only [hash, Spec.hash, digest_eq_spec, blocks_toState, start, pad_eq_spec message admitted]
+  have start : interpretState initial = Spec.initial := by decide
+  have size : (padBytes message).length = (Spec.padded message).size := by
+    rw [padBytes_eq_spec message admitted, Array.length_toList, ByteArray.size_data]
+  have whole := chain_toState (Spec.padded message) Spec.initial
+    ((Spec.padded message).size / 64) 0 initial (by omega) start
+  simp only [Nat.mul_zero, List.drop_zero, Nat.zero_add] at whole
+  simp only [hash, size, digestState_eq_spec, Spec.hash]
+  rw [padBytes_eq_spec message admitted, whole]
+
+/-! ## Known answers -/
+
+/-- FIPS 180-2 Appendix B.1: the one-block message `abc`, by kernel evaluation. -/
+theorem hash_abc :
+    (hash "abc".toUTF8).data = #[
+      0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea,
+      0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23,
+      0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c,
+      0xb4, 0x10, 0xff, 0x61, 0xf2, 0x00, 0x15, 0xad] := by
+  rw [String.toUTF8_eq_toByteArray]
+  decide +kernel
+
+/-- FIPS 180-2 Appendix B.2: the 56-byte message that pads to two blocks, by kernel evaluation. -/
+theorem hash_twoBlocks :
+    (hash "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".toUTF8).data = #[
+      0x24, 0x8d, 0x6a, 0x61, 0xd2, 0x06, 0x38, 0xb8,
+      0xe5, 0xc0, 0x26, 0x93, 0x0c, 0x3e, 0x60, 0x39,
+      0xa3, 0x3c, 0xe4, 0x59, 0x64, 0xff, 0x21, 0x67,
+      0xf6, 0xec, 0xed, 0xd4, 0x19, 0xdb, 0x06, 0xc1] := by
+  rw [String.toUTF8_eq_toByteArray]
+  decide +kernel
+
 
 end DogeLib.Cryptography.Hash.Sha256

@@ -19,8 +19,9 @@ test has seven parts:
    (`ACTIVE` past it), one signal below the threshold and then the timeout (`FAILED`), and a first
    boundary in the window and past the timeout, where Core's walk stops at its null boundary.
    A chain past the timeout that lacks a median below the boundary gives the assumed `FAILED` in
-   both programs, also where Core's walk on the whole chain gives `ACTIVE`. A missing version and a
-   missing median at the boundary stay errors. The made chain of scripts/made_signalling_chain.py,
+   both programs, also where Core's walk on the whole chain gives `ACTIVE`. A missing median at the
+   boundary stays an error. A missing version is an error when the chain reaches the base, and the
+   same entry without a version on the short history gets the assumed `FAILED`. The made chain of scripts/made_signalling_chain.py,
    from the genesis block with `check_pow` false, gives the same records and states in both
    programs to height 40,319, where CSV is `ACTIVE`. The next block is `outside_model` in the
    oracle, and Core accepts it.
@@ -221,15 +222,18 @@ def test_short_history(oracle: str, harness: str) -> None:
     On the chain of "lock-in, then timeout", boundary 40,319 is past the timeout, and Core's walk
     gives ACTIVE there. A chain from 10,070 lacks the median of the base, boundary 10,079. The state
     is then unknown, and both programs assume FAILED: no boundary of the history is LOCKED_IN or
-    ACTIVE. Here the assumption is false, and the answer is not Core's. A missing version and a
-    missing median at the boundary itself stay errors and never select the assumption.
+    ACTIVE. Here the assumption is false, and the answer is not Core's. A missing median at the
+    boundary itself stays an error. A missing version is an error when the chain reaches the base,
+    from 10,069. The short history reads no version, so the same entry without a version on the
+    chain from 10,070 gets the assumed FAILED.
     """
     chain = periods_chain(LOCK_IN_TIMEOUT)
     tip = 4 * PERIOD - 1
     requests = [window_request(chain, tip, 10069), window_request(chain, tip, 10070),
-                window_request(chain, tip, 10069, drop_version=20000), window_request(chain, tip, tip - 5)]
+                window_request(chain, tip, 10069, drop_version=20000), window_request(chain, tip, tip - 5),
+                window_request(chain, tip, 10070, drop_version=20000)]
     for program in (oracle, harness):
-        full, short, unversioned, no_median = run(program, requests)
+        full, short, unversioned, no_median, short_unversioned = run(program, requests)
         check(full.get("ok", {}).get("version_bits_states") == [{"height": tip, "csv": "active", "segwit": "failed"}],
               f"{program}: the full history gave {json.dumps(full)[:300]}")
         check(short.get("ok", {}).get("version_bits_states") == [{"height": tip, "csv": "failed", "segwit": "failed"}],
@@ -237,7 +241,10 @@ def test_short_history(oracle: str, harness: str) -> None:
         check(unversioned.get("error", {}).get("kind") == "request",
               f"{program}: an entry without a version gave {json.dumps(unversioned)[:300]}")
         check("error" in no_median, f"{program}: a chain without the median of the boundary gave {json.dumps(no_median)[:300]}")
-    print("short history: the assumed FAILED only where the chain lacks a median below the boundary; errors stay errors")
+        check(short_unversioned.get("ok", {}).get("version_bits_states") == [{"height": tip, "csv": "failed", "segwit": "failed"}],
+              f"{program}: the short history with an entry without a version gave {json.dumps(short_unversioned)[:300]}")
+    print("short history: the assumed FAILED only where the chain lacks a median below the boundary, also without a version; "
+          "a missing version on the full history and a missing median at the boundary stay errors")
 
 
 def test_made_chain(oracle: str, harness: str) -> None:

@@ -784,7 +784,10 @@ The oracle keeps the state of the last boundary that it walked, so a request wal
 A chain that does not reach the base has a *short history*.
 Inside the window, before the CSV timeout, a short history is a request error, in the oracle and in the harness.
 At or after the timeout, both programs assume the state `FAILED` at the aligned boundary.
-A missing median at the aligned boundary and a missing version never select the assumption: they stay errors.
+
+A missing median at the aligned boundary never selects the assumption: it stays an error.
+A missing version is an error when the walk reaches its base, because the walk then reads the version.
+A short history past the timeout reads no version, so an entry without one there still gets the assumed `FAILED`.
 Ranges F and H of the conformance corpus start above the timeout, and their chains have a short history.
 
 The state `FAILED` of a short history is an assumption, not Core's computation.

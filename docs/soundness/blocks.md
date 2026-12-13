@@ -715,7 +715,9 @@ On another chain the assumed state can differ from Core's walk on the whole chai
 `scripts/test_core_pass.py` shows such a chain: a lock-in, then the timeout, with the chain cut above its base.
 The comparison with the harness then shows only that both programs make the same assumption.
 
-The assumption is never taken for a missing median at the aligned boundary or for a missing version: those stay errors.
+The assumption is never taken for a missing median at the aligned boundary: that stays an error.
+A missing version is an error when the walk reaches its base.
+A short history past the timeout reads no version, so an entry without one there gets the assumed state.
 `block.contextual_check_body` keeps the shortcut of design record 0010, section 4, with the same assumption at or after the timeout.
 
 ## `validateBlock_branch_input`: a Merkle branch to a validated block

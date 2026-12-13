@@ -39,9 +39,12 @@ def require (label : String) (ok : Bool) : IO Nat := do
   IO.eprintln s!"FAIL AuxPowCoinbaseBranchBound: {label}"
   return 1
 
-/-- A list as a counted list. The lists of this module are short. -/
+/-- A list as a counted list. The lists of this module are short, and a list of 2^64 or more elements stops the program. -/
 def counted {α : Type} (l : List α) : CountedList α :=
-  if h : l.length < 2 ^ 64 then ⟨l, h⟩ else ⟨[], by simp⟩
+  if h : l.length < 2 ^ 64 then ⟨l, h⟩
+  else
+    have : Inhabited (CountedList α) := ⟨⟨[], by simp⟩⟩
+    panic! "counted: the list has 2^64 or more elements"
 
 /-- A pure header whose fields are all zero. -/
 def zeroPure : PureBlockHeader := ⟨0, Hash256.zero, Hash256.zero, 0, 0, 0⟩

@@ -454,7 +454,7 @@ What the theorems establish:
 - That the rule bounds the work of every header. On both paths the test runs after the baseline header checks. So `AuxPow.check` folds the whole coinbase branch of a header before the rule rejects it. `branchTest_folds_le` holds only for a header that the check and the test both accept.
 - A count of steps or a cost. `branchTest_folds_le` bounds two list lengths. The read of the header, the transaction ID, the search of the script and the scrypt digest are outside it.
 - That the rule rejects a header that a node at the pin accepts. `AuxPow.check_pad` is about `AuxPow.check` alone: the changed Merkle root changes the scrypt digest of the parent header, and no theorem evaluates scrypt. The revision has no witness yet.
-- That the revision restricts one baseline. With `fCheckPOW` false, `validateBlock` runs no test of the AuxPoW, and the revision runs its test for both values of the flag. So the two baselines of `auxPowCoinbaseBranchBound_restricts` differ.
+- That one baseline serves both values of `fCheckPOW`. With `fCheckPOW` false, `validateBlock` runs no test of the AuxPoW, and the revision runs its test for both values of the flag. So the two baselines of `auxPowCoinbaseBranchBound_restricts` differ.
 - A soft-fork statement. `auxPowCoinbaseBranchBound_softFork` and the exact form `auxPowCoinbaseBranchBound_eq` are not proved.
 - A result about a path of headers under the revision. The framework theorem `process_path_checked_with` exists, and its instance for the revision is not proved.
 - That any software enforces the rule. A Dogecoin implementation of the rule can have the test at another place and with another error.

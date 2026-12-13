@@ -4,6 +4,7 @@ public import DogeLib.Block.ValidateChain
 public import DogeLib.Block.Proofs.HeaderSequence
 public import DogeLib.Block.Proofs.Validate
 public import DogeLib.Block.Proofs.VersionBits
+public import DogeLib.Block.Proofs.VersionBitsBounded
 public import DogeLib.Proofs.TheoremTag
 meta import DogeLib.Proofs.TheoremTag
 
@@ -58,19 +59,19 @@ theorem validateChainStepWith_ok_iff {g : Option Hash256}
       ∃ (ctx : ValidateContext) (r : ConnectResult),
         acceptBlockHeader ⟨.mainnet, adjustedTime, checkpointsEnabled⟩ st.index b.header =
           (st'.index, .ok b.header.pure.getHash) ∧
-        chainContext adjustedTime checkpointsEnabled st.index b.header.pure = .ok ctx ∧
+        chainContext adjustedTime checkpointsEnabled st.index st.versionBits b.header.pure = .ok ctx ∧
         validate ctx st.coins b = .ok r ∧
-        st'.coins = r.coins ∧ st'.tip = some b.header.pure.getHash := by
+        st'.coins = r.coins ∧ st'.tip = some b.header.pure.getHash ∧ st'.versionBits = st.versionBits := by
   have hhash : ∀ i hash, acceptBlockHeader ⟨.mainnet, adjustedTime, checkpointsEnabled⟩ st.index b.header
       = (i, .ok hash) → hash = b.header.pure.getHash :=
     fun i hash h => accept_ok_hash _ _ _ hash (by rw [h])
   unfold validateChainStepWith Linked
   generalize acceptBlockHeader ⟨.mainnet, adjustedTime, checkpointsEnabled⟩ st.index b.header = acc at hhash ⊢
-  generalize chainContext adjustedTime checkpointsEnabled st.index b.header.pure = cc
+  generalize chainContext adjustedTime checkpointsEnabled st.index st.versionBits b.header.pure = cc
   generalize b.header.pure.getHash = h0 at hhash ⊢
   generalize b.header.pure.hashPrevBlock = p0
-  rcases st with ⟨index0, coins0, tip0⟩
-  rcases st' with ⟨i', c', t'⟩
+  rcases st with ⟨index0, coins0, tip0, vb0⟩
+  rcases st' with ⟨i', c', t', vb'⟩
   rcases acc with ⟨index, r⟩
   cases tip0 <;> simp only [beq_iff_eq]
   all_goals
@@ -93,12 +94,12 @@ theorem validateChainStepWith_ok_iff {g : Option Hash256}
             | ok res =>
               rw [hv] at h
               cases h
-              exact ⟨ctx, res, rfl, rfl, hv, rfl, rfl⟩
+              exact ⟨ctx, res, rfl, rfl, hv, rfl, rfl, rfl⟩
       · cases h
-    · rintro ⟨hl, ctx, res, hacc, hcc, hv, hc, ht⟩
+    · rintro ⟨hl, ctx, res, hacc, hcc, hv, hc, ht, hvb⟩
       cases hacc
       cases hcc
-      subst hc ht
+      subst hc ht hvb
       rw [ite_eq_left_of_eq_true _ _ (eq_true hl)]
       simp only [hv]
 
@@ -107,9 +108,9 @@ theorem validateChainStepWith_ok_iff {g : Option Hash256}
 
 1. The block is linked (`Linked`). Its `hashPrevBlock` is the tip of `st`. A state without a tip takes only a block with the hash of the mainnet genesis block.
 2. `acceptBlockHeader` accepted the header on the index of `st`, and the index of `st'` is its result.
-3. `chainContext` gave a context `ctx` from the index of `st`.
+3. `chainContext` gave a context `ctx` from the index and the supplied version-bits states of `st`.
 4. `validateBlock` accepted the block with `ctx` on the coin set of `st`. The coin set of `st'` is its result.
-5. The tip of `st'` is the hash of the block.
+5. The tip of `st'` is the hash of the block, and `st'` has the supplied version-bits states of `st`.
 
 `validateBlock_ok_iff` then gives the five checks of condition 4.
 The statement holds for every verifier, both values of each flag, every adjusted time and every state.
@@ -124,9 +125,9 @@ theorem validateChainStep_ok_iff {verify : SignatureVerifier}
       ∃ (ctx : ValidateContext) (r : ConnectResult),
         acceptBlockHeader ⟨.mainnet, adjustedTime, checkpointsEnabled⟩ st.index b.header =
           (st'.index, .ok b.header.pure.getHash) ∧
-        chainContext adjustedTime checkpointsEnabled st.index b.header.pure = .ok ctx ∧
+        chainContext adjustedTime checkpointsEnabled st.index st.versionBits b.header.pure = .ok ctx ∧
         validateBlock verify fCheckPOW fCheckMerkleRoot ctx st.coins b = .ok r ∧
-        st'.coins = r.coins ∧ st'.tip = some b.header.pure.getHash :=
+        st'.coins = r.coins ∧ st'.tip = some b.header.pure.getHash ∧ st'.versionBits = st.versionBits :=
   validateChainStepWith_ok_iff
 
 /-! ## The chain, block by block -/
@@ -199,7 +200,7 @@ theorem validateChainStep_inputs_checked (verify : SignatureVerifier) (fCheckPOW
     ∃ (prev : IndexEntry) (ctx : ValidateContext),
       st.index.lookup b.header.pure.hashPrevBlock = some prev ∧
       st.tip = some b.header.pure.hashPrevBlock ∧
-      chainContext adjustedTime checkpointsEnabled st.index b.header.pure = .ok ctx ∧
+      chainContext adjustedTime checkpointsEnabled st.index st.versionBits b.header.pure = .ok ctx ∧
       ctx.height = prev.height + 1 ∧
       ∀ (index : Nat) (tx : Transaction), b.transactions[index]? = some tx → tx.isCoinBase = false →
         tx.valueOut ≤ inputValue (coinsBefore st.coins ctx.height b.transactions index) tx.inputs.val ∧
@@ -358,6 +359,14 @@ theorem versionBitsStateInIndex_not_active {index : HeaderIndex} (wf : WellForme
   refine chainBoundaries_conditionCount_zero_of_quiet _ dep fun e he => hmem e ?_ dep
   exact List.mem_reverse.mp (List.mem_of_mem_take he)
 
+/-- On a well-formed quiet index, the bounded walk with the empty cache has a value for each entry, and the value is not `ACTIVE`. -/
+theorem versionBitsStateBounded_not_active {index : HeaderIndex} (wf : WellFormed .mainnet index)
+    (hq : QuietIndex index) (dep : Deployment) {hash : Hash256} {prev : IndexEntry}
+    (hl : index.lookup hash = some prev) :
+    ∃ s, versionBitsStateBounded dep index [] hash prev = some s ∧ s ≠ .active := by
+  rw [versionBitsStateBounded_eq_full_of_rooted wf hq.rooted dep hl]
+  exact versionBitsStateInIndex_not_active wf hq dep hl
+
 /-- In a well-formed quiet index, `ancestorHashAt` has a value at each height up to the height of the entry. -/
 theorem ancestorHashAt_isSome {index : HeaderIndex} (wf : WellFormed .mainnet index) (hq : QuietIndex index)
     (height : Nat) : ∀ (fuel : Nat) (hash : Hash256) (entry : IndexEntry), index.lookup hash = some entry →
@@ -378,20 +387,20 @@ theorem ancestorHashAt_isSome {index : HeaderIndex} (wf : WellFormed .mainnet in
           exact ancestorHashAt_isSome wf hq height fuel p parent hpl (by omega) (by omega)
 
 /--
-On a well-formed quiet index, `chainContext` has a value for every header, and neither CSV nor SegWit is active in it.
+On a well-formed quiet index, with no supplied version-bits state, `chainContext` has a value for every header, and neither CSV nor SegWit is active in it.
 -/
 theorem chainContext_inactive {index : HeaderIndex} (wf : WellFormed .mainnet index) (hq : QuietIndex index)
     (adjustedTime : Int64) (checkpointsEnabled : Bool) (header : PureBlockHeader) :
-    ∃ ctx, chainContext adjustedTime checkpointsEnabled index header = .ok ctx ∧
+    ∃ ctx, chainContext adjustedTime checkpointsEnabled index .empty header = .ok ctx ∧
       ctx.csvActive = false ∧ ctx.segwitActive = false := by
   unfold chainContext
   cases hl : index.lookup header.hashPrevBlock with
   | none => exact ⟨_, rfl, rfl, rfl⟩
   | some prev =>
-    obtain ⟨csv, hcsv, hcsvne⟩ := versionBitsStateInIndex_not_active wf hq csvDeployment hl
-    obtain ⟨seg, hseg, hsegne⟩ := versionBitsStateInIndex_not_active wf hq segwitDeployment hl
+    obtain ⟨csv, hcsv, hcsvne⟩ := versionBitsStateBounded_not_active wf hq csvDeployment hl
+    obtain ⟨seg, hseg, hsegne⟩ := versionBitsStateBounded_not_active wf hq segwitDeployment hl
     have hanc := ancestorHashAt_isSome wf hq bip34Height (prev.height + 1) _ prev hl (by omega)
-    simp only [hcsv, hseg]
+    simp only [VersionBitsCache.empty, hcsv, hseg]
     split
     · rename_i hc
       exact absurd hc.2 (hanc hc.1)
@@ -499,16 +508,43 @@ theorem validateChain_genesisRooted {verify : SignatureVerifier} {fCheckPOW fChe
     · rename_i st1 hstep
       exact validateChain_genesisRooted (validateChainStep_genesisRooted hr hstep) h
 
-/-- `validateChain_genesis_inactive` for a start state with an empty index and no tip. -/
+/-- A step keeps the supplied version-bits states. -/
+theorem validateChainStep_ok_versionBits {verify : SignatureVerifier} {fCheckPOW fCheckMerkleRoot : Bool}
+    {adjustedTime : Int64} {checkpointsEnabled : Bool} {st st' : ChainState} {b : Block}
+    (h : validateChainStep verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled st b = .ok st') :
+    st'.versionBits = st.versionBits := by
+  obtain ⟨_, _, _, _, _, _, _, _, hvb⟩ := validateChainStep_ok_iff.mp h
+  exact hvb
+
+/-- A chain keeps the supplied version-bits states. -/
+theorem validateChain_ok_versionBits {verify : SignatureVerifier} {fCheckPOW fCheckMerkleRoot : Bool}
+    {adjustedTime : Int64} {checkpointsEnabled : Bool} :
+    ∀ {blocks : List Block} {position : Nat} {st st' : ChainState},
+      validateChain verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled position st blocks
+        = .ok st' → st'.versionBits = st.versionBits
+  | [], _, _, _, h => by
+    simp only [validateChain, Except.ok.injEq] at h
+    subst h
+    rfl
+  | b :: rest, _, _, _, h => by
+    unfold validateChain at h
+    split at h
+    · cases h
+    · rename_i st1 hstep
+      rw [validateChain_ok_versionBits h, validateChainStep_ok_versionBits hstep]
+
+/-- `validateChain_genesis_inactive` for a start state with an empty index, no tip and no supplied version-bits state. -/
 theorem validateChain_inactive_of_empty (verify : SignatureVerifier) (fCheckPOW fCheckMerkleRoot : Bool)
     (adjustedTime : Int64) (checkpointsEnabled : Bool) (genesis : Block) (blocks : List Block)
     (st0 st : ChainState) (hindex0 : st0.index = ⟨[], []⟩) (htip : st0.tip = none)
+    (hcache : st0.versionBits = .empty)
     (hversion : genesis.header.pure.nVersion = 1)
     (h : validateChain verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled 0 st0
       (genesis :: blocks) = .ok st)
     (header : PureBlockHeader) :
-    ∃ ctx, chainContext adjustedTime checkpointsEnabled st.index header = .ok ctx ∧
+    ∃ ctx, chainContext adjustedTime checkpointsEnabled st.index st.versionBits header = .ok ctx ∧
       ctx.csvActive = false ∧ ctx.segwitActive = false := by
+  rw [validateChain_ok_versionBits h, hcache]
   unfold validateChain at h
   split at h
   · cases h
@@ -521,7 +557,8 @@ theorem validateChain_inactive_of_empty (verify : SignatureVerifier) (fCheckPOW 
 On a chain from the genesis block, neither CSV nor SegWit is active.
 
 Suppose that `validateChain` accepts `genesis :: blocks` from `ChainState.empty` with the state `st`, and that the header of `genesis` has version 1.
-Then `chainContext` has a value on the index of `st` for every header, and that context has `csvActive = false` and `segwitActive = false`.
+Then `chainContext` has a value on the index and the supplied version-bits states of `st` for every header, and that context has `csvActive = false` and `segwitActive = false`.
+The state `st` has no supplied version-bits state, as `ChainState.empty` has none and no step adds one.
 So no next block gets an active state, whatever its header is.
 
 The first block of a chain from `ChainState.empty` has the hash of the mainnet genesis block, or the step returns `notLinked`.
@@ -534,8 +571,8 @@ It does not cite that theorem, which takes full headers that all passed `checkBl
 The index keeps pure headers, and no step runs `checkBlockHeader` on a block with the genesis hash.
 Each other entry of the index comes from a block that passed `checkBlockHeader` in `acceptBlockHeader`, so the theorem holds for both values of `fCheckPOW`.
 
-The theorem is about `versionBitsStateInIndex`, the full walk over the index.
-It holds whatever the times of the blocks are.
+The states of the context are those of `versionBitsStateBounded`, which is the full walk `versionBitsStateInIndex` on such an index (`versionBitsStateBounded_eq_full_of_rooted`).
+The theorem holds whatever the times of the blocks are.
 It says nothing about a chain above an anchor, whose index is supplied.
 -/
 @[theorem_tag property]
@@ -545,10 +582,10 @@ theorem validateChain_genesis_inactive (verify : SignatureVerifier) (fCheckPOW f
     (h : validateChain verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled 0 .empty
       (genesis :: blocks) = .ok st)
     (header : PureBlockHeader) :
-    ∃ ctx, chainContext adjustedTime checkpointsEnabled st.index header = .ok ctx ∧
+    ∃ ctx, chainContext adjustedTime checkpointsEnabled st.index st.versionBits header = .ok ctx ∧
       ctx.csvActive = false ∧ ctx.segwitActive = false := by
   exact validateChain_inactive_of_empty verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled genesis blocks
-    .empty st rfl rfl hversion h header
+    .empty st rfl rfl rfl hversion h header
 
 /--
 `validateChain_genesis_inactive` for the blocks of the chain itself.
@@ -568,7 +605,7 @@ theorem validateChain_ok_inactive (verify : SignatureVerifier) (fCheckPOW fCheck
       validateChain verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled 0 .empty
         ((genesis :: blocks).take i) = .ok before ∧
       validateChainStep verify fCheckPOW fCheckMerkleRoot adjustedTime checkpointsEnabled before b = .ok after ∧
-      chainContext adjustedTime checkpointsEnabled before.index b.header.pure = .ok ctx ∧
+      chainContext adjustedTime checkpointsEnabled before.index before.versionBits b.header.pure = .ok ctx ∧
       ctx.csvActive = false ∧ ctx.segwitActive = false := by
   obtain ⟨before, after, hbefore, hstep, _⟩ := validateChain_ok_steps h i b hb
   cases i with

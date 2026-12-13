@@ -230,7 +230,7 @@ theorem validateChainStep_branch_input (verify : SignatureVerifier) (fCheckPOW :
     ∃ (prev : IndexEntry) (ctx : ValidateContext),
       st.index.lookup b.header.pure.hashPrevBlock = some prev ∧
       st.tip = some b.header.pure.hashPrevBlock ∧
-      chainContext adjustedTime checkpointsEnabled st.index b.header.pure = .ok ctx ∧
+      chainContext adjustedTime checkpointsEnabled st.index st.versionBits b.header.pure = .ok ctx ∧
       ctx.height = prev.height + 1 ∧
       ((branch.length = merkleDepth b.transactions.length ∧
           b.transactions[realPosition b.transactions.length branch.length index.toNat]? = some t ∧
@@ -279,7 +279,7 @@ theorem validateChain_branch_input (verify : SignatureVerifier) (fCheckPOW : Boo
         = .ok before ∧
       before.index.lookup b.header.pure.hashPrevBlock = some prev ∧
       before.tip = some b.header.pure.hashPrevBlock ∧
-      chainContext adjustedTime checkpointsEnabled before.index b.header.pure = .ok ctx ∧
+      chainContext adjustedTime checkpointsEnabled before.index before.versionBits b.header.pure = .ok ctx ∧
       ctx.height = prev.height + 1 ∧
       ((branch.length = merkleDepth b.transactions.length ∧
           b.transactions[realPosition b.transactions.length branch.length index.toNat]? = some t ∧

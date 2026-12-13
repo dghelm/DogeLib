@@ -34,8 +34,8 @@ The median time past at each boundary is then the time of its period.
 No made chain passes a header check: the cases test the derivation of the version-bits states alone.
 
 For each case the adapter side is `runStates` on a run with the made view.
-The index side is `versionBitsStateInIndex` on a made index, with the context of `chainContext`.
-Where it has a value, `versionBitsStateBounded` with no supplied state must give the same two states.
+The index side is `versionBitsStateBounded` on a made index, with the context of `chainContext`.
+Where the full walk `versionBitsStateInIndex` has a value and no state is supplied, the two walks must give the same two states.
 Each case states both results.
 A person derived them from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
 The comment of each case gives the derivation.
@@ -134,7 +134,7 @@ def compareBlocks (path : String) (last : Nat) : IO Nat := do
     let hash := b.header.pure.getHash
     -- The index side.
     let prev := st.index.lookup b.header.pure.hashPrevBlock
-    let context := chainContext fixedTime false st.index b.header.pure
+    let context := chainContext fixedTime false st.index st.versionBits b.header.pure
     let step := validateChainStep Script.coreVerifier true true fixedTime false st b
     -- The adapter side.
     let states := runStates run
@@ -168,8 +168,10 @@ def compareBlocks (path : String) (last : Nat) : IO Nat := do
         | none => [("the states without a predecessor",
             csvA == .defined && segA == .defined && !ctx.csvActive && !ctx.segwitActive)]
         | some p => [
-            ("the state of CSV", versionBitsStateInIndex csvDeployment st.index p == some csvA),
-            ("the state of SegWit", versionBitsStateInIndex segwitDeployment st.index p == some segA)])
+            ("the state of CSV", versionBitsStateBounded csvDeployment st.index st.versionBits.csv
+              b.header.pure.hashPrevBlock p == some csvA),
+            ("the state of SegWit", versionBitsStateBounded segwitDeployment st.index st.versionBits.segwit
+              b.header.pure.hashPrevBlock p == some segA)])
       for name in ["height", "adjusted_time", "checkpoint", "csv_active", "segwit_active", "ancestor", "changes"] do
         checks := checks ++ [(s!"the context field {name}", field observed name == field expected name)]
       for (name, ok) in checks do
@@ -286,25 +288,31 @@ def adapterText (run : ValidateRun) : String :=
   | .error (.request message) => s!"request error: {message}"
   | .error (.spec error) => s!"error: {(field error "reason").compress}"
 
-/-- The result of the index side for the block after the last made block: the two states of `versionBitsStateInIndex`, or the error of `chainContext`. -/
-def indexText (entries : Array (UInt32 × UInt32)) (lowest : Nat := 0) : String :=
+/--
+The result of the index side for the block after the last made block: the two states of `versionBitsStateBounded`, or the error of `chainContext`.
+`cache` holds the supplied states of a view above an anchor.
+The flags of the context must be those of the two states.
+Where the full walk `versionBitsStateInIndex` has a value and no state is supplied, the two states must be those of the full walk (`versionBitsStateBounded_eq_full`).
+-/
+def indexText (entries : Array (UInt32 × UInt32)) (lowest : Nat := 0) (cache : VersionBitsCache := .empty) : String :=
   let index := madeIndex entries lowest
   let top := entries.size - 1
-  match chainContext fixedTime false index ⟨1, key top, Hash256.zero, 0, madeBits, 0⟩ with
+  match chainContext fixedTime false index cache ⟨1, key top, Hash256.zero, 0, madeBits, 0⟩ with
   | .error e => s!"error: {reprStr e}"
   | .ok ctx =>
     match index.lookup (key top) with
     | none => "error: no entry"
     | some prev =>
-      match versionBitsStateInIndex csvDeployment index prev, versionBitsStateInIndex segwitDeployment index prev with
+      match versionBitsStateBounded csvDeployment index cache.csv (key top) prev,
+          versionBitsStateBounded segwitDeployment index cache.segwit (key top) prev with
       | some csv, some seg =>
-        -- The flags of the context must be those of the two states.
+        let full := (versionBitsStateInIndex csvDeployment index prev, versionBitsStateInIndex segwitDeployment index prev)
         if !(ctx.csvActive == (csv == .active) && ctx.segwitActive == (seg == .active)) then
           "error: the flags of the context are not those of the states"
-        -- The bounded walk with no supplied state must give the states of the full walk (`versionBitsStateBounded_eq_full`).
-        else if versionBitsStateBounded csvDeployment index [] (key top) prev != some csv ||
-            versionBitsStateBounded segwitDeployment index [] (key top) prev != some seg then
+        else if cache.csv.isEmpty && cache.segwit.isEmpty && full.1.isSome && full != (some csv, some seg) then
           "error: the bounded walk does not give the states of the full walk"
+        else if lowest == 0 && !full.1.isSome then
+          "error: the full walk has no state on an index from height 0"
         else s!"csv={csv.name} segwit={seg.name}"
       | _, _ => "error: no state"
 
@@ -389,10 +397,23 @@ def viewCases : List ViewCase := [
     "request error: chain does not reach a version-bits boundary below the CSV start",
     "error: DogeLib.Block.ChainContextError.versionBitsBelowAnchor"⟩),
   -- The same view with boundary 2 at T: the shortcut of the adapter gives FAILED from the boundary alone.
-  -- The index side has no state above an anchor.
+  -- On the index side boundary 1 is at S, so the walk needs boundary 0, which the index lacks. No state is supplied.
   (let entries := madeEntries [⟨start - 1, 0⟩, ⟨start, 0⟩, ⟨timeout, 0⟩] 5
    ⟨"a view above an anchor, after the timeout", fun _ => adapterText (madeRun entries 20149),
     fun _ => indexText entries 20149, "csv=failed segwit=failed", "error: DogeLib.Block.ChainContextError.versionBitsBelowAnchor"⟩),
+  -- The same index with STARTED supplied for CSV at boundary 1, the state that the full chain gives there.
+  -- The walk reads it at boundary 1 and does not go below. Boundary 2 is at T: FAILED from STARTED.
+  -- SegWit has no supplied state. Boundary 1 is below its start time, so DEFINED, and boundary 2 is past its timeout of 0: FAILED.
+  (let entries := madeEntries [⟨start - 1, 0⟩, ⟨start, 0⟩, ⟨timeout, 0⟩] 5
+   ⟨"a view above an anchor, with a supplied state", fun _ => adapterText (madeRun entries 20149),
+    fun _ => indexText entries 20149 ⟨[(key 20159, .started)], []⟩,
+    "csv=failed segwit=failed", "csv=failed segwit=failed"⟩),
+  -- The same index with LOCKED_IN supplied at boundary 1. No definition checks a supplied state.
+  -- LOCKED_IN goes to ACTIVE at boundary 2, also at T, and the context has `csvActive` true.
+  (let entries := madeEntries [⟨start - 1, 0⟩, ⟨start, 0⟩, ⟨timeout, 0⟩] 5
+   ⟨"a view above an anchor, with a supplied state that is not the chain's", fun _ => adapterText (madeRun entries 20149),
+    fun _ => indexText entries 20149 ⟨[(key 20159, .lockedIn)], []⟩,
+    "csv=failed segwit=failed", "csv=active segwit=failed"⟩),
   -- The cache. The first call walks boundary 2 at height 30,239 and stores STARTED under that height.
   (let entries := madeEntries gapPeriods 0
    ⟨"the cache after the first walk",

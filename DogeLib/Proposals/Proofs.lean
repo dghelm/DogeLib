@@ -1,5 +1,6 @@
 module
 
+public import DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs
 public import DogeLib.Proposals.Framework.Proofs
 public import DogeLib.Proposals.No64ByteTransactions.Proofs
 public import DogeLib.Proposals.RelativeLockTime.Proofs

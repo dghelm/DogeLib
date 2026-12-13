@@ -52,8 +52,10 @@ A reader checks that by comparing the model with the standard (A1).
 The vectors come from NIST, not from the code under test, and `tests/cryptography/sha256/cavp/README.md` records their provenance.
 They test the compiled code only on those inputs.
 
-The SHA-256 definition and proof adapt EthLib at commit `6a93711`.
-The current pin `bb6dfe5` restructures them in `d59f0e3a`, which DogeLib has not ported.
+The SHA-256 module has two forms of the hash, and the proof proves each equal to the model.
+The vector form adapts EthLib at commit `6a93711`, and SHA-1 reuses its padding and its word reads.
+The form that the kernel evaluates adapts EthLib at commit `d59f0e3a`, and `hash` runs it.
+`hash_abc` and `hash_twoBlocks` check two FIPS 180-2 examples on `hash` by kernel evaluation.
 
 ## HMAC-SHA-256
 

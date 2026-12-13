@@ -72,7 +72,7 @@ See [docs/soundness/cryptography.md](../soundness/cryptography.md) for theorem h
 ## SHA-256
 
 - **Definition**: `Cryptography.Hash.Sha256.hash`
-- **Theorems**: `hash_eq_spec`: equals a separate FIPS 180-4 model, for messages shorter than 2^61 bytes
+- **Theorems**: `hash_eq_spec`: equals a separate FIPS 180-4 model, for messages shorter than 2^61 bytes. `hash_abc` and `hash_twoBlocks`: the digests of the two examples of FIPS 180-2, appendices B.1 and B.2, by kernel evaluation. `hash` runs the form that the kernel evaluates, whose theorems `compressBlock_toState`, `chain_toState`, `digestState_eq_spec` and `padBytes_eq_spec` prove it equal to the model. The vector form keeps its theorems, such as `compress_toState`, `blocks_toState` and `digest_eq_spec`. `hash_eq_vectorPipeline`: `hash` equals the fold of `compress` over the blocks of `pad`, for every message
 - **Comparison**: `lake test`: 129 NIST CAVP vectors (CAVS 11.0) through the compiled code
 - **Refinement**: None
 - **Excluded**: Messages of 2^61 bytes or more, and inputs that are not whole bytes

@@ -27,7 +27,7 @@ This module relates the two for a run from the genesis block with `check_pow` tr
 
 ## What the theorems do not say
 
-- Nothing about a request on which a step returns a `Failure`: the adapter then gives no run. Examples are `first_period`, `outside_model`, `file_height`, `not_linked` and a decoder error.
+- Nothing about a request on which a step returns a `Failure`: the adapter then gives no run. Examples are `short_boundary_window`, `outside_model`, `file_height`, `not_linked` and a decoder error.
 - Nothing about the version-bits states that the adapter reports. Both sides give `validateBlock` an inactive CSV and SegWit state on these runs, which is all that the proofs use.
 - Nothing about the records, the digests or the loop of `validateFileRun`, which is IO code. A known answer of `lake test` runs that loop against `adapterRun`.
 - The error of `validateChain` at a rejected block need not be the error of the adapter: `acceptBlockHeader` can fail first.

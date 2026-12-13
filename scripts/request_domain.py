@@ -59,7 +59,7 @@ CONDITIONS = {
     'missing-argument': f'{DOC}#operations: the required arguments; {H}:138 (`missing argument`)',
     'mode': f'{OL}:91-95 (`argMode`); {H}:385-392 (`headerStreamVersion`)',
     'boolean': f'{DOC}#requests, type Boolean; {H}:366-371 (`argBool`)',
-    'adjusted-time': f'{DOC}#requests, type signed `adjusted_time`; {VL}:270; {OL}:233; {V}:606',
+    'adjusted-time': f'{DOC}#requests, type signed `adjusted_time`; {VL}:323; {OL}:233; {V}:606',
     'network': f'{DOC}#requests, type Network; {H}:373-382 (`selectWorkNetwork`)',
     'bytes': f'{DOC}#requests, type Bytes; {H}:150-162 (`argHex`)',
     'read': f'{DOC}#errors: kind `read` and `trailing_bytes`, as Core\'s stream reads the bytes '
@@ -69,7 +69,7 @@ CONDITIONS = {
     'coins-source': f'{DOC}#block-validation: exactly one of `coins` and `coins_file`, and `coins_file` needs '
                     f'`blocks_file`; {SL}:291; {V}:594',
     'blocks-source': f'{DOC}#block-validation: exactly one of `blocks_hex` and `blocks_file`; {V}:581-586',
-    'path': f'{VL}:492; {SL}:292-293; {V}:593-595: `blocks_file` and `coins_file` are strings',
+    'path': f'{VL}:545; {SL}:292-293; {V}:593-595: `blocks_file` and `coins_file` are strings',
     'chain-entry': f'{DOC}#block-validation: each entry `{{height, time, bits}}`, with `version` in '
                    f'`block.validate` alone; {VL}:173-182; {V}:619-631; {H}:1091-1096, 1217-1223',
     'chain-height': f'{DOC}#block-validation and #contextual-block-body: a predecessor at height 2,147,483,646 '
@@ -77,15 +77,16 @@ CONDITIONS = {
     'chain-heights': f'{DOC}#work-arguments: adjacent heights differ by one; {V}:634-635; {H}:1097, 1224; '
                      'DogeLib/Work/NextWork.lean:59-67 (`inconsistentHeights`)',
     'median-view': f'{DOC}#contextual-header-validation: the view holds min(11, predecessor height + 1) entries; '
-                   f'{V}:725; {H}:1249-1250',
+                   f'{V}:735; {H}:1249-1250',
     'boundary-view': f'{DOC}#contextual-block-body: the chain reaches the aligned version-bits boundary and its '
-                     f'predecessors; {V}:727-728; {OL}:350-360; {H}:1115-1121',
+                     f'predecessors; {V}:737-738; {OL}:350-360; {H}:1115-1121',
     'csv-gap': f'{DOC}#contextual-block-body: a boundary in the case-3 gap of CSV is an adapter error; '
-               f'{OL}:323, 362, 372 (`versionBitsGapError`); {H}:1129-1133',
-    'csv-window': f'{DOC}#the-csv-window: the chain reaches the base and its ten predecessors, and every entry '
-                  f'above the base has a version; {VL}:185-220; {V}:733-745',
+               f'{OL}:430, 484 (`versionBitsGapError`); {H}:1129-1133',
+    'csv-window': f'{DOC}#the-csv-window: the chain reaches the base and its ten predecessors, or height 0 for the '
+                  f'null base, and every entry above the base has a version; a short history needs the CSV timeout; '
+                  f'{VL}:184-297; {V}:715-764',
     'bip34-ancestor': f'{DOC}#block-validation: a hash exactly when the predecessor is at or above 1,034,383, and '
-                      f'the previous hash of the first block at that height; {VL}:274-281, 334-335; {V}:651-654, 826-827',
+                      f'the previous hash of the first block at that height; {VL}:327-334, 387-388; {V}:651-654, 844-845',
     'coins': f'{DOC}#block-validation: each entry `{{txid_hex, coinbase, height, outputs}}`, each output '
              f'`{{n, value, script_hex}}`; {VL}:81-107; {V}:466-497',
     'coin-output-index': f'{DOC}#block-validation: `n` below 1,048,576, once in an entry; {VL}:97-98; {V}:488-489',
@@ -94,15 +95,15 @@ CONDITIONS = {
     'coin-spendable': f'{DOC}#block-validation: a script that Core\'s `IsUnspendable` rejects is a request error; '
                       f'{VL}:103-104; {V}:494-496',
     'coin-txid': f'{DOC}#block-validation: a transaction ID occurs once; {VL}:115; {V}:500',
-    'version-bits-heights': f'{VL}:256-263; {V}:450-462: heights from 0 to 2147483646 in increasing order. '
-                            f'A height of the predecessor reads its view before the first block ({VL}:247-253, 294; '
-                            f'{V}:748-750, 769)',
+    'version-bits-heights': f'{VL}:309-316; {V}:450-462: heights from 0 to 2147483646 in increasing order. '
+                            f'A height of the predecessor reads its view before the first block ({VL}:300-306, 347; '
+                            f'{V}:766-768, 787)',
     'genesis': f'{DOC}#block-validation: the genesis block is valid only as the first block of an empty chain; '
-               f'{DOC}#errors-1 (`genesis_after_start`, `no_predecessor`); {VL}:327-330; {V}:822-824',
+               f'{DOC}#errors-1 (`genesis_after_start`, `no_predecessor`); {VL}:380-383; {V}:840-842',
     'link': f'{DOC}#block-validation: each block extends the supplied predecessor or an earlier block; '
-            f'{DOC}#errors-1 (`not_linked`); {VL}:331-339',
+            f'{DOC}#errors-1 (`not_linked`); {VL}:384-392',
     'blocks-file': f'{DOC}#blocks-from-a-file: the format, a length at most 33,554,432 bytes, and the height of '
-                   f'each record; {VL}:445-475; {V}:779-792',
+                   f'each record; {VL}:498-528; {V}:797-810',
     'coins-file': f'{DOC}#coin-set-snapshots: the checks of a snapshot, in the order of its table',
     'no-coinbase': 'DogeLib/Block/ContextualBody.lean:120-121, 171-177: a block with no coinbase input after the '
                    'finality check is the adapter error `no_coinbase`',
@@ -355,7 +356,7 @@ def chain_entries(req: dict, versions: bool, top: int) -> list[dict]:
 
 def boundary_reads(view: list[dict], versions: bool):
     """The reads of the version-bits state below the predecessor `view[0]`, as the harness makes them for
-    `block.validate` (core_block_validate.inc, lines 721 to 746). `view` is newest first and holds
+    `block.validate` (core_block_validate.inc, lines 715 to 764). `view` is newest first and holds
     `height`, `time` and, for `block.validate`, `version`."""
     top = view[0]['height']
     oldest = view[-1]['height']
@@ -367,14 +368,25 @@ def boundary_reads(view: list[dict], versions: bool):
     if aligned - min(10, aligned) < oldest:
         raise Fault('boundary-view', f'the chain does not reach the boundary {aligned} and its predecessors')
     mtp = median_time([e['time'] for e in view[top - aligned:]])
-    if mtp >= CSV_TIMEOUT or mtp < CSV_START:
+    if mtp < CSV_START:
         return
     if not versions:
+        if mtp >= CSV_TIMEOUT:
+            return
         raise Fault('csv-gap', f'the boundary {aligned} has a median time in the CSV window')
+    # The backward walk of GetStateFor: to a boundary below the CSV start, or to the null boundary below
+    # the first period. A chain that holds neither has a short history.
     base = aligned
     while median_time([e['time'] for e in view[top - base:]]) >= CSV_START:
+        if base < PERIOD:
+            if oldest > 0 or any('version' not in e for e in view):
+                raise Fault('csv-window', f'the walk under {aligned} reaches the null boundary, and an entry '
+                            'from height 0 is missing or has no version')
+            return
         below = base - PERIOD
-        if below < 0 or below - min(10, below) < oldest:
+        if below - min(10, below) < oldest:
+            if mtp >= CSV_TIMEOUT:
+                return  # The assumed state FAILED (docs/oracle.md, "The CSV window").
             raise Fault('csv-window', f'the chain does not reach a boundary below the CSV start under {aligned}')
         base = below
     if any('version' not in e for e in view[:top - base]):
@@ -559,7 +571,7 @@ def validate_faults(req: dict) -> None:
     else:
         records = file_blocks(req['blocks_file'])
     # Both programs report the state after the supplied predecessor before the first block, when
-    # version_bits_heights names its height (Validate.lean, line 294; core_block_validate.inc, line 769).
+    # version_bits_heights names its height (Validate.lean, line 347; core_block_validate.inc, line 787).
     if chain and chain[0]['height'] in heights:
         boundary_reads(chain, versions=True)
     # The view below each block: the supplied chain and the request's blocks that it extends.

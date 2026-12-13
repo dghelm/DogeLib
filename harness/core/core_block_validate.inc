@@ -712,13 +712,23 @@ UniValue blockValidate(const UniValue& req)
 
     // The reads of Core below a predecessor `at`: the median time, and the
     // aligned version-bits boundary with its ten predecessors. Below the CSV
-    // start Core's walk stops at that boundary. At or after the CSV timeout the
-    // harness seeds FAILED there (design record 0010, decision 3). Inside the
-    // window Core walks back one period at a time to a boundary whose median
-    // time is below the CSV start, and counts the versions of every block above
-    // it (versionbits.cpp, lines 44 to 108). So the chain must reach that
-    // boundary and its ten predecessors, and every supplied entry above it needs
-    // a version (design record 0011, section 3.2).
+    // start Core's walk stops at that boundary. From the start on, Core walks
+    // back one period at a time to a boundary whose median time is below the
+    // CSV start, or to the null boundary below the first period, and counts
+    // the versions of every block above it (versionbits.cpp, lines 24 to 106).
+    // When the chain holds that history, Core's own VersionBitsState walks, with
+    // its cache of this request, and every supplied entry above the base needs
+    // a version. For the null base that is every entry from height 0.
+    //
+    // When the chain is too short for that walk, the state is unknown. Inside
+    // the window that is a request error. At or after the CSV timeout the
+    // harness seeds THRESHOLD_FAILED at the aligned boundary, for CSV and
+    // SegWit, unless Core already holds a state there. The seed is an
+    // assumption, not Core's computation: CSV is never LOCKED_IN or ACTIVE at a
+    // boundary of the history of the chain. It holds on mainnet header chains
+    // whose headers pass CheckBlockHeader (csv_never_lockedIn, design record
+    // 0010, decision 3). The oracle assumes the same state in the same case
+    // (docs/oracle.md, "The CSV window").
     const auto& csv = Params().GetConsensus(0).vDeployments[Consensus::DEPLOYMENT_CSV];
     const int period = Params().GetConsensus(0).nMinerConfirmationWindow;
     auto checkReads = [&](CBlockIndex* at) {
@@ -728,21 +738,29 @@ UniValue blockValidate(const UniValue& req)
         if (aligned - std::min(10, aligned) < oldest) throw RequestError{"chain does not reach the aligned boundary"};
         CBlockIndex* boundary = at->GetAncestor(aligned);
         const int64_t boundaryMtp = boundary->GetMedianTimePast();
-        if (boundaryMtp >= csv.nTimeout) {
-            versionbitscache.caches[Consensus::DEPLOYMENT_CSV][boundary] = THRESHOLD_FAILED;
-            versionbitscache.caches[Consensus::DEPLOYMENT_SEGWIT][boundary] = THRESHOLD_FAILED;
-            return;
-        }
         if (boundaryMtp < csv.nStartTime) return;
+        // The backward walk of GetStateFor, on the supplied chain only.
         const CBlockIndex* base = boundary;
+        bool shortHistory = false;
+        bool nullBase = false;
         while (base->GetMedianTimePast() >= csv.nStartTime) {
-            if (base->nHeight < period) throw UnmappedCoreError{"a boundary of the first period is inside the CSV window"};
+            if (base->nHeight < period) { nullBase = true; break; }
             const int below = base->nHeight - period;
-            if (below - std::min(10, below) < oldest)
-                throw RequestError{"chain does not reach a version-bits boundary below the CSV start"};
+            if (below - std::min(10, below) < oldest) { shortHistory = true; break; }
             base = base->GetAncestor(below);
         }
-        if (unversioned > base->nHeight) throw RequestError{"a chain entry in the CSV window has no version"};
+        if (shortHistory) {
+            if (boundaryMtp < csv.nTimeout)
+                throw RequestError{"chain does not reach a version-bits boundary below the CSV start"};
+            auto& csvCache = versionbitscache.caches[Consensus::DEPLOYMENT_CSV];
+            auto& segwitCache = versionbitscache.caches[Consensus::DEPLOYMENT_SEGWIT];
+            if (!csvCache.count(boundary)) csvCache[boundary] = THRESHOLD_FAILED;
+            if (!segwitCache.count(boundary)) segwitCache[boundary] = THRESHOLD_FAILED;
+            return;
+        }
+        const int baseHeight = nullBase ? -1 : base->nHeight;
+        if (nullBase && oldest > 0) throw RequestError{"a chain entry in the CSV window has no version"};
+        if (unversioned > baseHeight) throw RequestError{"a chain entry in the CSV window has no version"};
     };
     // Core's state of CSV and SegWit for the block after `at`, as its checks read it.
     UniValue versionBitsStates(UniValue::VARR);

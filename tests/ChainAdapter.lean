@@ -37,7 +37,7 @@ For each case the adapter side is `runStates` on a run with the made view.
 The index side is `versionBitsStateBounded` on a made index, with the context of `chainContext`.
 Where the full walk `versionBitsStateInIndex` has a value and no state is supplied, the two walks must give the same two states.
 Each case states both results.
-A person derived them from `thresholdStep`, from the walk of `csvWindowState` and from the errors of `viewStates`.
+A person derived them from `thresholdStep`, from the walk of `csvWindowState`, from the assumed state of `csvWalkOrAssume` and from the errors of `viewStates`.
 The comment of each case gives the derivation.
 -/
 
@@ -371,19 +371,22 @@ def viewCases : List ViewCase := [
   -- The adapter walks back from boundary 3 to boundary 2, the base, and never reads periods 0 and 1.
   wholeCase "a reset after lock-in" [⟨start, 0⟩, ⟨start + 1, 10080⟩, ⟨start - 1, 0⟩, ⟨start, 0⟩] 5
     "csv=started segwit=defined" "csv=started segwit=defined",
-  -- A timeout with no signal. STARTED at boundary 1, FAILED at boundary 2, which is at T. The adapter takes the shortcut.
+  -- A timeout with no signal. STARTED at boundary 1, FAILED at boundary 2, which is at T.
+  -- The adapter walks back from boundary 2 to boundary 0, the base, as Core does.
   -- T is after the start time of SegWit, so SegWit is FAILED.
   wholeCase "a timeout with no signal" [⟨start - 1, 0⟩, ⟨start, 0⟩, ⟨timeout, 0⟩] 5
     "csv=failed segwit=failed" "csv=failed segwit=failed",
   -- A timeout after a lock-in. LOCKED_IN at boundary 2, so ACTIVE at boundary 3, which is at T.
-  -- The shortcut of the adapter reads the last boundary alone and gives FAILED.
-  -- The two sides differ. `versionBits_shortcut` needs a chain in which no period has a signal.
+  -- The adapter walks back from boundary 3 to boundary 0, the base, and gives ACTIVE as Core does (issue 288).
   wholeCase "a timeout after lock-in" [⟨start - 1, 0⟩, ⟨start, 0⟩, ⟨start + 1, 9576⟩, ⟨timeout, 0⟩] 5
-    "csv=failed segwit=failed" "csv=active segwit=failed",
+    "csv=active segwit=failed" "csv=active segwit=failed",
   -- The first boundary, at height 10,079, is at S. The full walk gives STARTED.
-  -- `csvBackwardWalk` finds no boundary below it, and gives the error `first_period`.
+  -- `csvBackwardWalk` finds no boundary below it and stops at Core's null boundary, whose state is DEFINED. STARTED.
   wholeCase "the first period at the start" [⟨start, 0⟩] 5
-    "error: \"first_period\"" "csv=started segwit=defined",
+    "csv=started segwit=defined" "csv=started segwit=defined",
+  -- The first boundary is at T. From the null boundary, DEFINED goes to FAILED.
+  wholeCase "the first period at the timeout" [⟨timeout, 0⟩] 5
+    "csv=failed segwit=failed" "csv=failed segwit=failed",
   -- A view from height 20,154, five below boundary 1. The median time past at the boundary needs 11 entries.
   -- The index has an anchor at 20,154, so its walk does not reach height 0.
   (let entries := madeEntries [⟨start - 1, 0⟩, ⟨start, 0⟩] 5
@@ -396,7 +399,8 @@ def viewCases : List ViewCase := [
     fun _ => indexText entries 20149,
     "request error: chain does not reach a version-bits boundary below the CSV start",
     "error: DogeLib.Block.ChainContextError.versionBitsBelowAnchor"⟩),
-  -- The same view with boundary 2 at T: the shortcut of the adapter gives FAILED from the boundary alone.
+  -- The same view with boundary 2 at T. The walk of the adapter needs boundary 0, below the view.
+  -- The history is short, so the adapter assumes FAILED: no boundary of the history is LOCKED_IN or ACTIVE.
   -- On the index side boundary 1 is at S, so the walk needs boundary 0, which the index lacks. No state is supplied.
   (let entries := madeEntries [⟨start - 1, 0⟩, ⟨start, 0⟩, ⟨timeout, 0⟩] 5
    ⟨"a view above an anchor, after the timeout", fun _ => adapterText (madeRun entries 20149),

@@ -186,6 +186,20 @@ def planted(cases: list[dict], work: pathlib.Path):
            changed(validate, chain=made_chain(20170, 10069, walk), bip34_ancestor_hex=None), 'csv-window')
     check(rd.faults(changed(validate, chain=made_chain(20170, 10069, walk, version=1), bip34_ancestor_hex=None)) == [],
           'a CSV walk with every version is outside the domain')
+    # Issue 288. A chain that reaches boundary 20,159 and its median, and not the median of 10,079, has a
+    # short history. Past the CSV timeout both programs assume FAILED; inside the window it is an error.
+    past = lambda h: rd.CSV_TIMEOUT + h  # noqa: E731
+    check(rd.faults(changed(validate, chain=made_chain(20170, 20149, past), bip34_ancestor_hex=None)) == [],
+          'a short history past the CSV timeout is outside the domain')
+    expect('a short history in the CSV window',
+           changed(validate, chain=made_chain(20170, 20149, window), bip34_ancestor_hex=None), 'csv-window')
+    # The walk from boundary 10,079 in the window reaches the null boundary: every entry from height 0 with a version.
+    check(rd.faults(changed(validate, chain=made_chain(10090, 0, window, version=1), bip34_ancestor_hex=None)) == [],
+          'a walk to the null boundary with every version is outside the domain')
+    nulled = made_chain(10090, 0, window, version=1)
+    nulled[-1] = {k: v for k, v in nulled[-1].items() if k != 'version'}
+    expect('a walk to the null boundary with an entry without a version',
+           changed(validate, chain=nulled, bip34_ancestor_hex=None), 'csv-window')
     expect('an ancestor below 1034383', changed(validate, bip34_ancestor_hex='00' * 32), 'bip34-ancestor')
     expect('a coin entry with another field', changed(validate, coins=[dict(made['coins'][0], extra=1)]), 'coins')
     expect('a coin entry without outputs', changed(validate, coins=[dict(made['coins'][0], outputs=[])]), 'coins')

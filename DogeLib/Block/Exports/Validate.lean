@@ -164,7 +164,7 @@ structure ValidateRun where
   outOfDomain : Option Nat
   /-- The version of each entry of `view`, newest first, or `none` for a supplied entry without one. -/
   versions : List (Option UInt32) := []
-  /-- The state of CSV at the last aligned boundary in the case-3 gap that the run walked: its height and the state. -/
+  /-- The state of CSV at the last aligned boundary at or after the CSV start that the run read: its height and the state. -/
   csvCache : Option (Nat × ThresholdState) := none
   /-- The reported states of `version_bits_heights`, or `none` without the argument. -/
   versionBitsStates : Option (Array Json) := none
@@ -185,61 +185,114 @@ def versionedEntryOfJson (j : Json) : Except Failure (Work.BlockIndex × Option 
 def shortWindowError : Failure := .request "chain does not reach a version-bits boundary below the CSV start"
 
 /--
-The backward walk of `GetStateFor` (D102, lines 58 to 66): from the boundary at height `k`, one period at a time, to the latest boundary whose median time is below the CSV start.
-`mtpAt` gives the median time past at a height.
-The result is the height of that boundary, the *base*, and the boundaries above it with their median times, oldest first, after those of `acc`.
-A boundary of the first period at or after the start gives an error, as in the harness. On mainnet the first boundary is in 2014.
+Where the backward walk of `GetStateFor` stops (D102, lines 39 to 66).
 -/
-def csvBackwardWalk (mtpAt : Nat → Except Failure Int) : Nat → Nat → List (Nat × Int) → Except Failure (Nat × List (Nat × Int))
-  | 0, _, _ => throw shortWindowError
-  | fuel + 1, k, acc => do
-    let m ← mtpAt k
-    if m < csvDeployment.startTime then return (k, acc)
-    if k < minerConfirmationWindow then
-      throw (.spec (Json.mkObj [("kind", .str "version_bits"), ("reason", .str "first_period")]))
-    csvBackwardWalk mtpAt fuel (k - minerConfirmationWindow) ((k, m) :: acc)
+inductive CsvBase where
+  /-- A period boundary at this height whose median time is below the CSV start. Its state is `DEFINED`. -/
+  | boundary (height : Nat)
+  /-- Core's null boundary below the first period, which `GetAncestor` gives for a negative height. Its state is `DEFINED`. -/
+  | genesis
+  deriving DecidableEq, Repr
 
 /--
-The state of CSV at the aligned boundary at height `aligned`, whose median time is in the case-3 gap, by Core's walk in `GetStateFor` (D102, lines 24 to 106).
-`view` and `versions` are the chain view and the versions of its entries, newest first, and `top` is the height of the first entry.
-`csvBackwardWalk` finds the base: the latest boundary at or below `aligned` whose median time is below the CSV start.
-The state is `versionBitsWalk` over the boundaries above the base, oldest first, each with its median time and the number of blocks of its period that signal CSV.
-`versionBitsStateFull_of_reset` shows that this walk equals the full walk from the genesis block, when these boundaries are those of the chain.
-The view must reach the base and its ten predecessors, and every entry above the base needs a version, as in the harness.
+The backward walk of `GetStateFor` (D102, lines 39 to 66): from the boundary at height `k`, one period at a time, to the latest boundary whose median time is below the CSV start, or to Core's null boundary below the first period.
+`mtpAt` gives the median time past at a height, or `none` when the view does not hold the eleven entries of that median.
+The result is the base and the boundaries above it with their median times, oldest first, after those of `acc`.
+It is `none` when the walk needs a median that the view does not hold: the history is short.
 -/
-def csvWindowState (view : Array Work.BlockIndex) (versions : Array (Option UInt32)) (top aligned : Nat) :
-    Except Failure ThresholdState := do
-  let lowest := top + 1 - view.size
-  let mtpAt : Nat → Except Failure Int := fun h => do
-    if h < lowest + min 10 h || top < h then throw shortWindowError
-    match Work.medianTimePast (view.extract (top - h) (top - h + 11)).toList with
-    | .ok m => pure m
-    | .error _ => throw shortWindowError
-  let (base, above) ← csvBackwardWalk mtpAt (aligned / minerConfirmationWindow + 1) aligned []
-  unless versions.size == view.size && (versions.extract 0 (top - base)).all Option.isSome do
-    throw (.request "a chain entry in the CSV window has no version")
-  -- The period of the boundary at height `j` is the heights from `j - 10079` to `j`, at the indices from `top - j`.
-  let boundaries := above.map fun (j, m) =>
+def csvBackwardWalk (mtpAt : Nat → Except Failure (Option Int)) :
+    Nat → Nat → List (Nat × Int) → Except Failure (Option (CsvBase × List (Nat × Int)))
+  | 0, _, _ => throw shortWindowError
+  | fuel + 1, k, acc => do
+    match ← mtpAt k with
+    | none => return none
+    | some m =>
+      if m < csvDeployment.startTime then return some (.boundary k, acc)
+      if k < minerConfirmationWindow then return some (.genesis, (k, m) :: acc)
+      csvBackwardWalk mtpAt fuel (k - minerConfirmationWindow) ((k, m) :: acc)
+
+/-- The number of entries of a view, newest first from height `top`, that lie above the base of the walk: their versions are the counts of the walk. -/
+def csvBaseDepth (top : Nat) : CsvBase → Nat
+  | .boundary b => top - b
+  | .genesis => top + 1
+
+/-- Whether every entry above the base of the walk has a version: the counts of the walk read them, as in the harness. For the null base that is every entry down to height 0. -/
+def csvVersionsComplete (view : Array Work.BlockIndex) (versions : Array (Option UInt32)) (top : Nat) (base : CsvBase) : Bool :=
+  let depth := csvBaseDepth top base
+  versions.size == view.size && decide (depth ≤ view.size) && (versions.extract 0 depth).all Option.isSome
+
+/--
+The fold of `GetStateFor` from `DEFINED` over the boundaries `above` of the backward walk, oldest first.
+Each boundary has its median time and the number of blocks of its period that signal CSV.
+The period of the boundary at height `j` is the heights from `j - 10079` to `j`, at the indices from `top - j` of `versions`.
+-/
+def csvWindowFold (versions : Array (Option UInt32)) (top : Nat) (above : List (Nat × Int)) : ThresholdState :=
+  versionBitsWalk csvDeployment ruleChangeActivationThreshold (above.map fun (j, m) =>
     (⟨m, (List.range minerConfirmationWindow).countP fun i =>
       match versions[top - j + i]? with
       | some (some v) => versionBitsCondition csvDeployment v
-      | _ => false⟩ : PeriodBoundary)
-  return versionBitsWalk csvDeployment ruleChangeActivationThreshold boundaries
+      | _ => false⟩ : PeriodBoundary))
+
+/--
+The state of CSV at the aligned boundary at height `aligned`, whose median time is at or after the CSV start, by Core's walk in `GetStateFor` (D102, lines 24 to 106).
+`view` and `versions` are the chain view and the versions of its entries, newest first, and `top` is the height of the first entry.
+`csvBackwardWalk` finds the base: the latest boundary at or below `aligned` whose median time is below the CSV start, or Core's null boundary below the first period.
+The state is `versionBitsWalk` from `DEFINED` over the boundaries above the base, oldest first, each with its median time and the number of blocks of its period that signal CSV.
+`versionBitsStateFull_of_reset` shows that this walk equals the full walk from the genesis block, when these boundaries are those of the chain.
+
+The result is `none` when the walk needs a median time that the view does not hold: the view does not reach the base and its ten predecessors.
+With a base, every entry above it needs a version, as in the harness. For the null base that is every entry down to height 0.
+A missing version is a request error, never `none`.
+-/
+def csvWindowState (view : Array Work.BlockIndex) (versions : Array (Option UInt32)) (top aligned : Nat) :
+    Except Failure (Option ThresholdState) := do
+  let lowest := top + 1 - view.size
+  let mtpAt : Nat → Except Failure (Option Int) := fun h => do
+    if h < lowest + min 10 h || top < h then return none
+    match Work.medianTimePast (view.extract (top - h) (top - h + 11)).toList with
+    | .ok m => pure (some m)
+    | .error _ => throw shortWindowError
+  match ← csvBackwardWalk mtpAt (aligned / minerConfirmationWindow + 1) aligned [] with
+  | none => return none
+  | some (base, above) =>
+    if csvVersionsComplete view versions top base then return some (csvWindowFold versions top above)
+    else throw (.request "a chain entry in the CSV window has no version")
+
+/--
+The state of CSV at the aligned boundary at height `aligned` with the median time `mtp`, at or after the CSV start, from the view and the versions of a run, newest first from height `top`.
+`csvWindowState` walks as Core's `GetStateFor` does.
+When the view does not reach the base, the state is unknown:
+
+- Below the CSV timeout the request is an error, `shortWindowError`.
+- At or after the timeout the state is `FAILED`, by assumption and not by computation.
+  The assumption is that CSV is never `LOCKED_IN` or `ACTIVE` at a boundary of the history of the predecessor, the part in the view and the part below it.
+  It holds on a mainnet header chain whose headers pass `checkBlockHeader .mainnet` (`csv_never_lockedIn`, design record 0010, decision 3).
+  The harness seeds the same state in the same case.
+-/
+def csvWalkOrAssume (view : Array Work.BlockIndex) (versions : Array (Option UInt32)) (top aligned : Nat)
+    (mtp : Int) : Except Failure ThresholdState := do
+  match ← csvWindowState view versions top aligned with
+  | some s => pure s
+  | none => if csvDeployment.timeout ≤ mtp then pure .failed else throw shortWindowError
+
+/-- The state of CSV for `runStates` at an aligned boundary at or after the CSV start: the cached state of that boundary, or `csvWalkOrAssume`. -/
+def runCsvState (run : ValidateRun) (top aligned : Nat) (mtp : Int) : Except Failure ThresholdState :=
+  match run.csvCache with
+  | some (k, s) => if k == aligned then pure s
+    else csvWalkOrAssume run.view.toArray run.versions.toArray top aligned mtp
+  | none => csvWalkOrAssume run.view.toArray run.versions.toArray top aligned mtp
 
 /--
 The candidate height, the states of CSV and SegWit, and the median time of `viewStates` for the next block of `run`, and the run with the updated cache.
-In the case-3 gap of CSV the state comes from `csvWindowState`, or from the cache when the run already walked that boundary.
-The chain only grows within a request, so the state at one aligned boundary does not change.
+From the CSV start on, the state of CSV comes from `runCsvState`: the cache, Core's walk, or the assumed `FAILED` past the timeout on a short view.
+The cache then holds the state of the aligned boundary.
+The chain only grows within a request, and the walk from a boundary reads no entry above it, so the state at one aligned boundary does not change.
 -/
 def runStates (run : ValidateRun) : Except Failure ((Nat × ThresholdState × ThresholdState × Int) × ValidateRun) := do
   let top := (run.view.head?.map (·.nHeight)).getD 0
-  let gap : Nat → Int → Except Failure ThresholdState := fun aligned _ =>
-    match run.csvCache with
-    | some (k, s) => if k == aligned then pure s else csvWindowState run.view.toArray run.versions.toArray top aligned
-    | none => csvWindowState run.view.toArray run.versions.toArray top aligned
-  let (height, csv, seg, mtp) ← viewStates run.view gap
-  -- The median time is that of the aligned boundary. It is in the gap only when the walk gave the state.
-  let csvCache := if run.view.isEmpty || (versionBitsShortcut csvDeployment mtp).isSome then run.csvCache
+  let (height, csv, seg, mtp) ← viewStates run.view fun aligned mtp => runCsvState run top aligned mtp
+  -- The median time is that of the aligned boundary. It is at or after the start only when `runCsvState` gave the state.
+  let csvCache := if run.view.isEmpty || mtp < csvDeployment.startTime then run.csvCache
     else some ((top - (top + 1) % minerConfirmationWindow), csv)
   return ((height, csv, seg, mtp), { run with csvCache })
 

@@ -21,6 +21,7 @@ import KnownAnswers.Serialization
 import KnownAnswers.SignedSpends
 import KnownAnswers.Subsidy
 import KnownAnswers.Transaction
+import KnownAnswers.VersionBits
 import KnownAnswers.Work
 
 /-! Known answers from independent sources, run through the compiled specification. -/
@@ -51,6 +52,7 @@ def KnownAnswers.checks : List (String × IO Nat) :=
     KnownAnswers.SignedSpends.checks,
     KnownAnswers.Subsidy.checks,
     KnownAnswers.Transaction.checks,
+    KnownAnswers.VersionBits.checks,
     KnownAnswers.Work.checks
   ]
 

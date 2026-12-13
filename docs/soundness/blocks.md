@@ -568,6 +568,36 @@ The index keeps pure headers, and no step runs `checkBlockHeader` on a block wit
 The version of the first block is a hypothesis for that reason. The step tests its hash alone, and a hash does not give the fields of its header without an assumption about SHA-256.
 The header of the real genesis block has version 1.
 
+### The bounded version-bits walk
+
+`versionBitsStateBounded` is Core's `GetStateFor` on the index (D102, lines 24 to 106), for mainnet.
+`versionBitsStateAt` is its recursion for a general period and threshold.
+At a period boundary it reads four values in Core's order.
+They are a supplied state, the median time past, the state of the boundary one period before, and the signal count of the period.
+It reads the count only from `STARTED` before the timeout, as Core does.
+The result is `none` when the index lacks an entry that the walk reads.
+
+The supplied states take the place of Core's `ThresholdConditionCache`.
+They are an input, as the chain work of an anchor is.
+No definition tests a supplied state, and the walk never writes one.
+A supplied state is *correct* for an index (`CacheCorrect`) when it is `versionBitsStateInIndex` of its entry in that index.
+
+- `versionBitsStateBounded_eq_full`: take a well-formed index and an entry whose chain reaches height 0. The bounded walk with no supplied state is `versionBitsStateInIndex`, the full walk. `versionBitsStateBounded_eq_full_of_cache` states the same for each correct cache.
+- `versionBitsStateBounded_extends`: let each entry of an index be an entry of a second, well-formed index, in which the chain of the predecessor reaches height 0. Let each supplied state be correct for the second index. If the bounded walk on the first index gives a state, that state is `versionBitsStateInIndex` on the second index.
+- `versionBitsStateBounded_not_active`: on a well-formed quiet index, the bounded walk with no supplied state has a value, and the value is not `ACTIVE`.
+
+The first two hold for every deployment, with no condition on the versions or the times of the entries.
+The first index of the extension theorem can end at an anchor and need not be well formed.
+The theorem says nothing when the walk gives `none`, and nothing about a supplied state that is not correct.
+It relates the bounded walk to the full walk of DogeLib, and no theorem relates either walk to Core's code.
+
+`chainContext` does not use the bounded walk, so `validateChain` does not change.
+The walk keeps no result.
+From a boundary at or after the start time, each call visits every boundary back to the base.
+Each lookup in the index reads a list.
+
+By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `versionBitsStateBounded_eq_full_of_cache`, `versionBitsStateBounded_extends` and `versionBitsStateBounded_not_active` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
 ### Properties of the model
 
 - **The index must reach the genesis block for the version-bits walk.** Core's `GetStateFor` walks back only to the latest period boundary whose median time is below the start time (D102, lines 36 to 51). `versionBitsStateInIndex` walks to height 0. Where the chain of the predecessor ends at an anchor, `chainContext` returns the adapter error `versionBitsBelowAnchor`. So a chain above an anchor needs an index with the headers down to the genesis block. The coin set can start at the anchor. The same holds for the BIP34 ancestor, with `bip34AncestorBelowAnchor`.

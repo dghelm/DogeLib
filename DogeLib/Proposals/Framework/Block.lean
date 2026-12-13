@@ -11,6 +11,7 @@ The block level of a proposed revision: `connectBlock` and `validateBlock` with 
 Design record 0011, section 10.1 and decision 11, sets the contract for a revision of Script.
 Design record 0012, section 6.3, adds the extensions E1 to E4 for a revision of a rule outside Script.
 Design record 0017, section 6.2, adds the extension E5 for a rule that reads every transaction of a block.
+Design record 0018, section 6.2, adds the extension E6 for a rule that reads the full header of a block.
 
 `connectBlock` takes Core's signature verifier, and runs `verifyLegacySpend` on each input.
 A proposed revision of Script has its own spend check, with an argument `active`.
@@ -42,10 +43,12 @@ Each field takes `active : Bool` first.
 | `txTest` | E2 | A test of one transaction that is not a coinbase, with the height, the index and the spent coins. | Accepts every transaction. |
 | `lockTimeArgs` | E3 | The two lock-time arguments of `contextualCheckBlockBody`: `csvActive` and the median time past. | Those of the context. |
 | `blockTxTest` | E5 | A test of each transaction of the block, the coinbase included, with the height and the index. It has no coins. | Accepts every transaction. |
+| `headerTest` | E6 | A test of the full header of the block, which is the 80 bytes and the optional AuxPoW, with the height. It has no view and no coins. | Accepts every header. |
 
-The last four fields have their baseline values as defaults, so a revision of Script sets `spend` alone.
+The last five fields have their baseline values as defaults, so a revision of Script sets `spend` alone.
 `BlockRevision.baseline` has the baseline value in every field, for both values of `active`.
-The types `ρ` and `μ` are the rejections and the unsupported reasons of `txTest` and of `blockTxTest`, which are those of the `ConnectBlock` outcome (extension E4).
+The three tests are `txTest`, `blockTxTest` and `headerTest`.
+The types `ρ` and `μ` are the rejections and the unsupported reasons of the tests, which are those of the `ConnectBlock` outcome (extension E4).
 
 Everything else is the baseline: the count of signature operations, the amounts, the coin set and the other checks before `ConnectBlock`.
 
@@ -59,6 +62,16 @@ The tests run after the four checks of `checksBeforeConnect` pass and before `co
 `connectBlockWith` does not read the field.
 The place is that of `ContextualCheckBlock`, where the reference implementation of BIP 54 tests the size of each transaction (design record 0017, section 2.2).
 A result of a test goes into the outcome through the maps of `ValidateEmbedding` for a result of `connectBlockWith`.
+
+`validateBlockWithActive` runs `headerTest` on the header of the block, at the height of the context (`headerTestOf`).
+The test runs after the four checks of `checksBeforeConnect` pass, and before the tests of `blockTxTest` and `connectBlockWith`.
+It runs for both values of `fCheckPOW`.
+A block with the hash of the mainnet genesis block gets no test of the header, as it gets no header check in `checksBeforeConnect`.
+
+With `fCheckPOW` true, the test comes after `checkBlockHeader`, and so after `AuxPow.check` (design record 0018, section 6.3, place A).
+Core at the pin has the height and the full header in `ContextualCheckBlockHeader`, which runs for both values of `fCheckPOW` (SOURCES.md, D33, lines 3066 to 3119 and 3412 to 3430).
+A result of the test goes into the outcome through the same maps as a result of a test of E5.
+`DogeLib.Proposals.Framework.Header` gives the same test to a copy of the header index.
 
 `connectBlockWith` keeps the result `csvActive` of `connectBlock` for a context whose `csvActive` is true.
 That field of the context is the version-bits state of the pin, which is never active on mainnet (`csv_never_lockedIn`).
@@ -196,13 +209,24 @@ def BlockOutcome.andThen {ρ μ α : Type} (o : BlockOutcome ρ μ Unit) (next :
   | .unsupported u => .unsupported u
   | .ok () => next ()
 
+/-- The test of the full header of a block: the 80 bytes and the optional AuxPoW. `BlockRevision.headerTest` gives it for a value of `active` and a height. -/
+abbrev HeaderTest (ρ μ : Type) : Type := BlockHeader → BlockOutcome ρ μ Unit
+
+/-- The test that accepts every header: the baseline value. -/
+def HeaderTest.accept {ρ μ : Type} : HeaderTest ρ μ := fun _ => .ok ()
+
+/-- An `Except` result as an outcome: its value, or its error mapped by `f` as a rejection. It has no unsupported result. -/
+def BlockOutcome.ofExcept {ε ρ μ α : Type} (f : ε → ρ) : Except ε α → BlockOutcome ρ μ α
+  | .ok a => .ok a
+  | .error e => .rejected (f e)
+
 /-- The lock-time arguments of the baseline: `csvActive` and the median time past of the context. -/
 def baselineLockTimeArgs (ctx : ValidateContext) : Bool × Int := (ctx.csvActive, ctx.prevMedianTimePast)
 
 /--
 What a proposed revision changes at the block level.
 `ε` and `υ` are the script error type and the type of unsupported script reasons of the spend check.
-`ρ` and `μ` are the types of rejections and of unsupported reasons of the transaction test, which are those of the `ConnectBlock` outcome.
+`ρ` and `μ` are the types of rejections and of unsupported reasons of the tests of E2, E5 and E6, which are those of the `ConnectBlock` outcome.
 Each field takes `active` first. A field without a value here has its baseline value.
 -/
 structure BlockRevision (ε υ ρ μ : Type) where
@@ -226,6 +250,13 @@ structure BlockRevision (ε υ ρ μ : Type) where
   The baseline value accepts every transaction.
   -/
   blockTxTest : Bool → Nat → BlockTxTest ρ μ := fun _ _ => BlockTxTest.accept
+  /--
+  A test of the full header of a block (extension E6): the height of the block and the header, with its optional AuxPoW.
+  `validateBlockWithActive` runs it after the four checks before `ConnectBlock` and before the tests of `blockTxTest`.
+  A block with the hash of the mainnet genesis block gets no test.
+  The baseline value accepts every header.
+  -/
+  headerTest : Bool → Nat → HeaderTest ρ μ := fun _ _ => HeaderTest.accept
 
 /-- The baseline spend check: `verifyLegacySpend` with the verifier `verify`, with its result mapped by `embed` and `embedU`. -/
 def baselineSpendCheck {ε υ : Type} (embed : ScriptError → ε) (embedU : Unsupported → υ) (verify : SignatureVerifier) :
@@ -413,9 +444,9 @@ structure ValidateEmbedding (ρ μ ρ' μ' : Type) where
   rejected : ValidateError → ρ'
   /-- A baseline error of the first four checks that is an adapter error. `ValidateEmbedding.ofError` applies it only when the error has no reject reason. -/
   unsupported : ValidateError → μ'
-  /-- A rejection of `connectBlockWith`, or of a test of extension E5. -/
+  /-- A rejection of `connectBlockWith`, or of a test of extension E5 or E6. -/
   connect : ρ → ρ'
-  /-- An unsupported result of `connectBlockWith`, or of a test of extension E5. -/
+  /-- An unsupported result of `connectBlockWith`, or of a test of extension E5 or E6. -/
   connectUnsupported : μ → μ'
 
 /-- A baseline error as an outcome: `rejected` when it has a reject reason of Core, and `unsupported` otherwise. -/
@@ -497,8 +528,18 @@ def blockTxTests {ε υ ρ μ : Type} (rev : BlockRevision ε υ ρ μ) (active 
   blockTxTestsFrom (rev.blockTxTest active ctx.height) 0 b.transactions
 
 /--
+The test of extension E6 on the header of the block `b`, at the height of the context.
+The test is that of the revision `rev` for the value `active`.
+A block with the hash of the mainnet genesis block gets no test, and the result is `ok`.
+-/
+def headerTestOf {ε υ ρ μ : Type} (rev : BlockRevision ε υ ρ μ) (active : Bool) (ctx : ValidateContext) (b : Block) :
+    BlockOutcome ρ μ Unit :=
+  if some b.header.pure.getHash == genesisHash? .mainnet then .ok () else rev.headerTest active ctx.height b.header
+
+/--
 `validateBlock` with the revision `rev` for the value `active`.
 The first four checks are `checksBeforeConnect` with the lock-time arguments of the revision: those of `validateBlock`, in the same order and with the same genesis case.
+Then the test of extension E6 runs on the header of the block (`headerTestOf`).
 Then the tests of extension E5 run on each transaction of the block (`blockTxTests`).
 Then `connectBlockWith` runs in place of `connectBlock`.
 `V` maps each failure into the outcome.
@@ -507,7 +548,8 @@ def validateBlockWithActive {ε υ ρ μ ρ' μ' : Type} (V : ValidateEmbedding 
     (rev : BlockRevision ε υ ρ μ) (active : Bool) (fCheckPOW fCheckMerkleRoot : Bool) (ctx : ValidateContext)
     (s : CoinSet) (b : Block) : BlockOutcome ρ' μ' ConnectResult :=
   V.afterChecks (checksBeforeConnect fCheckPOW fCheckMerkleRoot ctx (rev.lockTimeArgs active ctx b) b) fun _ =>
-    (blockTxTests rev active ctx b).andThen fun _ => connectBlockWith E rev active true (connectContextOf ctx b) s b
+    (headerTestOf rev active ctx b).andThen fun _ =>
+      (blockTxTests rev active ctx b).andThen fun _ => connectBlockWith E rev active true (connectContextOf ctx b) s b
 
 /--
 `validateBlockWithActive` for an activation.

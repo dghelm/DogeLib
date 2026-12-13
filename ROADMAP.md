@@ -192,7 +192,7 @@ Adoption of the record establishes no result.
 
 | Stage | Content | State |
 | --- | --- | --- |
-| 1 | Extension E6 of the block level, the index path with a test, the rule, the rule-level theorems, and the inactive equality, the restriction and `auxPowCoinbaseBranchBound_enforced` | Not started |
+| 1 | Extension E6 of the block level, the index path with a test, the rule, the rule-level theorems, and the inactive equality, the restriction and `auxPowCoinbaseBranchBound_enforced` | Implemented ([coverage](docs/coverage/proposals.md#proposed-revision-auxpowcoinbasebranchbound)). The proposal is partial until stage 2 |
 | 2 | The block-level soft fork with its two witnesses, and the index-level targets | Not started |
 | 3 | The proposal executable, the mined blocks, the patched build of the Core harness, the count tool and the run of range B in CI | Not started |
 | 4 | The recorded runs and the counts | Not started |

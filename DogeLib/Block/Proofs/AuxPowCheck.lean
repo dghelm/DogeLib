@@ -17,6 +17,8 @@ The theorems characterize `getExpectedIndex`, `checkMerkleBranch`, the script se
 - `AuxPow.check_eq_ok_iff`: `check` accepts exactly when each of its tests passes.
 - `AuxPow.check_ok_binding`: what an accepted payload says about the hashes and the script bytes.
 - `AuxPow.check_ok_chainIndex_lt`: an accepted `nChainIndex` is not negative and is below `2 ^ h`.
+- `AuxPow.check_pad`: `check` does not bound the coinbase branch. An accepted payload stays accepted with more hashes at the end of that branch, when the parent's `hashMerkleRoot` is the fold along the longer branch.
+- `AuxPow.check_pad_of_le_maxSize`: the same for a longer branch within the count bound of Core's reader.
 
 The theorems state equalities of computed hashes.
 None of them says that a different header or transaction cannot give the same hashes.
@@ -449,5 +451,53 @@ theorem AuxPow.check_ok_chainIndex_lt (a : AuxPow) (hashAuxBlock : Hash256) (cha
   have e2 : a.chainIndex.toBitVec.toNat = a.chainIndex.toNat := rfl
   rw [e, BitVec.toInt_eq_toNat_of_lt (by rw [e2]; omega)]
   simp
+
+/--
+`check` does not bound the coinbase branch (design record 0018, sections 3.2 and 9.2).
+
+Let `check` accept the payload `a` for a block hash, a chain ID and a value of `fStrictChainId`.
+Take a list `extra` of hashes such that the longer branch `a.merkleBranch.val ++ extra` has fewer than `2 ^ 64` hashes.
+That bound is the bound of the type `CountedList`, which a branch of a payload needs.
+
+Change `a` in two fields.
+Its coinbase branch is the longer branch.
+The `hashMerkleRoot` of its parent header is the fold of the transaction ID of `a` along the longer branch.
+Then `check` accepts the changed payload for the same arguments.
+
+The theorem is about `AuxPow.check` alone, and it evaluates no hash.
+The changed `hashMerkleRoot` changes the 80 bytes of the parent header, and so its scrypt digest.
+So the theorem says nothing about `checkAuxPowProofOfWork`, which tests that digest before it calls `check`.
+The caller establishes the bound for the whole longer branch: a bound on the branch of `a` does not bound `extra`.
+-/
+theorem AuxPow.check_pad (a : AuxPow) (hashAuxBlock : Hash256) (chainId : Int32) (strictChainId : Bool)
+    (hok : a.check hashAuxBlock chainId strictChainId = .ok ()) (extra : List Hash256)
+    (bound : (a.merkleBranch.val ++ extra).length < 2 ^ 64) :
+    AuxPow.check
+      { a with
+        merkleBranch := ⟨a.merkleBranch.val ++ extra, bound⟩
+        parentBlock := { a.parentBlock with
+          hashMerkleRoot := checkMerkleBranch a.tx.tx.txid (a.merkleBranch.val ++ extra) a.signedIndex } }
+      hashAuxBlock chainId strictChainId = .ok () := by
+  rw [AuxPow.check_eq_ok_iff] at hok ⊢
+  obtain ⟨h1, h2, h3, -, rest⟩ := hok
+  have hs : a.signedIndex = 0 := by simp [AuxPow.signedIndex, h1]
+  exact ⟨h1, h2, h3, by rw [hs], rest⟩
+
+/--
+`AuxPow.check_pad` for a longer branch within the count bound of Core's reader.
+`CompactSize.decodeBounded` accepts a count of at most `MAX_SIZE`, which is `0x02000000` (D1), and `CountedList.decodeBounded_eq_ok_iff` gives that bound for each branch that `readHashes` returns.
+A branch of at most `0x02000000` hashes has fewer than `2 ^ 64` hashes, so it is a `CountedList`.
+So every longer branch that the reader can return is in the domain of `AuxPow.check_pad`.
+-/
+theorem AuxPow.check_pad_of_le_maxSize (a : AuxPow) (hashAuxBlock : Hash256) (chainId : Int32) (strictChainId : Bool)
+    (hok : a.check hashAuxBlock chainId strictChainId = .ok ()) (extra : List Hash256)
+    (bound : (a.merkleBranch.val ++ extra).length ≤ 0x02000000) :
+    AuxPow.check
+      { a with
+        merkleBranch := ⟨a.merkleBranch.val ++ extra, Nat.lt_of_le_of_lt bound (by decide)⟩
+        parentBlock := { a.parentBlock with
+          hashMerkleRoot := checkMerkleBranch a.tx.tx.txid (a.merkleBranch.val ++ extra) a.signedIndex } }
+      hashAuxBlock chainId strictChainId = .ok () :=
+  AuxPow.check_pad a hashAuxBlock chainId strictChainId hok extra _
 
 end DogeLib.Block

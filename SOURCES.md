@@ -190,6 +190,7 @@ Design records and module documentation cite these identifiers.
 | D121 | [Dogecoin partial Merkle tree: fields and serialization](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/merkleblock.h), lines 50 to 155. The fields of `CPartialMerkleTree` (54 to 63), `CalcTreeWidth` (66 to 68), its `SerializationOp` (87 to 105), and the fields and the serialization of `CMerkleBlock` (125 to 155). Design record 0015 cites it as C6. |
 | D122 | [Dogecoin raw-transaction RPC: `gettxoutproof` and `verifytxoutproof`](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/rpc/rawtransaction.cpp), lines 240 to 352. `gettxoutproof` writes a `CMerkleBlock` of a block and a set of transaction IDs to a stream without witnesses (lines 313 to 316). `verifytxoutproof` reads one and compares `ExtractMatches` with the header's `hashMerkleRoot` (lines 333 to 342). D95 holds other lines of this file. Design record 0015 cites it as C7. |
 | D123 | [Dogecoin partial Merkle tree tests: `pmt_test1` and `pmt_malleability`](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/test/pmt_tests.cpp), lines 20 to 125. `pmt_test1` (33 to 109) builds, writes, reads and extracts trees of twelve transaction counts with random masks, and flips bits of the hashes. `pmt_malleability` (111 to 125) builds a tree of twelve IDs whose extraction fails. |
+| D124 | [Dogecoin network constants: `MAX_PROTOCOL_MESSAGE_LENGTH`](https://github.com/dogecoin/dogecoin/blob/e0a1c157791544e818c901bd9341896965afbf9d/src/net.h), line 60. The largest length of an incoming protocol message, 4,000,000 bytes. Design record 0018 cites it as R9: it is a limit of a `headers` message, and no rule about the coinbase branch of an AuxPoW. No DogeLib definition models it. |
 | E1 | [EthLib build definition](https://github.com/ethereum/EthLib/blob/bb6dfe55198243682bc2eaf94611af2dbce1be6f/lakefile.lean) |
 | E2 | [EthLib architecture](https://github.com/ethereum/EthLib/blob/bb6dfe55198243682bc2eaf94611af2dbce1be6f/ARCHITECTURE.md) |
 | E3 | [EthLib contribution policy](https://github.com/ethereum/EthLib/blob/bb6dfe55198243682bc2eaf94611af2dbce1be6f/CONTRIBUTING.md) |
@@ -271,6 +272,18 @@ The byte count of a base serialization is in D4 (`src/primitives/transaction.h`,
 
 P6 gives 13 cases, which `lake test` runs. They are Bitcoin transactions, under the licence CC0-1.0 of BIP 54.
 The module documentation of `DogeLib.Proposals.No64ByteTransactions` lists each difference from P5 and from the reference implementation that P5 names.
+
+`AuxPowCoinbaseBranchBound` has one rule: from an activation height, a block is invalid if the coinbase branch of its AuxPoW has more than 30 hashes ([design record 0018](docs/design/0018-auxpow-coinbase-branch-bound.md)).
+No public document states this rule for Dogecoin, so the table above has no row for it (design record 0018, decision 3).
+The sentence of the record is the statement of the rule, and Core at the Dogecoin pin has no code of it.
+The place of the test and its error are choices of design record 0018, and the module documentation of `DogeLib.Proposals.AuxPowCoinbaseBranchBound` states them.
+
+The baseline facts of that revision are in D55 (`CAuxPow::check` and `CheckMerkleBranch`, `src/auxpow.cpp`, lines 80 to 161 and 189 to 206) and in D54 (the two branches, `src/auxpow.h`).
+Line 90 of D55 bounds the chain branch at 30 hashes, and no line of D55 reads the length of the coinbase branch.
+D6 has `CheckAuxPowProofOfWork` (`src/dogecoin.cpp`, lines 89 to 125).
+D33 has `CheckBlockHeader`, `ContextualCheckBlockHeader` and `AcceptBlockHeader` (`src/validation.cpp`, lines 2927 to 2937, 3066 to 3119 and 3205 to 3267).
+D33 also has `TestBlockValidity` (lines 3412 to 3430), which runs `ContextualCheckBlockHeader` for both values of `fCheckPOW`. D96 cites the same function for the mode `proposal` of `getblocktemplate`.
+The limits of the reader and of a message are in D1 (`MAX_SIZE`, `src/serialize.h`, lines 26 and 271 to 272), in D124 and in D74 (the `headers` handler, lines 2390 to 2408).
 
 ## Historical header fixture
 

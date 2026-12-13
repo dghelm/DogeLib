@@ -175,7 +175,9 @@ Two checks enforce this direction:
 - `Framework.Script`: copies of `evalLoop`, `evalScript` and `verifyScript` that take the instruction step as a parameter. They also take the proposal's error type and type of unsupported reasons. Agreement theorems in `ProposalProofs` prove that each copy, with the baseline step, equals its baseline definition. A change to the baseline loop that the copy does not follow fails the build.
 - `Framework.Activation`: the activation model. A revised definition takes `active : Bool`, and a block-level `Activation` gives each network one activation height or none.
 - `Framework.Compatibility`: the compatibility classes of design record 0007, section 8, and the legacy projection.
-- `Framework.Block`: the block level of a proposed revision (design record 0011, section 10.1, extensions E1 to E4 of design record 0012, section 6.3, and extension E5 of design record 0017, section 6.2). `BlockRevision` parameterizes five parts. Four are the spend check, script flags (E1), a non-coinbase transaction test (E2) and `ContextualCheckBlock` lock-time arguments (E3). The fifth is a test of each transaction of the block, the coinbase included (E5). The outcome types of `txTest`, `blockTxTest` and `connectBlockWith` carry the revision's rejections and unsupported reasons (E4). `connectBlockWith` and `validateBlockWith` return `BlockOutcome` through embedding maps of the baseline errors. Agreement theorems prove that each copy, with the baseline revision, equals its baseline definition.
+- `Framework.Block`: the block level of a proposed revision (design record 0011, section 10.1, extensions E1 to E4 of design record 0012, section 6.3, and extension E5 of design record 0017, section 6.2). `BlockRevision` parameterizes six parts. Four are the spend check, script flags (E1), a non-coinbase transaction test (E2) and `ContextualCheckBlock` lock-time arguments (E3). The fifth is a test of each transaction of the block, the coinbase included (E5). The sixth is a test of the full header of the block at a height (E6, design record 0018, section 6.2). The outcome types of `txTest`, `blockTxTest`, `headerTest` and `connectBlockWith` carry the revision's rejections and unsupported reasons (E4). `connectBlockWith` and `validateBlockWith` return `BlockOutcome` through embedding maps of the baseline errors. Agreement theorems prove that each copy, with the baseline revision, equals its baseline definition.
+
+- `Framework.Header`: the header index of a proposed revision (design record 0018, sections 6.2 and 6.5). `acceptBlockHeaderWith` and `processNewBlockHeadersWith` are copies of `acceptBlockHeader` and `processNewBlockHeaders` with the test of E6 as a parameter. The test runs after steps 1 to 6 of the step pass, and before the entry is added. Agreement theorems prove that each copy, with the test that accepts every header, equals its baseline definition.
 
 A proposal lives under `DogeLib.Proposals.<Name>`, and `DogeLib/Proposals.lean` imports it.
 Its proof tree is a root of `ProposalProofs`, and `DogeLib/Proposals/Proofs.lean` imports it.
@@ -202,6 +204,7 @@ The test build `proposal-test-oracle` runs the same code with the two test-only 
   - The transaction test checks each non-coinbase transaction after input lookup and before signature-operation counts.
   - The lock-time hook supplies `csvActive` and the median time past to `ContextualCheckBlock`.
   - The block transaction test (E5) checks each transaction of the block, the coinbase included, with the height and the index and without coins. Block validation runs it after its four checks that precede `ConnectBlock` and before `connectBlockWith`. `connectBlockWith` does not read it.
+  - The header test (E6) checks the full header of the block, with its optional AuxPoW, at the height of the block. It has no view and no coins. Block validation runs it after its four checks that precede `ConnectBlock` and before the E5 tests, for both values of `fCheckPOW`. A block with the hash of the mainnet genesis block gets no header test.
   - Baseline defaults leave each unoverridden part identical to the baseline `Block` specification.
 - Laws:
   - With the baseline revision, block connection and block validation equal the embedded baseline results for every context and embedding.
@@ -219,6 +222,7 @@ The test build `proposal-test-oracle` runs the same code with the two test-only 
 - Guarantees:
   - In an accepted non-genesis block, each non-coinbase transaction found its inputs in the coin set before it. It also passed the transaction test and the script loop.
   - In a block that block validation accepts, the E5 test accepted each transaction at its index and at the height of the context (`validateBlockWithActive_ok_e5`).
+  - Take a block that block validation accepts, with a hash other than the mainnet genesis hash. The E6 test accepted its header at the height of the context (`validateBlockWithActive_ok_e6`).
   - Block-level theorems cover one block (or a supplied list of blocks for connection alone) on a supplied chain view and coin set.
   - They make no claim about chain selection, fork choice, convergence, liveness, or network-wide soft-fork safety.
 - Assumes:
@@ -245,6 +249,14 @@ DogeLib takes no position on the activation of this proposal.
 Its theorems are under `DogeLib/Proposals/No64ByteTransactions/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/No64ByteTransactions.lean`.
 The library has stages 1 and 2 of the record. They are the rule, extension E5 of the block level, the block-level soft-fork theorem and the corollaries for a Merkle branch.
 `dogelib-proposal-oracle` names the revision (stage 3), and [ROADMAP.md](ROADMAP.md#no-transactions-of-64-bytes) gives the state of the recorded runs of stage 4.
+DogeLib takes no position on the activation of this proposal.
+
+`DogeLib.Proposals.AuxPowCoinbaseBranchBound` is the proposed revision of [design record 0018](docs/design/0018-auxpow-coinbase-branch-bound.md): a block is invalid if the coinbase branch of its AuxPoW has more than 30 hashes.
+Its theorems are under `DogeLib/Proposals/AuxPowCoinbaseBranchBound/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/AuxPowCoinbaseBranchBound.lean`.
+The library has stage 1 of the record. It is the rule, extension E6 of the block level, the header index with a test, the rule-level theorems and three block-level theorems.
+
+The proposal is partial, and [ROADMAP.md](ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the other stages.
+`dogelib-proposal-oracle` does not name the revision yet.
 DogeLib takes no position on the activation of this proposal.
 
 ### Test-only framework examples

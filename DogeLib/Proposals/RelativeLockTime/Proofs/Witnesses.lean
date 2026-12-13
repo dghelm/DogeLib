@@ -240,7 +240,8 @@ theorem cutoff_strict :
   · have hbody : contextualCheckBlockBody witnessContext.height (1395094000 : Int) true witnessContext.segwitActive
         (witnessBlock 1395094000) = .error .nonFinal :=
       eq_error_of_test (by decide +kernel)
-    unfold revisedValidate validateBlockWithActive
+    unfold revisedValidate
+    rw [validateBlockWithActive_of_tests_ok _ _ _ _ _ (headerTestOf_of_accept rfl) (blockTxTests_of_accept rfl _)]
     change validateEmbedding.afterChecks
       (checksBeforeConnect false false witnessContext (lockTimeArgs true witnessContext (witnessBlock 1395094000))
         (witnessBlock 1395094000)) _ = _
@@ -275,7 +276,8 @@ theorem cutoff_use :
           rw [hall tx (List.mem_of_getElem? hi)] at hcb
           cases hcb), connectBlockWith_ofBaseline, hr]
       rfl
-    unfold revisedValidate validateBlockWithActive
+    unfold revisedValidate
+    rw [validateBlockWithActive_of_tests_ok _ _ _ _ _ (headerTestOf_of_accept rfl) (blockTxTests_of_accept rfl _)]
     change validateEmbedding.afterChecks
       (checksBeforeConnect false false witnessContext (lockTimeArgs true witnessContext (witnessBlock 1395093999))
         (witnessBlock 1395093999))

@@ -214,7 +214,8 @@ Those belong to the definitions of the objects that are hashed.
 ## RIPEMD-160 and Hash160
 
 `Ripemd160.hash` adapts EthLib's executable definition at `6a93711`, as SOURCES.md records.
-The current pin `bb6dfe5` adds bounds hypotheses in `4f798a14`, which DogeLib has not ported.
+It reads the message words with bounds proofs, as EthLib's `4f798a14` does, through copies of `little32` and `compress`.
+`hash_eq_compress` proves `hash` equal to the fold of the public `compress`.
 Its UInt32 arithmetic wraps, and its eight-byte length suffix reduces the bit length modulo 2^64.
 Source inspection compares the tables, round functions, constants, padding and digest order with Core's `CRIPEMD160` at the compatibility pin.
 This inspection is not a Lean equivalence proof.

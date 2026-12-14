@@ -121,7 +121,7 @@ Its compatibility theorems cover one Script evaluation, one transaction input, o
 The public proposal `RelativeLockTime` states BIP 68, BIP 112 and BIP 113, and DogeLib takes no position on its activation ([proposals](docs/soundness/proposals.md)).
 The public proposal `No64ByteTransactions` states one rule of BIP 54: no transaction of a block has a base serialization of exactly 64 bytes. DogeLib takes no position on its activation.
 
-The public proposal `AuxPowCoinbaseBranchBound` states a bound of 30 hashes on the coinbase branch of an AuxPoW. It has the rule, a block-level soft-fork theorem and theorems for a path of headers on a header index. The proposal executable names it, and its run on mainnet heights 370,337 to 372,336 changes no block. Dogecoin Core's code at the pin accepts one made header with a mined parent header and a coinbase branch of 31 hashes, which the rule rejects. DogeLib takes no position on its activation.
+The public proposal `AuxPowCoinbaseBranchBound` states a bound of 30 hashes on the coinbase branch of an AuxPoW. It has the rule, a block-level soft-fork theorem and theorems for a path of headers on a header index. The proposal executable names it, and its runs on seven mainnet ranges up to height 5,050,000 change no block. No header of mainnet heights 371,337 to 6,400,000 has a coinbase branch of more than 14 hashes. Dogecoin Core's code at the pin accepts one made header with a mined parent header and a coinbase branch of 31 hashes, which the rule rejects. DogeLib takes no position on its activation.
 
 ## Status
 

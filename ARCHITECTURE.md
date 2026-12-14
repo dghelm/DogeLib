@@ -256,7 +256,7 @@ Its theorems are under `DogeLib/Proposals/AuxPowCoinbaseBranchBound/Proofs/`, an
 The library has stages 1 and 2 of the record. They are the rule, extension E6 of the block level, the header index with a test, the rule-level theorems, the block-level soft-fork theorem and the index-level theorems.
 
 [ROADMAP.md](ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the other stages.
-`dogelib-proposal-oracle` names the revision, and `scripts/auxpow_branch_counts.py` counts the branch lengths of a set of headers (part of stage 3).
+`dogelib-proposal-oracle` names the revision, and `scripts/auxpow_branch_counts.py` counts the branch lengths of a set of headers.
 DogeLib takes no position on the activation of this proposal.
 
 ### Test-only framework examples

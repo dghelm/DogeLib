@@ -109,6 +109,7 @@
     "rejection-search-coverage": "Needs the coverage build of scripts/build_core_harness.sh --coverage, a measurement tool outside CI (design record 0013, decision 13), and a fresh seed.",
     "chain-adapter-from-a-supplied-start": "Finite evidence beside the theorem adapterRun_validateChain_of_anchor, on five blocks of the negative corpus, outside CI. Its fetch needs a network connection (docs/chain-adapter.md).",
     "chain-adapter-comparison": "Finite evidence beside the theorems adapterRun_eq_validateChain and adapterRun_states_eq_bounded, with made views that no run of those theorems reaches, outside CI. Run it on a contributor's machine (docs/chain-adapter.md).",
-    "branch-bound-impact-runs-on-the-ranges": "Needs the whole-set snapshots of the Core pass for E1 and E2. The six runs and their baselines take about three hours on one core."
+    "branch-bound-impact-runs-on-the-ranges": "Needs the whole-set snapshots of the Core pass for E1 and E2. The six runs and their baselines take about three hours on one core.",
+    "branch-count-of-mainnet-from-height-371-337": "Needs the maintainer's node, and writes a count file with a new provenance."
   }
 }

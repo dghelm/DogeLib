@@ -505,7 +505,7 @@ An agreement does not show what a Dogecoin release with the rule would do.
 - That a header with enough work shows that a node with the rule accepted its block (design record 0015, section 7).
 - That any software enforces the rule. A Dogecoin implementation of the rule can have the test at another place and with another error.
 - A statement about a block below an activation height, where the revision is inactive and refuses no header.
-- That no header of mainnet has a coinbase branch of more than 30 hashes. The counts cover the three full-header fixtures and range B, 3,930 headers, and the impact run covers range B. They are a sample of the chain.
+- That a header after height 6,400,000 has a coinbase branch of at most 30 hashes. One count read the headers of mainnet heights 371,337 to 6,400,000 from a node and found none above 14 hashes. That count is test evidence about past headers. Above height 5,050,000 no pinned hash covers its headers, and it checks no proof of work. The impact runs cover seven ranges up to height 5,050,000.
 - That Core accepts every header with a long coinbase branch and a proof of work. The comparison of the premise has one such header. `AuxPow.check_pad` is the general statement, for `AuxPow.check` alone.
 - That the patched harness is Core, or an independent reading of the rule.
 - A Core comparison of the index path under the rule. `lake test` runs one made header sequence, and the patched comparison covers the block path alone.

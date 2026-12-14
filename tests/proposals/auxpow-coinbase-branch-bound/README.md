@@ -27,6 +27,7 @@ The script states the fields of a file.
 | `E2.json` | The 2,000 headers of range E2, heights 1,702,520 to 1,704,519 | 2,000 | 7 hashes, first at 1,702,735 | 6 hashes, first at 1,702,521 | 0 |
 | `F.json` | The 2,000 headers of range F, heights 3,463,751 to 3,465,750 | 2,000 | 10 hashes, first at 3,463,760 | 9 hashes, first at 3,463,911 | 0 |
 | `H.json` | The 1,000 headers of range H, heights 5,049,001 to 5,050,000 | 1,000 | 12 hashes, first at 5,049,032 | 8 hashes, first at 5,049,060 | 0 |
+| `mainnet-371337-6400000.json` | The 6,028,664 headers of heights 371,337 to 6,400,000, from a node | 6,024,697 | 14 hashes, first at 2,962,087 | 14 hashes, first at 2,016,734 | 0 |
 
 The three files of a full-header fixture also hold the two lengths of each header, by height.
 `lake test` compares them with the lengths that DogeLib reads from the same fixture, and runs the test of the revision on each header (`tests/KnownAnswers/Proposals/AuxPowCoinbaseBranchBoundFixtures.lean`).
@@ -37,6 +38,11 @@ The lists of C, D, F and H are lists of the range requests of the corpus too.
 The lists of E1 and E2 are lists of the range requests with a whole-set snapshot, whose blocks are the blocks of the range fixtures.
 Each of the six was committed before the recorded run of its range ([recorded runs](../../../docs/comparison-evidence.md#recorded-runs-of-auxpowcoinbasebranchbound)).
 `scripts/impact_run.py` reads the list of this directory for the revision `AuxPowCoinbaseBranchBound`, and refuses a list that git does not track.
+
+`mainnet-371337-6400000.json` is the count of a node run: `scripts/auxpow_branch_counts.py --node 371337 6400000` read each full header from the maintainer's node on 2026-12-14.
+The repository does not hold those headers. The file has a digest of all of them, the two end hashes, each height where a pinned hash was compared, and the provenance of the run.
+3,699 of its headers have a coinbase branch of 13 or 14 hashes.
+[The comparison evidence](../../../docs/comparison-evidence.md#the-count-of-mainnet-from-height-371337) states what the run checked and its limits.
 
 ## The made blocks and their request
 

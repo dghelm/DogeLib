@@ -70,7 +70,8 @@ class Release(unittest.TestCase):
         node_only = {g['slug'] for g in self.gates if g['command'] and runner.node_only(g)}
         self.assertEqual(node_only, {
             'campaign-regtest-replay', 'rejection-node-replay', 'version-bits-walk', 'impact-runs-on-the-ranges', 'impact-run-to-145-000',
-            'mainnet-replay-to-145-000', 'snapshot-range-s', 'core-pass', 'mainnet-range'})
+            'mainnet-replay-to-145-000', 'snapshot-range-s', 'core-pass', 'mainnet-range',
+            'branch-count-of-mainnet-from-height-371-337'})
         self.assertLessEqual(node_only, set(not_run))
         self.assertIn('subsidy-seeds', not_run)
         self.assertFalse(node_only & set(run))
@@ -432,6 +433,7 @@ class Reports(unittest.TestCase):
             'impact-runs-on-the-ranges': 'python3 -I scripts/impact_run.py run --range A --request build/impact/requests/A/request.json --revision RelativeLockTime --activation 1 --baseline build/range-runs/A/range-oracle-response.json --output build/impact/runs/A/RelativeLockTime-1 .lake/build/bin/dogelib-proposal-oracle',
             'size-rule-impact-runs-on-the-ranges': 'python3 -I scripts/impact_run.py run --range S --request build/impact/requests/S/request.json --revision No64ByteTransactions --activation 0 --baseline build/impact/runs/S/baseline-response.json --output build/impact/runs/S/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle',
             'branch-bound-impact-runs-on-the-ranges': 'python3 -I scripts/impact_run.py run --range C --request build/impact/requests/corpus-C/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/C/AuxPowCoinbaseBranchBound-baseline-response.json --output build/impact/runs/C/AuxPowCoinbaseBranchBound-0 .lake/build/bin/dogelib-proposal-oracle',
+            'branch-count-of-mainnet-from-height-371-337': 'python3 -I scripts/auxpow_branch_counts.py --node 371337 6400000',
             'impact-run-records': 'python3 -I scripts/impact_records.py --check && python3 -I scripts/impact_records.py --self-test',
             'impact-run-to-145-000': 'python3 -I scripts/impact_run.py run --range genesis-145000 --request build/impact/requests/genesis-145000/request.json --revision RelativeLockTime --activation 1 --output build/impact/runs/genesis-145000 .lake/build/bin/dogelib-proposal-oracle',
             'comparator-self-test': 'python3 -I scripts/test_compare_core.py .lake/build/bin/dogelib-oracle',

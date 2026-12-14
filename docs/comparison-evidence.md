@@ -1399,6 +1399,41 @@ The ranges are a sample of the chain, and a past header does not show what the s
 An empty report is not a compatibility proof.
 The proof is `auxPowCoinbaseBranchBound_softFork`, with the limit of its witnesses ([coverage](coverage/proposals.md#proposed-revision-auxpowcoinbasebranchbound)).
 
+### The count of mainnet from height 371,337
+
+Stage 4 of design record 0018 also asks for the distribution of the branch lengths of mainnet (section 10.3).
+`scripts/auxpow_branch_counts.py --node 371337 6400000` read the full header of each height from the maintainer's node on 2026-12-14, and kept no header.
+`tests/proposals/auxpow-coinbase-branch-bound/mainnet-371337-6400000.json` is the count file.
+
+| Fact | Value |
+| --- | --- |
+| Heights | 371,337 to 6,400,000 |
+| Headers | 6,028,664, and 6,024,697 of them with an AuxPoW |
+| Coinbase branches of more than 30 hashes | 0 |
+| Longest coinbase branch | 14 hashes, first at height 2,962,087. 2 headers have 14 hashes, and 3,697 have 13 |
+| Longest chain branch | 14 hashes, first at height 2,016,734 |
+| Node | `/Shibetoshi:1.14.9/` |
+| Calls | `getblockhash` and `getblockheader <hash> false` for each height, in batches of 500, and one `getnetworkinfo` |
+| Time | 2,633 seconds, one connection |
+
+The record has three measurements from a scan that is not in the repository: no coinbase branch above 30 hashes, the longest with 14 hashes at 2,962,087, and 3,699 headers with 13 or 14 hashes.
+The count reproduces all three.
+The bound of 30 is above the longest coinbase branch of these heights by 16 levels of a tree.
+
+**What the tool checked.**
+Each header parses exactly and has the hash that `getblockhash` gave.
+Each header links to the header below it, and the first one links to the pinned hash of height 371,336.
+The tool compared the hash at each of 12,918 heights with a pinned value of the repository.
+Twenty of them are checkpoints of Dogecoin Core, from 371,337 to 5,050,000, and the others come from the committed header fixtures and the hash lists of the ranges.
+So the counted headers are one hash chain through those checkpoints.
+
+**Limits.**
+Above height 5,050,000 the headers link to that checkpoint, and no pinned value covers their upper end. They rest on the node.
+The tool checks no proof of work and runs no check of an AuxPoW.
+The count file has a digest of all header bytes, and the repository does not hold the headers.
+So a second run needs a node, and CI does not repeat the count.
+A count is a statement about past headers. It does not show what the software of a miner does next.
+
 ## The mined AuxPoW blocks
 
 [Design record 0018](design/0018-auxpow-coinbase-branch-bound.md), sections 10.2 and 10.5, defines two comparisons for the proposed revision `AuxPowCoinbaseBranchBound`.

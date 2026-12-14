@@ -1,7 +1,9 @@
 # Brief of the read of the rule of `AuxPowCoinbaseBranchBound`
 
 This text is the prompt that produced [the record](../auxpowbranch.md).
-It is exact, with two exceptions: placeholders replace the DogeLib and Core clone paths of the maintainer's machine, and one scope paragraph is shortened.
+It is exact, with three exceptions.
+Placeholders replace the DogeLib and Core clone paths of the maintainer's machine, and one scope paragraph is shortened.
+The final instruction, which told the reader how to report that the record was written, is left out.
 
 ````markdown
 # Model read: the rule of `AuxPowCoinbaseBranchBound` against design record 0018 and Dogecoin Core

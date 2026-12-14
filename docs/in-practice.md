@@ -425,7 +425,7 @@ The record divides the strictness evidence into three parts for this reason (sec
 
 1. A rule-level statement: `AuxPow.check` accepts the AuxPoW of each witness, with the hash and the chain ID of its header. It is the last column of the table. The kernel evaluates the check once, on the payload with an empty branch, and `AuxPow.check_pad` gives it for 30 and for 31 hashes.
 2. The block-level witness with `fCheckPOW` false: the first three columns.
-3. A mined block, whose parent header has a scrypt digest that meets the target. The compiled code and the Core harness judge it with both flags true. The library does not have this part yet.
+3. A mined block, whose parent header has a scrypt digest that meets the target. The compiled code and the Core harness judge it with both flags true. The library does not have this part yet: the mined block comes in [stage 3 of design record 0018](design/0018-auxpow-coinbase-branch-bound.md#stage-3-the-executable-the-mined-block-the-count-tool-and-the-run-in-ci).
 
 No theorem joins the three parts, because no theorem evaluates scrypt.
 A reader who needs the claim "a node at the pin accepts a header that the rule rejects" needs part 3.

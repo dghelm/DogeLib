@@ -5,8 +5,6 @@ public import DogeLib.Proposals.Framework.Block
 public import DogeLib.Proposals.Framework.Proofs.Activation
 public import DogeLib.Proposals.Framework.Proofs.LockTime
 public import DogeLib.Proposals.Framework.Proofs.Script
-public meta import Lean.Elab.Term
-import Lean.Elab.Term
 
 /-!
 # Proofs: `Proposals.Framework.Block`
@@ -69,12 +67,10 @@ So the spent `scriptPubKey` of an input can come from an earlier transaction of 
 ## The unfolding of `validateBlock`
 
 `validateBlock_eq_checks` states `validateBlock` as `checksBeforeConnect` and then `connectBlock`.
-Its proof does not use `unfold validateBlock`.
-The kernel compares a definition with its unfolded body by reduction.
-Here it reduces the test of the genesis hash, which does not end in practical time.
-`validateBlock_value` states the unfolding with the stored value of the definition, which `definition_value%` reads from the environment.
-The kernel checks that theorem as it checks every other: the two sides are one term.
-The elaborator `definition_value%` is not trusted. A wrong value would fail the kernel check of `validateBlock_value`.
+The proof rewrites with `validateBlock_value` before it splits on the results of the four checks.
+The right side of `validateBlock_value` uses the matchers of `validateBlock` by name.
+The kernel can then compare the two terms without evaluation of the genesis test.
+The binders `«_»` keep the names that Lean gives the four success cases of `validateBlock`.
 
 `checksBeforeConnect_eq_body` evaluates the first three checks from their results.
 A proof about a concrete block uses it, so that the kernel evaluates each check alone.
@@ -906,24 +902,30 @@ theorem ValidateEmbedding.toExcept_ofBaseline {α : Type} (r : Except ValidateEr
       split <;> rfl
   · rfl
 
-open Lean Elab Term in
 /--
-`definition_value% c` is the stored value of the definition `c`, which must have no universe parameters.
-`validateBlock_value` uses it to state the unfolding of `validateBlock` with the terms of the definition itself.
+For every input, `validateBlock` returns the first error of the four checks or the result of `connectBlock`.
+It wraps each error in the corresponding constructor of `ValidateError`.
 -/
-elab "definition_value% " c:ident : term => do
-  let n ← realizeGlobalConstNoOverloadWithInfo c
-  let .defnInfo d ← Lean.getConstInfo n | throwError "{n} is not a definition"
-  unless d.levelParams.isEmpty do throwError "{n} has universe parameters"
-  return d.value
-
-/--
-`validateBlock` equals its stored value, as a function.
-A proof rewrites with this theorem in place of `unfold validateBlock`.
-The kernel compares the two sides of an unfolding. With `unfold`, it reduces the genesis test of the body, which does not end in practical time.
-Here the two sides are one term, so the kernel reduces nothing.
--/
-theorem validateBlock_value : validateBlock = definition_value% validateBlock := Eq.refl _
+theorem validateBlock_value : validateBlock =
+    fun verify fCheckPOW fCheckMerkleRoot ctx s b =>
+    have genesis := some b.header.pure.getHash == genesisHash? .mainnet
+    validateBlock.match_9 (fun _ => Except ValidateError ConnectResult)
+      (if genesis || !fCheckPOW then .ok () else checkBlockHeader .mainnet b.header)
+      (fun e => .error (.header e)) fun «_» =>
+      validateBlock.match_7 (fun _ => Except ValidateError ConnectResult)
+        (if genesis then .ok () else
+          contextualCheckBlockHeader .mainnet b.header.pure ctx.view ctx.adjustedTime ctx.lastCheckpointHeight)
+        (fun e => .error (.contextualHeader e)) fun «_» =>
+        validateBlock.match_5 (fun _ => Except ValidateError ConnectResult)
+          (checkBlock .mainnet fCheckPOW fCheckMerkleRoot b)
+          (fun e => .error (.checkBlock e)) fun «_» =>
+          validateBlock.match_3 (fun _ => Except ValidateError ConnectResult)
+            (contextualCheckBlockBody ctx.height ctx.prevMedianTimePast ctx.csvActive ctx.segwitActive b)
+            (fun e => .error (.contextualBody e)) fun «_» =>
+            validateBlock.match_1 (fun _ => Except ValidateError ConnectResult)
+              (connectBlock verify true
+                ⟨ctx.height, b.header.pure.hashPrevBlock, ctx.bip34Ancestor, ctx.csvActive⟩ s b)
+              (fun e => .error (.connect e)) fun result => .ok result := Eq.refl _
 
 /-- `validateBlock` is `checksBeforeConnect` with the lock-time arguments of the context, and then `connectBlock`, with its error under `ValidateError.connect`. -/
 theorem validateBlock_eq_checks (verify : SignatureVerifier) (fCheckPOW fCheckMerkleRoot : Bool)

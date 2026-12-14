@@ -168,12 +168,9 @@ The theorems do not say:
 - That the proposal executable computes these definitions correctly beyond its test. The agreement theorems are about the Lean definitions, and `dogelib-proposal-oracle` is compiled code ([docs/oracle.md](../oracle.md#the-proposal-executable)).
 - Anything about a `revised` verdict on a coin set other than the one it ran on. A request with `coins_file` runs the revision on the coins whose transaction IDs the blocks name. `validateBlock_restrict` shows that the baseline gives the same result on that set as on the whole set, and no theorem states it for `validateBlockWith`. So a `revised` verdict of a [historical impact run](../comparison-evidence.md#historical-impact-runs) from a snapshot is a test on the restricted set.
 
-The proof of `validateBlockWith_ofBaseline` does not unfold `validateBlock` with the `unfold` tactic.
-The kernel compares a definition with its unfolded body by reduction.
-For `validateBlock` it then reduces the test of the genesis hash, which does not end in practical time.
-`validateBlock_value` states that `validateBlock` equals its stored value, which the term elaborator `definition_value%` reads from the environment.
-The kernel checks `validateBlock_value` as it checks every theorem, and the two sides are one term.
-The elaborator is not trusted: a wrong value would fail that check.
+`validateBlock_eq_checks` separates the four checks of `validateBlock` from the call to `connectBlock`.
+Its proof rewrites with `validateBlock_value`, which states the body of `validateBlock` with its own matchers.
+The kernel checks this equality by reflexivity without evaluation of the genesis test.
 
 The block level adds no axiom, hypothesis or trust assumption.
 By `#print axioms` with Lean `v4.36.0`, each theorem named in this subsection depends on `propext`, `Classical.choice` and `Quot.sound` alone.

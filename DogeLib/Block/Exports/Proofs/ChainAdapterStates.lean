@@ -20,6 +20,7 @@ This module proves that the two agree on a run from the genesis block with `chec
 The hypotheses are those of `adapterRun_eq_validateChain`.
 The theorems say nothing where `runStates` returns an error.
 They say nothing about a request with a supplied `chain`, and nothing about `check_pow` false.
+`DogeLib.Block.Exports.Proofs.ChainAdapterAnchor` relates the accepted blocks and the coin set for a supplied `chain`, and not these states.
 On these runs the view reaches height 0, so the walk of the CSV window always reaches its base or the null boundary, and `csvWalkOrAssume` never takes the assumed state `FAILED` of a short history.
 Where a supplied `chain` has a short history, the adapter takes that assumption, and these theorems do not apply.
 

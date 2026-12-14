@@ -6,6 +6,8 @@ The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it
 `adapterRun_eq_validateChain` (in `DogeLib.Block.Exports.Proofs.ChainAdapter`) relates the two for a run from the genesis block with `check_pow` true.
 `validateChain` then accepts the blocks that the adapter accepted, with the same tip and coin set ([SOUNDNESS](soundness/blocks.md#the-adapter-of-blockvalidate-and-validatechain)).
 `adapterRun_states_eq_bounded` (in `DogeLib.Block.Exports.Proofs.ChainAdapterStates`) relates the version-bits states of the two on such a run.
+`adapterRun_validateChain_of_anchor` (in `DogeLib.Block.Exports.Proofs.ChainAdapterAnchor`) relates the accepted blocks and the coin set for a run from a supplied start ([SOUNDNESS](soundness/blocks.md#from-a-supplied-start)).
+The program does not run that case: its block comparison starts at the genesis block.
 The made views below also compare chains that no such run reaches: views with signals, and views above an anchor.
 
 The test program `chain-adapter-compare` runs both on the same input and compares what they derive.

@@ -28,6 +28,7 @@ public import DogeLib.Block.Proofs.Validate
 public import DogeLib.Block.Proofs.ValidateChain
 public import DogeLib.Block.Proofs.ValidatedBranch
 public import DogeLib.Block.Proofs.VersionBits
+public import DogeLib.Block.Proofs.VersionBitsAnchor
 public import DogeLib.Block.Proofs.VersionBitsBounded
 public import DogeLib.Block.Proofs.VersionGate
 

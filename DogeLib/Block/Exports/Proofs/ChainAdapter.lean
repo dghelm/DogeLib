@@ -21,7 +21,7 @@ This module relates the two for a run from the genesis block with `check_pow` tr
 ## What the theorems need
 
 - `check_pow` is true. `acceptBlockHeader` checks the proof of work for both values of `fCheckPOW`, so with `check_pow` false the adapter can accept a block that `validateChain` rejects.
-- The run starts from `emptyRun`: no supplied `chain`, coins or ancestor. `validateStart_emptyRun` shows that a request with an empty `chain`, no coins and no `version_bits_heights` starts there.
+- The run starts from `emptyRun`: no supplied `chain`, coins or ancestor. `validateStart_emptyRun` shows that a request with an empty `chain`, no coins and no `version_bits_heights` starts there. `DogeLib.Block.Exports.Proofs.ChainAdapterAnchor` states the relation for a supplied start.
 - No two accepted blocks have the same header hash, and an accepted block with the genesis hash has version 1. A rejected block can share its header hash with another block.
 - The index side has checkpoints disabled, as the adapter passes no checkpoint.
 
@@ -850,6 +850,7 @@ Two accepted blocks with one hash and equal headers name predecessors with one h
 A later block would then have the genesis hash, and the adapter gives no run for it (`genesis_after_start`).
 So the hypothesis on the hashes excludes only a collision: two different headers with one hash.
 The theorem says nothing about a request on which a step returns an error, about a request with a supplied `chain`, or about `check_pow` false.
+`adapterRun_validateChain_of_anchor` (in `DogeLib.Block.Exports.Proofs.ChainAdapterAnchor`) is the statement for a supplied `chain`.
 -/
 @[theorem_tag property]
 theorem adapterRun_eq_validateChain {options : ValidateOptions} {hook : Option BlockHook}

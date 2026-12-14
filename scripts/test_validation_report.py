@@ -472,6 +472,11 @@ class Reports(unittest.TestCase):
             'conformance-corpus-comparison': 'python3 -I scripts/conformance.py fetch && '
                                              'python3 -I scripts/conformance.py compare .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
             'chain-adapter-comparison': 'lake build --wfail chain-adapter-compare && python3 -I scripts/fetch_release_blocks.py --range genesis-10000 && .lake/build/bin/chain-adapter-compare all build/mainnet-blocks/genesis-10000/blocks.bin 100',
+            'chain-adapter-from-a-supplied-start': 'lake build --wfail chain-adapter-compare && '
+                                                   'python3 -I scripts/negative_corpus.py fetch A-145002 B-371337 C-599001 D-1034384 F-3464751 && '
+                                                   '.lake/build/bin/chain-adapter-compare anchor build/negative/A-145002.json build/negative/B-371337.json '
+                                                   'build/negative/C-599001.json build/negative/D-1034384.json && '
+                                                   '.lake/build/bin/chain-adapter-compare anchor-below build/negative/F-3464751.json',
             'lane-tool': 'bash scripts/test_lane.sh',
         }
         self.assertEqual({g['slug']: g['command'] for g in gates}, expected)

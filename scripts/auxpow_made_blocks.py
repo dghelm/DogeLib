@@ -115,3 +115,19 @@ def request(blocks: list[bytes], check_pow: bool = False) -> dict:
     return {"op": "block.validate", "mode": "base", "check_pow": check_pow, "check_merkle_root": True,
             "adjusted_time": TIME + 61, "chain": chain(), "bip34_ancestor_hex": None, "coins": [],
             "blocks_hex": [b.hex() for b in blocks]}
+
+
+def anchor_headers() -> list[bytes]:
+    """Eleven made headers at heights 371,326 to 371,336, oldest first, each on the one below it.
+
+    They have the times and the target value of the first eleven entries of `chain`: ten headers
+    with the time `TIME`, and the header at 371,336 with the time `TIME + 60`. The first one has a
+    zero `hashPrevBlock`. Each has the version of a made block, a zero Merkle root and the nonce 0.
+    No header has a proof of work or an AuxPoW. They serve as supplied entries of a header index,
+    which no check judges, so that a made block can name the hash of the last one as its predecessor."""
+    headers, prev = [], bytes(32)
+    for offset in range(11):
+        header = pure_header(VERSION, prev, bytes(32), TIME + (60 if offset == 10 else 0), BITS, 0)
+        headers.append(header)
+        prev = sha256d(header)
+    return headers

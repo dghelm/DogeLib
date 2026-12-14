@@ -1,0 +1,53 @@
+# Model read: the rule of `AuxPowCoinbaseBranchBound`
+
+- Reader: GPT-6.1-Sol through Codex, an independent model reviewer, not a human
+- Date: 2026-12-13
+- DogeLib: af57c06. Core: e0a1c157791544e818c901bd9341896965afbf9d
+- Scope: `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean`; E6 and its result routing in `DogeLib/Proposals/Framework/Block.lean`; `DogeLib/Proposals/Framework/Header.lean`; the relevant definitions in `DogeLib/Proposals/Framework/Activation.lean`, `DogeLib/Block/AuxPow.lean`, `DogeLib/Block/AuxPowCheck.lean`, `DogeLib/Block/Header.lean`, `DogeLib/Block/HeaderSequence.lean`, `DogeLib/Block/ProofOfWork.lean`, `DogeLib/Block/Validate.lean`, `DogeLib/Block/Check.lean` and `DogeLib/Serialization/CountedList.lean`. Core sources: `src/auxpow.h`, `src/auxpow.cpp`, `src/primitives/pureheader.h`, `src/primitives/pureheader.cpp`, `src/primitives/block.h`, `src/dogecoin.cpp` and the relevant header-check and acceptance paths of `src/validation.cpp`. Contract: design record 0018, sections 1, 3 and 5–8.
+
+## Result
+
+No discrepancies were found in the branch selected, the bound, activation, result routing or placement on either path. Confidence is high for these conclusions from static source inspection, subject to the limits below. Core has no implementation of the proposed rule, so agreement here means that the Lean addition implements the design record and preserves the inspected baseline control flow.
+
+## Findings
+
+None within the checked scope. No suspected discrepancy remains that needs a concrete input to settle it.
+
+The added rejection is the declared proposal, rather than a claim about Core's existing acceptance rule. The declared choices are stated: the module identifies the proposed rule at lines 10–21, both placements and bypasses at lines 36–55, both PoW flags at lines 57–63, and the absence of a Core reject reason, DoS score or code at lines 65–77. `Framework/Activation.lean:18–29` states the supplied height model, absence of a default activation and absence of signalling.
+
+## Checked and agreeing
+
+All line numbers refer to the revisions above. Each source was read with `git show` at its stated revision, independently of the working-tree contents.
+
+| Source construct (file:lines) | Lean definition (file:line) | Notes |
+| --- | --- | --- |
+| `src/auxpow.h:37–48,79–84`: `CMerkleTx` stores and serializes `vMerkleBranch` separately from `nIndex` | `DogeLib/Block/AuxPow.lean:66–80,99–108,138–147` | The first branch in the tail is `merkleBranch`. Its position is between `hashBlock` and `index`, matching Core. The revision reads this field, not the index. |
+| `src/auxpow.h:123–136,153–160`: `CAuxPow` inherits the first branch and adds `vChainMerkleBranch` | `DogeLib/Block/AuxPow.lean:72–78,146–147` | The second branch is `chainMerkleBranch`, after the first index. The two branches are not interchanged. |
+| `src/auxpow.h:83,158`: vectors of hashes | `DogeLib/Serialization/CountedList.lean:84,262–268,306–315`; `DogeLib/Block/AuxPow.lean:139` | `CountedList.val` is the actual list. The bounded reader reads the stated number of elements. Thus `.val.length` counts hashes, rather than bytes or a separately stored index. |
+| `src/primitives/block.h:23–47`: optional payload after the pure header | `DogeLib/Block/AuxPow.lean:116–120`; `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:97–98` | The test follows the optional payload. An absent payload gives `none`. It does not substitute the header flag for the payload's presence. |
+| `src/auxpow.cpp:84–102`: chain-branch bound and the two branch folds | `DogeLib/Block/AuxPowCheck.lean:183–191` | Both baselines reject a chain branch above 30 before the folds. The coinbase fold reads the other branch. Neither inspected baseline prefix adds the proposed coinbase-branch bound. |
+| `src/auxpow.cpp:189–205`: `CheckMerkleBranch` | `DogeLib/Block/AuxPowCheck.lean:58–64` | The fold traverses the branch elements, orders each pair by the low index bit and shifts the signed index. Both return zero for index −1. The branch count itself remains independent of this index handling. |
+| Design record 0018:25,173,318–325: more than 30 hashes | `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:94,97–98,112–115` | With `active = true`, 30 hashes pass and 31 reject with `coinbaseBranchTooLong 31`. The comparison is strictly `> 30`. |
+| Design record 0018:193–194,324–325: absent payload and inactive rule | `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:112–115` | No payload passes the test. With `active = false`, every branch length passes this added test. This does not bypass a baseline failure. |
+| Design record 0018:178–190,345: supplied activation height and network | `DogeLib/Proposals/Framework/Activation.lean:39–47`; `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:244–245`; `DogeLib/Proposals/Framework/Block.lean:558–561` | A missing activation stays inactive. Otherwise the comparison includes the activation height. The index path uses the context's network and the block wrapper uses mainnet. No signalling computation is added. |
+| `src/dogecoin.cpp:89–124`: flag/payload checks, parent PoW, then `CAuxPow::check` | `DogeLib/Block/ProofOfWork.lean:149–165` | The inspected guard and call order agree. The revision does not move its place-A test into this baseline function. |
+| `src/validation.cpp:2927–2937,2943–2949,3419–3428`: PoW flag and contextual checks | `DogeLib/Block/ProofOfWork.lean:174–175`; `DogeLib/Proposals/Framework/Block.lean:489–497,535–552` | E6 follows successful `CheckBlockHeader`, `ContextualCheckBlockHeader`, `CheckBlock` and contextual-body stages. Its invocation is outside the PoW-flag conditional, so it runs for either flag. |
+| Design record 0018:236–240,273–303,359–370: place A and genesis exemption | `DogeLib/Proposals/Framework/Block.lean:535–552` | E6 runs before E5 and `connectBlockWith`. Its own bypass is exactly the mainnet genesis-hash comparison. Earlier baseline failures return before E6. Where the baseline folds the branches, those folds precede the added rejection. |
+| Design record 0018:230–234: accepting default E6 field | `DogeLib/Proposals/Framework/Block.lean:213–221,232–259` | `HeaderTest.accept` is `ok ()`. The default `headerTest` uses it for every activation value and height. |
+| Design record 0018:249–260: the proposal adds a rejection, not an unsupported result | `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:163–198`; `DogeLib/Proposals/Framework/Block.lean:158–161,205–221,516–520` | `ofExcept .inr` turns the rule error into `rejected`. `andThen` stops on that constructor. `Sum.map .connect id` preserves the rule error under `Sum.inr`, and `BlockOutcome.map` preserves `rejected`. No classification by a missing Core reject reason occurs on this path. |
+| Design record 0018:200–202,328–329: unchanged behavior below activation | `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:175–198,218–235` | `blockRevision` supplies the baseline spend check and inherits every other default except E6. Inactive E6 accepts, and the embeddings preserve the baseline result. `baselineValidate`, `revisedValidate`, `embedBaseline` and `baselineVerdict` pass through the intended arguments and result types. |
+| `src/validation.cpp:3208–3239`: genesis/known hash, header check, predecessor and contextual check | `DogeLib/Block/HeaderSequence.lean:485–512`; `DogeLib/Proposals/Framework/Header.lean:101–128` | The revised step copies these branches. A known nonfailed hash returns before the added test. A known failed hash retains `duplicate`. Genesis and baseline failures do not reach the test. |
+| `src/validation.cpp:3066–3070,3241–3259`: predecessor height, failed ancestors and insertion | `DogeLib/Proposals/Framework/Header.lean:130–140`; `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:244–258` | The added test runs only after the failed-ancestor check, at `prev.height + 1`, immediately before `addToBlockIndex`. The failed-ancestor path keeps the baseline marks and error. |
+| Design record 0018:336–354: rejection leaves the step's input index | `DogeLib/Proposals/Framework/Header.lean:137–140` | The rejection branch returns `(index, .rejected (.inr e))`. It inserts no entry and marks no failure flag. The rule's `indexTest` uses `ofExcept id` and has no unsupported result. |
+| `src/primitives/pureheader.h:43–52`; `src/primitives/pureheader.cpp:20–23`; design record 0018:347–351 | `DogeLib/Block/Header.lean:47–67`; `DogeLib/Proposals/Framework/Header.lean:103–116` | The lookup hash covers the pure header, not the optional payload. The documented known-hash bypass therefore matches the baseline lookup behavior. It does not certify the supplied branch. |
+| `src/validation.cpp:3270–3285`: sequence of header acceptances, stopping at failure | `DogeLib/Proposals/Framework/Header.lean:150–190`; `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:251–258` | The sequence uses the revised step and preserves a rule rejection with its position. The failing step keeps its input index, including entries from earlier successful steps. The well-formedness guard is inherited from the Lean baseline sequence. |
+| Design record 0018:288–307: alternative place B, after the chain bound and before both folds | `DogeLib/Proposals/AuxPowCoinbaseBranchBound.lean:138–147` | `checkBounded` retains the initial baseline guards, then tests the coinbase length. Both public validation paths call `branchTest`, rather than `checkBounded`, so they implement place A. The later part of this definition is limited as stated below. |
+
+For the block rejection, the inspected constructor path is `branchTest.error` → `ofExcept.rejected (Sum.inr error)` → `andThen.rejected` → `afterChecks.map.rejected (Sum.inr error)`. For the index path it is `indexTest.rejected` → `acceptBlockHeaderWith.rejected (Sum.inr error)` → a positioned sequence rejection. Neither path converts the added rejection to acceptance or unsupported.
+
+## Not checked
+
+- A part of `AuxPow.check` and `checkBounded` was outside scope and was not compared.
+- Other internals of the inherited block, body and spend checks were outside the branch-length read. Their invocation order, flags, defaults and result routing were inspected where they affect E6.
+- Hash and proof-of-work primitive correctness, proof modules, compiled behavior and performance were not checked. No builds, evaluations, tests or Core executions were performed.
+- The generic framework permits other embeddings and tests. The rejection conclusions above concern this revision's concrete embeddings and tests, not arbitrary replacements supplied by another caller.

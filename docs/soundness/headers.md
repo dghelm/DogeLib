@@ -614,6 +614,60 @@ These finite checks do not establish all-input equivalence with Core.
 
 By `#print axioms`, the search and `getExpectedIndex_mod64` theorems depend on `propext` and `Quot.sound`, and the others on `propext`, `Classical.choice` and `Quot.sound`.
 
+### What the check does not bound
+
+`check` rejects a chain branch of more than 30 hashes (D55, line 90).
+It has no test of the length of the coinbase branch, and neither has `CAuxPow::check`.
+`AuxPow.check_pad` states that for the model.
+Let `check` accept a payload for a block hash, a chain ID and a value of `fStrictChainId`.
+Add a list of hashes at the end of its coinbase branch, such that the longer branch has fewer than 2^64 hashes.
+Set the `hashMerkleRoot` of its parent header to the fold of the transaction ID along the longer branch.
+Then `check` accepts the changed payload for the same arguments.
+`AuxPow.check_pad_of_le_maxSize` is the same statement for a longer branch of at most `MAX_SIZE` hashes, the count bound of Core's reader (D1, lines 26 and 271 to 272).
+
+The theorem is about `check` alone.
+The changed `hashMerkleRoot` changes the 80 bytes of the parent header, and so its scrypt digest.
+`checkAuxPowProofOfWork` tests that digest before it calls `check` ([header proof of work](#header-proof-of-work)).
+So the theorem does not say that `checkBlockHeader` accepts a header with a long coinbase branch, and no theorem evaluates scrypt.
+The proof of work makes a long branch cost one parent header that meets the target. It does not bound the length.
+
+Three limits of the pin apply to the branch, and none is a rule about it.
+The reader accepts a count of at most `MAX_SIZE`.
+A network message has at most 4,000,000 bytes (D124).
+The proof of work of the parent header comes before `check`.
+
+The fold of the coinbase branch has one call of `merklePair` for each hash of the branch (`checkMerkleBranch`).
+So the baseline check bounds the fold of the chain branch at 30 calls, and it does not bound the fold of the coinbase branch.
+No theorem counts calls, and DogeLib has no cost model.
+
+### What `AuxPowCoinbaseBranchBound` gives on each path
+
+The proposed revision `AuxPowCoinbaseBranchBound` rejects a header whose AuxPoW has a coinbase branch of more than 30 hashes, from an activation height ([design record 0018](../design/0018-auxpow-coinbase-branch-bound.md)).
+It is not a rule of Dogecoin: Core at the pin has no code of it, and DogeLib takes no position on its activation.
+[The soundness of the proposed revisions](proposals.md#proposed-revisions-auxpowcoinbasebranchbound) states its theorems, their hypotheses and their limits.
+This section says what the revision gives for the bound that the baseline check lacks.
+
+On both paths the test of the revision runs after the baseline header checks, and so after `check` where `check` runs.
+A header with a long coinbase branch is still folded before the rule rejects it.
+A header that a baseline check rejects keeps its baseline error.
+
+- **The block path.** Let the active revision accept a block whose hash is not the mainnet genesis hash. Then its header has no AuxPoW, or a coinbase branch of at most 30 hashes (`auxPowCoinbaseBranchBound_enforced`). The theorem holds for both values of `fCheckPOW`. With `fCheckPOW` false, `validateBlock` and the revision do not run `check`, so the theorem then gives the length of the branch and nothing about the fold.
+- **The index path.** Take the setting of `process_path_checked` ([a header path above an entry](#a-header-path-above-an-entry)), and let the revised sequence accept the path. Then each header at an active height has no AuxPoW or a coinbase branch of at most 30 hashes (`auxPowCoinbaseBranchBound_path_checked`). The step ran `checkBlockHeader` on each header, so `check` accepted each AuxPoW. The two branches of each AuxPoW at an active height then have at most 60 hashes together (`auxPowCoinbaseBranchBound_path_folds`).
+
+The bound of 60 is a bound on two list lengths, for a header at an active height that the baseline check and the test both accept.
+It does not hold for a header that the revision rejects, and it does not hold below the activation height.
+It covers the two folds of `check` and nothing else: not the read of the header, the transaction ID, the search of the script or the scrypt digest.
+
+`checkBounded` is the check with the test of the coinbase branch before the two folds.
+`checkBounded_eq_ok_iff` shows that it accepts exactly what `check` and the bound accept.
+No path of the revision calls it, because the pin has no height where `CheckBlockHeader` runs (D33, lines 2927 to 2937).
+
+The limits of `process_path_checked` stay for the index path.
+A header whose hash the index holds gets no test, and the index holds the 80 bytes of each entry without its AuxPoW.
+The path theorems are about the AuxPoW that the caller passed with each header.
+The height of each test comes from the entries of the input index, which are hypotheses.
+A client that reads headers from a peer still needs its own bound for the reader, because the rule rejects a decoded header and bounds no read.
+
 ## Header proof of work
 
 `checkAuxPowProofOfWork` follows `CheckAuxPowProofOfWork` (D6, lines 89 to 125) in source order, with one `CheckPowError` constructor for each `return error`.

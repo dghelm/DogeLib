@@ -29,6 +29,20 @@ The three files of a full-header fixture also hold the two lengths of each heade
 It is an expectation of the impact run of that range, and it is committed before that run.
 `scripts/impact_run.py` reads the list of this directory for the revision `AuxPowCoinbaseBranchBound`, and refuses a list that git does not track.
 
+## The made blocks and their request
+
+`scripts/auxpow_made_blocks.py` builds blocks whose header has an AuxPoW with a coinbase branch of a chosen length.
+With 30 and 31 hashes they are the two witness blocks of the theorems `auxPowCoinbaseBranchBound_use` and `auxPowCoinbaseBranchBound_strict`, at height 371,337.
+The bytes of each block are those of the witness.
+The gates *Proposal oracle* and *Impact tools self-test* run them with `check_pow` false.
+
+The supplied context of a request is longer than the context of the witness.
+The witness context has a view of eleven entries, at heights 371,336 down to 371,326.
+A `block.validate` request also needs the view down to the last period boundary of the version bits, height 362,879, and its ten predecessors, for the median time past of that boundary.
+So the request keeps the eleven entries of the witness and appends entries down to height 362,869, each with the time and the target value of the ten ancestors.
+The heights, the times and the target calculation of the witness do not change.
+The witness context gives the two version-bits states as inactive, and the request lets the program compute them from the appended entries.
+
 ## What a count shows
 
 A count is a statement about the headers that the script read.

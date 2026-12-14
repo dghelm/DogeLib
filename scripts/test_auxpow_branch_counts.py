@@ -33,11 +33,14 @@ It needs no DogeLib program, no Dogecoin Core and no download. The checks:
    with another length, and a rejection by another check.
 7. The lists of the earlier revisions. The path of each list of `tests/proposals/impact/` and of
    `tests/proposals/no-64-byte-transactions/` is the path that the loader gave before this
-   revision, and git reports no change of a file of those two directories against `HEAD`.
+   revision. Each of the two directories holds exactly its lists, twelve and thirteen, and each
+   list has the SHA-256 that this file pins from `main` at the start of design record 0018,
+   stage 3. Git also reports no change of a file of those two directories against `HEAD`.
 8. A list of this revision that git does not track is refused.
 """
 
 import copy
+import hashlib
 import json
 import subprocess
 import sys
@@ -57,6 +60,37 @@ FIRST = 500000
 # The lengths of the coinbase branch and of the chain branch of each made header, by hand. None is
 # a header without an AuxPoW.
 LENGTHS = [None, (0, 0), (1, 2), (30, 30), (31, 0), (32, 2), (31, 31), (2, 0)]
+# The SHA-256 of each committed list of the earlier revisions, at the start of design record 0018, stage 3:
+# the lists of `tests/proposals/impact/`, and the lists of `tests/proposals/no-64-byte-transactions/`.
+EARLIER_IMPACT_LISTS = {
+    "A": "ddda97c586be2da4f9ed968248c51aea4fd1baf75ba2c01b3eb5fda8a6d1a5f8",
+    "B": "96156b17ca5a001db6bdfd973e1959095242e70342f8cdb24fe3c80c2b32fb6d",
+    "C": "0dbb1088aa633b4c7fbdb13b7c0bcc81ed808c04e1de96ee9becca615cd14c5f",
+    "D": "b636da0e27441f379c22ce53b6bb4b19ab6ff42d26ed93d57edebdec76eb681d",
+    "E1": "7107074978185db7367fba5d860ef519d34bc7c8d4646ee317b8fecf849e38f4",
+    "E2": "cb8fef05495e2f9a3d03036105f03792bccccc21336ef0aa6679818426abccfd",
+    "F": "704db3e020cba2d03e4aacfa88bb47cbc9708d2e1a049be1936145592a50c294",
+    "H": "8512ac89003223f71630ab97c9145c4c96ba0138807f3990abf43fb7a8b915f5",
+    "S": "186b379c2be9a162b0e095402f63e5aa1e2763671ec443ce8eda58b546f95dc3",
+    "genesis-10000": "7d0d5437e69b6bfd8aae5a3ac31fb3b209154aec55f67fa5d0462481be8c4dc5",
+    "genesis-145000": "17ea01173f87cd1b806e1e23f937eda84b659ac12e243d15f87af8e3db564329",
+    "short": "4ce7b5c0ac41abe8712b7c6ff648958266a2dc0fb7f7988a89b1836a31028502",
+}
+EARLIER_SIZE_LISTS = {
+    "A": "562b31a7b5adcc98e5819cbab705283ff21c79854b011c5fb22725897234c430",
+    "B": "422aa26040aa35ead6aa85a107f134190d9a2775c4baf7c156be51522dc38b6a",
+    "C": "9458cfb2e35d4e3657f4a4bd6d3781d99ac3f3bcc2fb30941f4d4873d6ad28be",
+    "D": "4b74e77ed7150faac239554bc420c57517dbb5bdb41802e27775a795eae763db",
+    "E1": "576b18860293a63e7a897105a7546a715d6df13535acf927e7c4570e27967123",
+    "E2": "84db54b9d7395ad00fe9e73abdf7f68786ea6488e79e0a1a5ab3a491e8be79eb",
+    "F": "5fc8c0b1d47a86e21a9a287e91798c53053d7c897b9a0bc55a92e06bb067ba2f",
+    "H": "2080b6eabfd14e65bf93b2c4debb009d3355d195dec693ce13f1b84efeb58f3a",
+    "S": "1cfeda777fe5cd362be96fe7ceeac602a00a7e9fc4db3c09451b3832a57b89eb",
+    "genesis-10000": "c37ac4ac3b13659e5c86fb0523811097630c40f10c63f9d5ec30f08325b82639",
+    "range-10001-145000": "0c429e92beb958a7277f66c1ce040d81a016d8436b214773eb2163558cb44b4a",
+    "rule-changes": "18d14f12894083b2acbae152133af25ba0b8b094caa380ae00993dec6be52e34",
+    "short": "4eff07361f10161f393dc26e77ac2030a3198aa16a8f4c4e97b0b635a9fe5a22",
+}
 FIXTURES = {"mainnet-auxpow-activation-full-headers": (371320, 371340),
             "mainnet-bip66-full-headers": (1032483, 1034390),
             "mainnet-bip65-full-headers": (3464739, 3464760)}
@@ -308,6 +342,13 @@ def earlier_checks() -> None:
           "earlier revisions: the path of a list is tests/proposals/impact/<range>.json")
     check(impact_candidates.list_path("B", revision=size64_candidates.REVISION) == size / "B.json",
           "earlier revisions: the path of a list of No64ByteTransactions is in its own directory")
+    for directory, pinned, what in ((impact, EARLIER_IMPACT_LISTS, "tests/proposals/impact"),
+                                    (size, EARLIER_SIZE_LISTS, "tests/proposals/no-64-byte-transactions")):
+        check(sorted(path.stem for path in directory.glob("*.json")) == sorted(pinned),
+              f"earlier revisions: {what} holds its {len(pinned)} lists")
+        for name, digest in pinned.items():
+            check(hashlib.sha256((directory / f"{name}.json").read_bytes()).hexdigest() == digest,
+                  f"earlier revisions: {what}/{name}.json has its bytes")
     status = subprocess.run(["git", "status", "--porcelain", "--", str(impact), str(size)], cwd=ROOT,
                             capture_output=True, text=True)
     diff = subprocess.run(["git", "diff", "--quiet", "HEAD", "--", str(impact), str(size)], cwd=ROOT)

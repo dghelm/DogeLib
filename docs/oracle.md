@@ -1095,6 +1095,12 @@ So the executable folds a long branch before the rule rejects the block, and a b
 With `check_pow` false, no check reads the AuxPoW, and the rule reads the length of the branch alone.
 The executable has no argument `revision` for `block.header_sequence`.
 
+The gate *Proposal oracle* runs made blocks of this revision at height 371,337 (`scripts/auxpow_made_blocks.py`).
+Two of them have the bytes of the witness blocks of `auxPowCoinbaseBranchBound_strict` and `auxPowCoinbaseBranchBound_use`.
+Their request extends the supplied context of the witness, and not the blocks.
+It keeps the eleven view entries of the witness, at heights 371,336 down to 371,326.
+It appends entries down to height 362,869, because `chain` must reach the last period boundary of the version bits and its ten predecessors, for the median time past of that boundary.
+
 `dogelib-oracle` has no such argument and returns a request error for it.
 Without the argument, the proposal executable writes the response of `dogelib-oracle`, byte for byte.
 `dogelib-proposal-oracle --version` prints the format with `"program": "dogelib-proposal-oracle"`.

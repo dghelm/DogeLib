@@ -542,12 +542,19 @@ def committedHeaders (top : Nat) : IO (Nat × List PureBlockHeader) := do
     offset := offset + count * 80
   throw (IO.userError s!"no committed header run holds height {top}")
 
+/--
+Whether a version signals no deployment at all: its top three bits are not `001`.
+`LinkedFresh` and `QuietVersions` are about every `Deployment`, not only CSV and SegWit.
+A version with the top bits `001` has bit 29 set, so it signals a deployment with that bit.
+So the test of the top bits is the condition for every deployment, and not a stronger one.
+-/
+def signalsNone (nVersion : UInt32) : Bool := nVersion &&& versionBitsTopMask != versionBitsTopBits
+
 /-- Whether the headers link from the hash `t` in order, with hashes that are not in `keys` and all differ, and with no signalling version: `LinkedFresh` as a test. -/
 def linkedFresh : Hash256 → List Hash256 → List PureBlockHeader → Bool
   | _, _, [] => true
   | t, keys, header :: rest =>
-    header.hashPrevBlock == t && !keys.contains header.getHash &&
-      !versionBitsCondition csvDeployment header.nVersion && !versionBitsCondition segwitDeployment header.nVersion &&
+    header.hashPrevBlock == t && !keys.contains header.getHash && signalsNone header.nVersion &&
       linkedFresh header.getHash (header.getHash :: keys) rest
 
 /-- Whether a state is `DEFINED`, `STARTED` or `FAILED`. -/
@@ -624,8 +631,7 @@ def compareAnchor (below : Bool) (path : String) : IO Nat := do
   let mut checks : List (String × Bool) := [
     ("check_pow is true", opts.checkPow),
     ("the headers link, with hashes that all differ and no signal",
-      0 < base && base + above.length < 2147483647 &&
-        !versionBitsCondition csvDeployment anchor.nVersion && !versionBitsCondition segwitDeployment anchor.nVersion &&
+      0 < base && base + above.length < 2147483647 && signalsNone anchor.nVersion &&
         linkedFresh anchor.getHash [anchor.getHash] above),
     ("the entry of the tip is at the height of the predecessor", e.height == top),
     ("the index is well formed", checkWellFormed .mainnet index),

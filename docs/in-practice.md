@@ -375,6 +375,90 @@ The result is a statement about those blocks.
 It says nothing about a later height or about an unconfirmed transaction, and an empty list is not a compatibility proof.
 The proof is `no64ByteTransactions_softFork`, and the run is evidence about history that the proof does not give.
 
+## Vetting a rule of the header: a bound on the AuxPoW coinbase branch
+
+The rule of the section above reads a transaction. This section applies the activities to a rule that reads the header of a block.
+`DogeLib.Proposals.AuxPowCoinbaseBranchBound` states one rule: from an activation height, a block is invalid if the coinbase branch of its AuxPoW has more than 30 hashes ([design record 0018](design/0018-auxpow-coinbase-branch-bound.md)).
+No public document states the rule for Dogecoin, and Core at the pin has no code of it.
+DogeLib takes no position on the activation of this rule.
+
+The header of a merge-mined block carries an auxiliary proof of work (AuxPoW).
+The AuxPoW holds a parent block header, a transaction of the parent block, and two Merkle branches.
+The *coinbase branch* connects that transaction to the Merkle root of the parent header.
+The *chain branch* connects the hash of the Dogecoin block to a root in the script of that transaction.
+Core rejects a chain branch of more than 30 hashes, and it has no bound for the coinbase branch (SOURCES.md, D55, line 90).
+
+### The premise is a statement about the baseline
+
+The rule has a premise: the baseline accepts a coinbase branch of every length.
+A premise about the baseline can be a theorem about the baseline, with no content of the proposal.
+`AuxPow.check_pad` is that theorem ([what the check does not bound](soundness/headers.md#what-the-check-does-not-bound)).
+Take a payload that `AuxPow.check` accepts, and add hashes at the end of its coinbase branch.
+Set the Merkle root of its parent header to the fold along the longer branch.
+`AuxPow.check` accepts the changed payload.
+
+The theorem also shows its own limit.
+The changed Merkle root changes the scrypt digest of the parent header, and Core tests that digest before the check.
+So the theorem is about `AuxPow.check`, and not about the acceptance of a header by a node.
+
+### The activities
+
+**A proof for every block.** `auxPowCoinbaseBranchBound_softFork` states the soft-fork claim at the level of one block.
+`auxPowCoinbaseBranchBound_eq` states the result of the active revision on every block.
+When the checks before `ConnectBlock` pass and the hash is not the genesis hash, the revision rejects a block whose coinbase branch has more than 30 hashes.
+On every other block it is the baseline.
+
+Both witnesses are made blocks at height 371,337, the first height where a mainnet header can carry an AuxPoW.
+Neither is a block of mainnet:
+
+| Block | Coinbase branch | Baseline, `fCheckPOW` false | Active revision | `AuxPow.check` on its AuxPoW |
+| --- | ---: | --- | --- | --- |
+| `branchBlock 31` | 31 hashes | Accepted | Rejected: `RevisionError.coinbaseBranchTooLong 31` | Accepted |
+| `branchBlock 30` | 30 hashes | Accepted | Accepted | Accepted |
+
+**The limit of a witness.** The kernel computes no scrypt digest, so both witnesses have `fCheckPOW` false.
+With that flag false, `validateBlock` does not run the header check, and it accepts a block whose header has any AuxPoW.
+So the first row shows a strict restriction of that baseline alone.
+It does not show that the rule rejects a header that a node at the pin accepts.
+
+The record divides the strictness evidence into three parts for this reason (section 6.6):
+
+1. A rule-level statement: `AuxPow.check` accepts the AuxPoW of each witness, with the hash and the chain ID of its header. It is the last column of the table. The kernel evaluates the check once, on the payload with an empty branch, and `AuxPow.check_pad` gives it for 30 and for 31 hashes.
+2. The block-level witness with `fCheckPOW` false: the first three columns.
+3. A mined block, whose parent header has a scrypt digest that meets the target. The compiled code and the Core harness judge it with both flags true. The library does not have this part yet: the mined block comes in [stage 3 of design record 0018](design/0018-auxpow-coinbase-branch-bound.md#stage-3-the-executable-the-mined-block-the-count-tool-and-the-run-in-ci).
+
+No theorem joins the three parts, because no theorem evaluates scrypt.
+A reader who needs the claim "a node at the pin accepts a header that the rule rejects" needs part 3.
+
+**A property that a user wants.** A user of this rule is a client that checks headers on its own index.
+`auxPowCoinbaseBranchBound_path_checked` gives such a client a result for a path that its call of the revised sequence added.
+Each header at an active height has no AuxPoW or a coinbase branch of at most 30 hashes.
+`auxPowCoinbaseBranchBound_path_folds` adds that the two branches of each such AuxPoW have at most 60 hashes together.
+
+A first reading of the rule can miss what the client does not get.
+"A long branch is invalid" does not give "a long branch costs no work".
+On both paths the test runs after `AuxPow.check`, so a header with a long branch is folded before the rule rejects it.
+The bound of 60 holds for an accepted header, and the theorems bound no work of a rejected call ([what the revision gives on each path](soundness/headers.md#what-auxpowcoinbasebranchbound-gives-on-each-path)).
+`checkBounded` states the other place of the test, before the two folds, and `checkBounded_eq_ok_iff` shows that both places accept the same payloads.
+
+**A comparison.** No Core behaviour exists for the rule, so no comparison with Core supports a verdict of the revision.
+The known answers are eight made headers with verdicts that come from the sentence of the rule, by hand:
+
+```bash
+lake test
+```
+
+```text
+Proposals AuxPowCoinbaseBranchBound: 8 made headers, 0 failures
+```
+
+They run the test alone, for both values of `active` and on both paths.
+The headers are not valid Dogecoin headers, and no case runs a header check.
+
+**A run on history.** Which headers of mainnet does the rule reject?
+The library cannot answer yet: it has no count of branch lengths, and the proposal executable does not name the revision.
+[ROADMAP.md](../ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of those stages.
+
 ## A property that the baseline violates: the duplicate Merkle leaf
 
 The first question asks whether DogeLib agrees with Core.

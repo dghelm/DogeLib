@@ -4,8 +4,8 @@ This file states what the proposal-framework, block-level, index-level, example,
 See [SOUNDNESS.md](../../SOUNDNESS.md) for the trust model and Gaps A to D, and [docs/coverage/proposals.md](../coverage/proposals.md) for proposal coverage.
 
 - **Scope**: Script and block proposal frameworks, the public proposal `RelativeLockTime` (BIP 68, BIP 112, and BIP 113), the public proposal `No64ByteTransactions` (one rule of BIP 54), and the test-only examples `ExampleVersionVerify` and `ExampleFaultyLocktime`.
-- **Specification modules**: `DogeLib.Proposals.Framework.*`, `DogeLib.Proposals.RelativeLockTime` and `DogeLib.Proposals.No64ByteTransactions`. The examples are `ProposalExamples.ExampleVersionVerify` and `ProposalExamples.ExampleFaultyLocktime`, in the test-only `ProposalExamples` library under `tests/`.
-- **Proof modules**: `DogeLib.Proposals.Framework.Proofs`, `DogeLib.Proposals.RelativeLockTime.Proofs` and `DogeLib.Proposals.No64ByteTransactions.Proofs` (under `DogeLib.Proposals.Proofs`), and `ProposalExamples.ExampleVersionVerify.Proofs` and `ProposalExamples.ExampleFaultyLocktime.Proofs` (under `ProposalExamples.Proofs`).
+- **Specification modules**: `DogeLib.Proposals.Framework.*`, `DogeLib.Proposals.RelativeLockTime`, `DogeLib.Proposals.No64ByteTransactions` and `DogeLib.Proposals.AuxPowCoinbaseBranchBound`. The examples are `ProposalExamples.ExampleVersionVerify` and `ProposalExamples.ExampleFaultyLocktime`, in the test-only `ProposalExamples` library under `tests/`.
+- **Proof modules**: `DogeLib.Proposals.Framework.Proofs`, `DogeLib.Proposals.RelativeLockTime.Proofs`, `DogeLib.Proposals.No64ByteTransactions.Proofs` and `DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs` (under `DogeLib.Proposals.Proofs`), and `ProposalExamples.ExampleVersionVerify.Proofs` and `ProposalExamples.ExampleFaultyLocktime.Proofs` (under `ProposalExamples.Proofs`).
 - **Checks of the examples**: The production declaration check does not load `ProposalExamples`. The test declaration check (`lake exe check-decls --scope ProposalExamples ...`, [AGENTS.md](../../AGENTS.md#checks)) checks the axioms of every declaration of the examples. The kernel replay replays each module of `ProposalExamples` in a second run (`scripts/replay.sh tests/ProposalExamples`), on each push to `main` and every week.
 - **Key boundaries**: The proposal theorems are claims about Script, one block, or the connection of a list of blocks (`connectChainWith_restricts`), all on supplied state.
   None is a network-level soft-fork, fork-choice, or liveness proof.
@@ -426,9 +426,15 @@ No public document states the rule for Dogecoin, and Core at the pin has no code
 So no comparison with Core supports a verdict of the revision, and its rejection has no reject reason of Core.
 DogeLib takes no position on the activation of this rule.
 
-The proposal is partial.
-It has stage 1 of the record: the rule, the rule-level theorems, and three block-level theorems.
-It has no soft-fork theorem, no witness and no index-level theorem of the revision.
+The library has stages 1 and 2 of the record: the rule and its theorems.
+Each theorem has one of three labels (design record 0018, section 8):
+
+- *Rule-level*: about `AuxPow.check`, `checkBounded` or the test, for one AuxPoW or one header.
+- *Block-level*: about `validateBlock` for one block on a supplied coin set and view, for mainnet rules.
+- *Index-level*: about one call of `revisedStep` or of `revisedSequence` on a supplied header index.
+
+No theorem is a claim about the network, and none says anything about fork choice, convergence or liveness.
+The proposal executable does not name the revision, and no mined block, count of branch lengths or run on mainnet history exists.
 
 What the theorems establish:
 
@@ -436,34 +442,65 @@ What the theorems establish:
 - **Rule-level.** `AuxPow.check` does not bound the coinbase branch (`AuxPow.check_pad`, in the baseline proof library). Take an accepted payload, and add hashes at the end of that branch. Set the Merkle root of its parent header to the fold along the longer branch. The payload stays accepted.
 - **Rule-level.** For a header that the test with `active` true accepts, and whose AuxPoW `AuxPow.check` accepts, the two branches have at most 60 hashes together (`branchTest_folds_le`).
 - **Rule-level.** `checkBounded`, which has the test inside the check and before the two folds, accepts exactly what `AuxPow.check` and the bound accept (`checkBounded_eq_ok_iff`, `checkBounded_inactive_eq_ok_iff`). When tests 1 to 3 pass, a long coinbase branch gets the error of the rule (`checkBounded_long`).
-- **Block-level.** With `active` false, the revision equals the embedded result of `validateBlock` (`auxPowCoinbaseBranchBound_inactive_eq`).
+- **Block-level.** With `active` false, the revision equals the embedded result of `validateBlock` (`auxPowCoinbaseBranchBound_inactive_eq`). Where an activation is inactive on mainnet at the height of the block, the same holds for `validateBlockWith` (`auxPowCoinbaseBranchBound_activation`).
 - **Block-level.** If the revision accepts a block, `validateBlock` accepts it with the same result (`auxPowCoinbaseBranchBound_restricts`).
 - **Block-level.** Let the active revision accept a block whose hash is not the mainnet genesis hash. Then its header has no AuxPoW or a coinbase branch of at most 30 hashes (`auxPowCoinbaseBranchBound_enforced`).
+- **Block-level.** The whole active revision has three cases, for every context (`auxPowCoinbaseBranchBound_eq`). If a check before `ConnectBlock` fails, or the block has the mainnet genesis hash, the revision is the embedded result of `validateBlock`. If the checks pass, the hash is another one and the coinbase branch has more than 30 hashes, the revision rejects with `coinbaseBranchTooLong` and the length. On a header with no AuxPoW or a branch of at most 30 hashes, the revision is the embedded result of `validateBlock` (`auxPowCoinbaseBranchBound_eq_of_untouched`).
+- **Block-level.** The revision is a soft fork of `validateBlock` in the sense of the framework's `SoftFork` (`auxPowCoinbaseBranchBound_softFork`). Its strictness witness is the made block `branchBlock 31`, and its use witness is `branchBlock 30` (`auxPowCoinbaseBranchBound_strict`, `auxPowCoinbaseBranchBound_use`).
+- **Index-level.** With no activation height on the network of the context, the revised step and the revised sequence equal the embedded baseline results (`auxPowCoinbaseBranchBound_step_inactive`, `auxPowCoinbaseBranchBound_sequence_inactive`).
+- **Index-level.** If the revised sequence succeeds on a list, `processNewBlockHeaders` succeeds on it with the same index and the same last hash (`auxPowCoinbaseBranchBound_sequence_restricts`).
+- **Index-level.** The revised step is the baseline step, with one exception (`auxPowCoinbaseBranchBound_step_eq`). The baseline step adds an entry at an active height, and the coinbase branch has more than 30 hashes. There the step rejects with the rule and returns the input index.
+- **Index-level.** Take the setting `LinearSetting` of `process_path_checked`, and let the revised sequence succeed on a path. Then the conclusion of `process_path_checked` holds for each header. Also each header at an active height has no AuxPoW or a coinbase branch of at most 30 hashes (`auxPowCoinbaseBranchBound_path_checked`). The two branches of each AuxPoW at an active height have at most 60 hashes together (`auxPowCoinbaseBranchBound_path_folds`).
+
+### The witnesses of `AuxPowCoinbaseBranchBound` and the flag `fCheckPOW`
+
+Both witnesses are made blocks at height 371,337 on a made view, with `fCheckPOW` false and `fCheckMerkleRoot` true.
+Neither is a block of mainnet.
+The kernel computes no scrypt digest, so no witness can have `fCheckPOW` true.
+
+With `fCheckPOW` false, `validateBlock` does not run `checkBlockHeader`, and so it runs no test of the AuxPoW.
+It then accepts a block whose header has any AuxPoW.
+So the strictness witness shows a strict restriction of that baseline alone.
+It does not show that the rule rejects a header that a node at the pin accepts (design record 0018, section 6.6).
+
+The strictness evidence of the record has three parts, and the library has two of them:
+
+1. Each witness states that `AuxPow.check` accepts the AuxPoW of its block, with the hash and the chain ID of the header and `fStrictChainId` true. The kernel evaluates the check on the payload with an empty coinbase branch, and `AuxPow.check_pad` gives it for 30 and for 31 hashes (`branchAux_check`).
+2. The block-level witness with `fCheckPOW` false: `auxPowCoinbaseBranchBound_strict`.
+3. A mined block, whose parent header has a scrypt digest that meets the target, as a compiled known answer with both flags true. It is not implemented.
+
+No theorem joins the parts, because no theorem evaluates scrypt.
 
 ### Hypotheses of `AuxPowCoinbaseBranchBound`
 
 | Hypothesis | Used by | Where it is enforced |
 | --- | --- | --- |
-| `AuxPow.check` accepts the AuxPoW. | `AuxPow.check_pad`, `branchTest_folds_le` | Core's `CheckAuxPowProofOfWork` (D6, lines 118 to 122), under `fCheckPOW`. On the header index, step 2 of `AcceptBlockHeader` (D33, lines 3224 and 3225). |
+| `AuxPow.check` accepts the AuxPoW. | `AuxPow.check_pad`, `branchTest_folds_le` | Core's `CheckAuxPowProofOfWork` (D6, lines 118 to 122), under `fCheckPOW`. On the header index, step 2 of `AcceptBlockHeader` (D33, lines 3224 and 3225). `auxPowCoinbaseBranchBound_path_folds` has no such hypothesis: it takes the fact from the `checkBlockHeader` clause of the path. |
 | The longer branch has fewer than 2^64 hashes. | `AuxPow.check_pad` | The type `CountedList` of the branch, which requires that bound. Core's reader accepts a count of at most `MAX_SIZE`, 33,554,432 (D1, lines 26 and 271 to 272), and `CountedList.decodeBounded_eq_ok_iff` gives that bound for a branch that the reader returns. A branch within the bound of the reader is within the bound of the type (`AuxPow.check_pad_of_le_maxSize`). The caller establishes the bound for the whole longer branch. |
 | Tests 1 to 3 of `AuxPow.check` pass. | `checkBounded_long` | The same call of `CheckAuxPowProofOfWork`. The hypothesis says that the run reaches the added test. |
-| The hash of the block is not the mainnet genesis hash. | `validateBlockWithActive_ok_e6`, `auxPowCoinbaseBranchBound_enforced` | `AcceptBlockHeader` skips its checks for that hash (D33, line 3212). A client that holds the header can compare the hash. |
-| The active revision accepted the block. | `auxPowCoinbaseBranchBound_enforced` | Not by any software at the pin. A network with the rule active would give it for a block of its chain, and no theorem of DogeLib states that. |
+| The hash of the block is not the mainnet genesis hash. | `validateBlockWithActive_ok_e6`, `auxPowCoinbaseBranchBound_enforced`, case 2 of `auxPowCoinbaseBranchBound_eq` | `AcceptBlockHeader` skips its checks for that hash (D33, line 3212). A client that holds the header can compare the hash. |
+| The setting `LinearSetting`. | `auxPowCoinbaseBranchBound_path_checked`, `auxPowCoinbaseBranchBound_path_folds` | As for `process_path_checked` ([a header path above an entry](headers.md#a-header-path-above-an-entry)). The caller establishes it for its own index. |
+| The active revision accepted the block, or the revised sequence accepted the path. | `auxPowCoinbaseBranchBound_enforced`, `auxPowCoinbaseBranchBound_path_checked`, `auxPowCoinbaseBranchBound_path_folds` | Not by any software at the pin. A network with the rule active would give it for a block of its chain, and no theorem of DogeLib states that. A client gives it for its own call of the revised sequence. |
+| The domain of design record 0010, section 3. | Every block-level theorem | As in that record ([block validity](blocks.md)). The revision adds no sum of amounts. |
 
 ### What the theorems of `AuxPowCoinbaseBranchBound` do not establish
 
-- That the rule bounds the work of every header. On both paths the test runs after the baseline header checks. So `AuxPow.check` folds the whole coinbase branch of a header before the rule rejects it. `branchTest_folds_le` holds only for a header that the check and the test both accept.
-- A count of steps or a cost. `branchTest_folds_le` bounds two list lengths. The read of the header, the transaction ID, the search of the script and the scrypt digest are outside it.
-- That the rule rejects a header that a node at the pin accepts. `AuxPow.check_pad` is about `AuxPow.check` alone: the changed Merkle root changes the scrypt digest of the parent header, and no theorem evaluates scrypt. The revision has no witness yet.
+- That the rule bounds the work of every header. On both paths the test runs after the baseline header checks. So `AuxPow.check` folds the whole coinbase branch of a header before the rule rejects it. `branchTest_folds_le` and `auxPowCoinbaseBranchBound_path_folds` hold only for a header that the check and the test both accept.
+- A count of steps or a cost. The two theorems bound two list lengths. The read of the header, the transaction ID, the search of the script and the scrypt digest are outside them.
+- That the rule rejects a header that a node at the pin accepts. Both witnesses have `fCheckPOW` false, and no theorem evaluates scrypt (the section above).
 - That one baseline serves both values of `fCheckPOW`. With `fCheckPOW` false, `validateBlock` runs no test of the AuxPoW, and the revision runs its test for both values of the flag. So the two baselines of `auxPowCoinbaseBranchBound_restricts` differ.
-- A soft-fork statement. `auxPowCoinbaseBranchBound_softFork` and the exact form `auxPowCoinbaseBranchBound_eq` are not proved.
-- A result about a path of headers under the revision. The framework theorem `process_path_checked_with` exists, and its instance for the revision is not proved.
+- Anything about a header whose hash the index holds. The index holds the 80 bytes of each entry, and not its AuxPoW. Such a header gets no test, and `LinearSetting.unknown` excludes it from the path theorems.
+- Anything about an AuxPoW other than the one of the call. The path theorems are about the header values that the caller passed. A later reader of the index learns nothing about an AuxPoW that it gets from another place.
+- Anything about the entries of the input index. They are hypotheses. The path theorems do not show that `tip` is a block of any chain, or that its height is right. So they do not show that the activation height was compared with the right height.
+- A bound on the work of a rejected call. A header that the revised sequence rejects can have a coinbase branch of any length that the reader accepts.
+- That a header with enough work shows that a node with the rule accepted its block (design record 0015, section 7).
 - That any software enforces the rule. A Dogecoin implementation of the rule can have the test at another place and with another error.
 - A statement about a block below an activation height, where the revision is inactive and refuses no header.
-- That no header of mainnet has a coinbase branch of more than 30 hashes. No count and no run exists yet.
+- That no header of mainnet has a coinbase branch of more than 30 hashes. No count and no run exists.
 - A property of the network, of fork choice, of convergence or of liveness.
 
 The theorems add no axiom and no trust assumption.
+By `#print axioms` with Lean `v4.36.0`, each block-level and index-level theorem that this section names depends on `propext`, `Classical.choice` and `Quot.sound`, and on no other axiom.
 
 ## Proposed revisions: `No64ByteTransactions`
 

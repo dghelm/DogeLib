@@ -23,8 +23,8 @@ DogeLib is a specification library. This module does not argue for or against th
 ## Coverage of this module
 
 The module has the rule, the revision on the block path and on the index path, and `checkBounded`.
-The theorems of design record 0018, section 9.2, and three theorems of its section 9.3 are in `DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs`.
-The other theorems of sections 9.3 and 9.4 are not proved yet, so the proposal is partial.
+The theorems of design record 0018, sections 9.2 to 9.4, are in `DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs`.
+The proposal executable does not name the revision, and no mined block, count of branch lengths or run on mainnet history exists.
 
 ## The rule
 
@@ -78,10 +78,11 @@ The rejection has no reject reason, DoS score or reject code of Core, because Co
 
 ## Labels
 
-The theorems of `DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs` are rule-level or block-level.
+The theorems of `DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs` are rule-level, block-level or index-level.
 A rule-level theorem is about `AuxPow.check`, `checkBounded` or the test, for one AuxPoW or one header.
 A block-level theorem is about `validateBlock` for one block on a supplied coin set and view.
-Neither is a claim about the network, and neither says anything about fork choice, convergence or liveness.
+An index-level theorem is about one call of `revisedStep` or of `revisedSequence` on a supplied index.
+None is a claim about the network, and none says anything about fork choice, convergence or liveness.
 -/
 
 @[expose] public section

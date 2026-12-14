@@ -627,7 +627,8 @@ A script fixes every byte of the block except the nonce of the parent header:
 - The coinbase branch is a fixed list of 31 hashes, or of 30 hashes for the second block. The Merkle root of the parent header is the fold of the parent coinbase along it.
 - The parent header has another chain ID than `0x62`. The script searches its nonce until the scrypt digest of its 80 bytes meets the target of the block.
 
-The made view has target values at the proof-of-work limit of mainnet, `0x1e0ffff0`, and times that keep the required target there.
+The made view has the target value `0x1e0ffff0`, the `nBits` of the mainnet genesis block, and times that keep the required target there.
+*Erratum of 2026-12-14, with stage 2: the first form of this sentence called `0x1e0ffff0` the proof-of-work limit of mainnet. The compact form of that limit is `0x1e0fffff`. On a view with the target value `0x1e0ffff0` at height 371,336, `nextWorkRequired` gives `0x1e0ffff0` again only when the predecessor is 53 to 67 seconds after its parent. The rule, the places of the test and the stages do not change.*
 Stage 3 derives the view from the DigiShield rule and checks it with `work.next`.
 
 **Cost.**

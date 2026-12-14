@@ -253,9 +253,9 @@ DogeLib takes no position on the activation of this proposal.
 
 `DogeLib.Proposals.AuxPowCoinbaseBranchBound` is the proposed revision of [design record 0018](docs/design/0018-auxpow-coinbase-branch-bound.md): a block is invalid if the coinbase branch of its AuxPoW has more than 30 hashes.
 Its theorems are under `DogeLib/Proposals/AuxPowCoinbaseBranchBound/Proofs/`, and its known answers are in `tests/KnownAnswers/Proposals/AuxPowCoinbaseBranchBound.lean`.
-The library has stage 1 of the record. It is the rule, extension E6 of the block level, the header index with a test, the rule-level theorems and three block-level theorems.
+The library has stages 1 and 2 of the record. They are the rule, extension E6 of the block level, the header index with a test, the rule-level theorems, the block-level soft-fork theorem and the index-level theorems.
 
-The proposal is partial, and [ROADMAP.md](ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the other stages.
+[ROADMAP.md](ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the other stages.
 `dogelib-proposal-oracle` does not name the revision yet.
 DogeLib takes no position on the activation of this proposal.
 

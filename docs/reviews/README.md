@@ -24,6 +24,11 @@ It reads a definition of the proposed revision `RelativeLockTime` against Core's
 The read of the rule of `No64ByteTransactions` (`size64.md`) is of 2026-12-11, at DogeLib `c580dc8`.
 Core has no code of that rule. The read compares the size test with Core's base serialization, and the rule with one sentence of BIP 54.
 
+One read is by GPT-6.1-Sol through Codex: the read of the rule of `AuxPowCoinbaseBranchBound` (`auxpowbranch.md`), of 2026-12-13, at DogeLib `af57c06`.
+Core has no code of that rule either. The read compares the test with the branch that Core stores.
+It compares the place of the test with design record 0018 and with Core's order of header checks.
+The reader line of that record names the model that the session ran, where the model's own line said GPT-6.
+
 Four reads (`sighash.md`, `readers.md`, `blockcheck.md` and `connect.md`) are by Gemini 4 through Antigravity, of 2026-12-09, at DogeLib `91f3b63`.
 They replace earlier Codex reads after [#173](https://github.com/dghelm/DogeLib/pull/173) and [#183](https://github.com/dghelm/DogeLib/pull/183) changed definitions in those scopes:
 
@@ -42,6 +47,7 @@ They replace earlier Codex reads after [#173](https://github.com/dghelm/DogeLib/
 | Coin set, `CheckTxInputs`, sigop cost, `ConnectBlock` and block validation | [connect.md](connect.md) | [briefs/connect.md](briefs/connect.md) | 3 domain boundaries |
 | Sequence locks of BIP 68, for the proposed revision `RelativeLockTime` | [sequencelocks.md](sequencelocks.md) | [briefs/sequencelocks.md](briefs/sequencelocks.md) | 1 documentation-only |
 | The size test and the rule of the proposed revision `No64ByteTransactions` | [size64.md](size64.md) | [briefs/size64.md](briefs/size64.md) | None |
+| The rule of the proposed revision `AuxPowCoinbaseBranchBound`, on the block path and on the header index | [auxpowbranch.md](auxpowbranch.md) | [briefs/auxpowbranch.md](briefs/auxpowbranch.md) | None |
 
 No read covers the chain composition of `DogeLib/Block/ValidateChain.lean`: `chainContext`, `validateChainStep` and `validateChain`.
 The scope of the connect read ends at `validateBlock`, which checks one block in a context that the caller supplies.

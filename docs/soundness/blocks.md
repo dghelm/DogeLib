@@ -728,9 +728,11 @@ So the theorems compare no state of the adapter with a state of the index. They 
 Conditions 3 and 8 give that on the index side (`versionBitsStateAt_notLockedIn`): with no signal and no supplied `LOCKED_IN` or `ACTIVE`, the walk gives neither.
 Condition 8 accepts each of `DEFINED`, `STARTED` and `FAILED`, also a state that is false for the chain.
 
-On a request with a short history at or after the CSV timeout, the adapter assumes `FAILED` ([below](#the-assumed-state-of-a-short-history)).
+On a request with a short history at or after the CSV timeout, the adapter assumes `FAILED` ([below](#the-assumed-state-of-a-short-history), PR 301).
+The conformance ranges F and H and the negative groups F-3464751 and H-5049002 are such requests.
 The index side has a value there only with a supplied state.
-The two sides then agree on the verdicts because the caller supplies a state of the kind that the assumption gives.
+The theorems hold for each supplied state that condition 8 accepts: each gives the same verdicts on both sides.
+That an inactive state is the state of Core there rests on the conditional assumption of PR 301.
 The theorems neither discharge nor test that assumption.
 No theorem relates the reported states to `versionBitsStateBounded` from a supplied start ([issue 303](https://github.com/dghelm/DogeLib/issues/303)).
 
@@ -742,12 +744,13 @@ The table uses the request families of [docs/conformance.md](../conformance.md).
 
 | Request | BIP34 ancestor (condition 6) | Covered |
 | --- | --- | --- |
-| Negative corpus, a block case with `check_pow` true and a predecessor at height 1,034,383 or below. Examples are the groups A-145002, B-371337, C-599001 and D-1034384 | `none`, or the hash of the tip itself | Yes, with an index of the headers of the supplied `chain` |
-| The same with a predecessor above 1,034,383, as in the groups F-3464751 and H-5049002 | An index down to height 1,034,383 | Only with that index, which no request holds |
-| Conformance ranges `short`, A, B, C and D, and the snapshot range S | `none` at the start. In D the run adds the entry at 1,034,383 | `adapterRun` on the same start and blocks. The requests use `blocks_file`, and no theorem covers that loop |
+| Negative corpus, a case with `check_pow` true and a predecessor at height 1,034,383 or below, whose `replace` does not change `chain`. Such a case is a control, a block mutation, or a state mutation of `coins` or of `adjusted_time`. Examples are in the groups A-145002, B-371337, C-599001 and D-1034384 | `none`, or the hash of the tip itself | Yes, with an index of the real headers of the entries of `chain`. The request holds no header and no hash, so the headers come from outside the request |
+| A case whose `replace` changes `chain` | | No. The first block names the real predecessor, and a changed entry is not the entry of a header that links to it, unless two headers have one hash. So no index meets condition 4 |
+| A case as in the first row with a predecessor above 1,034,383, as in the groups F-3464751 and H-5049002 | An index down to height 1,034,383 | Only with that index, which no request holds |
+| Conformance ranges `short`, A, B, C and D | `none` at the start. In D the run adds the entry at 1,034,383 | `adapterRun` on the same start and blocks. The requests use `blocks_file`, and no theorem covers that loop |
 | Conformance ranges E1, E2, F and H | An index down to height 1,034,383 | Only with that index, and then `adapterRun` alone |
 | A case with `check_pow` false | | No |
-| A request with `coins_file` | | No. The restricted run is `IO` code ([oracle](../oracle.md#coin-set-snapshots)) |
+| A request with `coins_file`, such as the snapshot range S | | No. The restricted run is `IO` code ([oracle](../oracle.md#coin-set-snapshots)) |
 
 For a tip far above height 1,034,383, a caller cannot build the index of condition 6 from the request.
 `chainContext` needs the entry at that height, and returns `bip34AncestorBelowAnchor` without it.

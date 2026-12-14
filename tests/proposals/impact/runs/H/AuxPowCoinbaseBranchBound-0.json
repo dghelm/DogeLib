@@ -42,7 +42,7 @@
   "range": "H",
   "recheck": {
     "changed_blocks": 0,
-    "command": "python3 -I scripts/impact_run.py check --range H --request build/impact/requests/corpus-H/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/H/AuxPowCoinbaseBranchBound-baseline-response.json --response build/impact/runs/H/AuxPowCoinbaseBranchBound-0/response.json --output build/impact/recheck/H/AuxPowCoinbaseBranchBound-0 build/bin-d79cd7a/dogelib-proposal-oracle",
+    "command": "python3 -I scripts/impact_run.py check --range H --request build/impact/requests/AuxPowCoinbaseBranchBound-0/corpus-H/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/H/AuxPowCoinbaseBranchBound-baseline-response.json --response build/impact/runs/H/AuxPowCoinbaseBranchBound-0/response.json --output build/impact/recheck/H/AuxPowCoinbaseBranchBound-0 build/bin-d79cd7a/dogelib-proposal-oracle",
     "summary": {
       "bytes": 971,
       "sha256": "8079b76981c5b891d1f3e025fd3170d35a889a04f23584eb7bfbbe929989c123"

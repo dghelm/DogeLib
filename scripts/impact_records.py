@@ -39,7 +39,9 @@ The runs of `AuxPowCoinbaseBranchBound` (design record 0018, stage 4) have the n
 `tests/proposals/auxpow-coinbase-branch-bound/`. They cover the ranges `C`, `D`, `E1`, `E2`, `F`
 and `H`. On `E1` and `E2` they have the request of the earlier runs, with its whole-set snapshot.
 On `C`, `D`, `F` and `H` they have the request of the corpus, as the runs of
-`No64ByteTransactions` have it. The baseline of each of the six runs is
+`No64ByteTransactions` have it. Their saved request is
+`requests/AuxPowCoinbaseBranchBound-0/corpus-<range>/request.json`, beside the saved request of the
+earlier runs, which names another blocks file. The baseline of each of the six runs is
 `runs/<range>/AuxPowCoinbaseBranchBound-baseline-response.json`, a response of `dogelib-oracle`
 of `BRANCH_BUILD` to the request of the run.
 
@@ -184,6 +186,10 @@ def from_corpus(range_name: str, run: str) -> bool:
 def request_relative(range_name: str, run: str) -> str:
     """The request of a run, relative to the root of the build directory's parent."""
     directory = f"corpus-{range_name}" if from_corpus(range_name, run) else range_name
+    if run == BRANCH_RUN and from_corpus(range_name, run):
+        # The runs of `No64ByteTransactions` have requests of the same names with other bytes: each
+        # saved request names the blocks file of the worktree of its own runs.
+        return f"build/impact/requests/{BRANCH_RUN}/{directory}/request.json"
     return f"build/impact/requests/{directory}/request.json"
 
 
@@ -742,6 +748,9 @@ def made_world(root: Path) -> tuple[Layout, Sources]:
             layout.request(range_name, SIZE_RUN).write_text(dump(requests[True]))
             layout.baseline(range_name, SIZE_RUN).parent.mkdir(parents=True, exist_ok=True)
             layout.baseline(range_name, SIZE_RUN).write_text(dump({"corpus baseline": range_name}))
+            if range_name in BRANCH_RANGES:
+                layout.request(range_name, BRANCH_RUN).parent.mkdir(parents=True)
+                layout.request(range_name, BRANCH_RUN).write_text(dump(requests[True]))
             release["ranges"].append({"name": range_name, "files": {
                 "request.json": file_entry(fetched / "request.json"), "blocks.bin": file_entry(fetched / "fixture" / "blocks.bin")}})
             expected = sources.corpus / "ranges" / range_name / "expected.jsonl"

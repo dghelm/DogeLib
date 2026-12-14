@@ -1389,8 +1389,10 @@ The `revised` verdicts have no Core comparison, because Core at the pin has no c
 `tests/proposals/impact/runs/<range>/AuxPowCoinbaseBranchBound-0.json` is the record of each run.
 `scripts/impact_records.py write --run AuxPowCoinbaseBranchBound-0` wrote the six records, and the 60 earlier records kept their bytes.
 `impact_run.py check` passed on each of the six saved responses.
-The saved requests of `C`, `D`, `F` and `H` hold the absolute path of a blocks file in the worktree of the runs, which no longer exists.
-So `impact_records.py --check --outputs` on these runs needs the corpus fetched at the recorded path.
+The saved requests of `C`, `D`, `F` and `H` are `build/impact/requests/AuxPowCoinbaseBranchBound-0/corpus-<range>/request.json`.
+They stand beside the saved requests of the runs of `No64ByteTransactions`, which have the same content with another blocks file.
+Each saved request holds the absolute path of its blocks file in the worktree of the runs.
+So `impact_records.py --check --outputs build/impact --run AuxPowCoinbaseBranchBound-0` needs the corpus fetched at the recorded path.
 The plain `--check` of CI needs no saved file.
 
 **Limits.**

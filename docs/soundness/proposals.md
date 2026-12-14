@@ -431,7 +431,8 @@ Each theorem has one of three labels (design record 0018, section 8):
 - *Index-level*: about one call of `revisedStep` or of `revisedSequence` on a supplied header index.
 
 No theorem is a claim about the network, and none says anything about fork choice, convergence or liveness.
-The proposal executable does not name the revision, and no mined block, count of branch lengths or run on mainnet history exists.
+The proposal executable names the revision ([the proposal executable](../oracle.md#the-proposal-executable)).
+No mined block exists, so no compiled check and no Core comparison judges a header with a long coinbase branch and a proof of work.
 
 What the theorems establish:
 
@@ -468,6 +469,11 @@ The strictness evidence of the record has three parts, and the library has two o
 
 No theorem joins the parts, because no theorem evaluates scrypt.
 
+The proposal executable runs the two witness blocks through the compiled code, with `check_pow` false, and gives the verdicts of the theorems.
+That check adds no proof of work: it has the limit of part 2.
+The counts of `scripts/auxpow_branch_counts.py` and the impact run of range B say that no header of those sets has a long coinbase branch.
+So they hold no header that could serve as part 3.
+
 ### Hypotheses of `AuxPowCoinbaseBranchBound`
 
 | Hypothesis | Used by | Where it is enforced |
@@ -493,7 +499,9 @@ No theorem joins the parts, because no theorem evaluates scrypt.
 - That a header with enough work shows that a node with the rule accepted its block (design record 0015, section 7).
 - That any software enforces the rule. A Dogecoin implementation of the rule can have the test at another place and with another error.
 - A statement about a block below an activation height, where the revision is inactive and refuses no header.
-- That no header of mainnet has a coinbase branch of more than 30 hashes. No count and no run exists.
+- That no header of mainnet has a coinbase branch of more than 30 hashes. The counts cover the three full-header fixtures and range B, 3,930 headers, and the impact run covers range B. They are a sample of the chain.
+- A result of compiled code or of Core for a header with a proof of work and a long coinbase branch. The mined blocks, the comparison of the premise in the Core harness and the comparison with a patched build are not implemented.
+- A compiled case of the index path with a header check. The known answers run the test alone, and the path theorems are the evidence for the place of the test.
 - A property of the network, of fork choice, of convergence or of liveness.
 
 The theorems add no axiom and no trust assumption.

@@ -4,8 +4,8 @@
 Usage: python3 -I scripts/test_impact.py <proposal-test-oracle>
 
 `proposal-test-oracle` is the test build of the proposal executable, which also names the two
-examples of the framework. Check 4 runs both examples and `RelativeLockTime` through it, and check 5
-runs `No64ByteTransactions`.
+examples of the framework. Check 4 runs both examples and `RelativeLockTime` through it, check 5
+runs `No64ByteTransactions`, and check 6 runs `AuxPowCoinbaseBranchBound`.
 
 It needs no Dogecoin Core and no download. The checks:
 
@@ -32,6 +32,11 @@ It needs no Dogecoin Core and no download. The checks:
    changes it from accepted to rejected, with the rule and the position of the spend. The run
    check passes with that list, and fails with the empty list. The same block with one byte more
    in the spend is no candidate and no changed block.
+6. `AuxPowCoinbaseBranchBound` (design record 0018, stage 3, exit condition 8), through the same
+   path: a made block whose header has an AuxPoW with a coinbase branch of 31 hashes.
+   scripts/auxpow_branch_counts.py lists the block, and the executable changes it from accepted to
+   rejected, with the rule and the length. The run check passes with that list, and fails with the
+   empty list. The same block with 30 hashes is no candidate and no changed block.
 
 Every made block is a range request with a `blocks_file` and a `coins_file`, so the scan reads it
 through `listing`, the code path of the ranges.
@@ -44,6 +49,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+import auxpow_branch_counts
+import auxpow_made_blocks
 import impact_candidates as cands
 import impact_run
 import replay_blocks
@@ -309,6 +316,67 @@ def size_run(directory: Path, proposal: str) -> None:
         check(False, f"size run size65: no block changes ({error})")
 
 
+def branch_run(directory: Path, proposal: str) -> None:
+    """A header with a coinbase branch of 31 hashes in a made block, through the snapshot path of the proposal executable.
+
+    scripts/auxpow_made_blocks.py builds the block at height 371,337 on its made view, with no proof
+    of work. The request has `check_pow` false, so the baseline accepts the block. The rule rejects
+    a coinbase branch of more than 30 hashes: 31 hashes change the block, and 30 hashes do not."""
+    name = auxpow_branch_counts.REVISION
+
+    def planted(label, length):
+        raw = auxpow_made_blocks.made_block(length)
+        blocks = directory / f"{label}.bin"
+        blocks.write_bytes(file_record(auxpow_made_blocks.HEIGHT, raw))
+        snapshot = directory / f"{label}.coins"
+        snapshot.write_bytes(snapshot_of([]))
+        request = snapshot_request(auxpow_made_blocks.request([raw]), blocks, snapshot)
+        return request, auxpow_branch_counts.listing(label, blocks, "range request")
+
+    request, listing = planted("branch31", 31)
+    check([(c["height"], c["coinbase_branch_length"]) for c in listing["candidates"]] ==
+          [(auxpow_made_blocks.HEIGHT, 31)] and listing["counts"]["coinbase_branch"] == {"31": 1},
+          "branch run branch31: the count lists the made block and the length 31")
+    listed = cands.entry(listing, name)
+    for activation, candidates, passes, what in ((0, listed, True, "a listed change"),
+                                                 (0, {"candidates": []}, False, "the same change without the list fails"),
+                                                 (None, {"candidates": []}, True, "case 1 with no activation height")):
+        revision = {"name": name, "variant": None, "activation_height": activation}
+        answer, _ = replay_blocks.run(proposal, {**request, "id": "made", "revision": revision},
+                                      directory / "response.json", 600)
+        try:
+            report = impact_run.check_response(answer, request, revision, candidates, None,
+                                               impact_run.requested_blocks(request))
+            changed = report["changed"]
+            good = passes and len(changed) == (1 if activation is not None else 0)
+            if good and changed:
+                good = (changed[0]["rule"], changed[0]["step"], changed[0]["revised"]) == \
+                    ("coinbase_branch_too_long", "headerTest", "rejected")
+            check(good, f"branch run branch31: {what}: {changed}")
+        except impact_run.ImpactError as error:
+            check(not passes, f"branch run branch31: {what} ({error})")
+    request, listing = planted("branch30", 30)
+    check(listing["candidates"] == [] and listing["counts"]["coinbase_branch"] == {"30": 1},
+          "branch run branch30: the count lists no candidate")
+    revision = {"name": name, "variant": None, "activation_height": 0}
+    answer, _ = replay_blocks.run(proposal, {**request, "id": "made", "revision": revision}, directory / "response.json", 600)
+    try:
+        report = impact_run.check_response(answer, request, revision, cands.entry(listing, name), None,
+                                           impact_run.requested_blocks(request))
+        check(report["changed_blocks"] == 0, "branch run branch30: no block changes")
+    except impact_run.ImpactError as error:
+        check(False, f"branch run branch30: no block changes ({error})")
+    # A candidate that the revision accepts fails the run check: the list of 31 hashes with the block of 30.
+    listed = {"candidates": [{"height": auxpow_made_blocks.HEIGHT,
+                              "expected": {"verdict": "rejected", "step": "headerTest",
+                                           "rule": "coinbase_branch_too_long", "coinbase_branch_length": 31}}]}
+    try:
+        impact_run.check_response(answer, request, revision, listed, None, impact_run.requested_blocks(request))
+        check(False, "branch run branch30: a candidate that the revision accepts fails")
+    except impact_run.ImpactError:
+        check(True, "branch run branch30: a candidate that the revision accepts fails")
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__.split("\n\n")[1])
@@ -320,6 +388,7 @@ def main() -> int:
         tracked_check(directory)
         proposal_run(directory, sys.argv[1])
         size_run(directory, sys.argv[1])
+        branch_run(directory, sys.argv[1])
     if failures:
         print(f"{len(failures)} failure(s)")
         return 1

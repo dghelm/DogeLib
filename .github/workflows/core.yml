@@ -25,7 +25,7 @@ env:
   # Dogecoin Core v1.14.9, the commit that SOURCES.md pins.
   CORE_PIN: e0a1c157791544e818c901bd9341896965afbf9d
 
-# The checks run in seven jobs at the same time, each on its own runner. Each
+# The checks run in eight jobs at the same time, each on its own runner. Each
 # job builds the oracle. The jobs compare, third-ranges, csv-forced, impact and
 # size-impact build the harness from the shared cache.
 jobs:
@@ -324,6 +324,48 @@ jobs:
           python3 -I scripts/impact_run.py request --range short --fixture build/mainnet-blocks/genesis-10000 --harness build/core-harness/core-oracle --output build/impact/requests/short
           python3 -I scripts/size64_candidates.py --range short --request build/impact/requests/short/request.json --check
           time python3 -I scripts/impact_run.py run --range short --request build/impact/requests/short/request.json --revision No64ByteTransactions --activation 0 --output build/impact/runs/short/No64ByteTransactions-0 .lake/build/bin/dogelib-proposal-oracle
+
+  # Design record 0018, stage 3, exit condition 7: the proposed revision
+  # AuxPowCoinbaseBranchBound on range B of the conformance corpus, heights
+  # 370,337 to 372,336, which holds the first mainnet headers with an AuxPoW.
+  # The job builds no harness. The oracle first answers the range request, and
+  # its results must equal the committed expected results of the corpus. The
+  # run of the proposal executable then takes that response as its baseline.
+  # On a development machine the two runs took about 6 and 7 minutes on one
+  # core.
+  branch-impact:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/core-setup
+        with:
+          harness: false
+
+      - name: fetch range B of the corpus
+        run: time python3 -I scripts/conformance.py fetch B
+
+      - name: proposal oracle
+        run: lake build dogelib-proposal-oracle
+
+      # The committed list of range B is the list that the count tool computes
+      # from the blocks, without DogeLib code. It has no candidate.
+      - name: branch count of range B
+        run: |
+          python3 -I scripts/impact_run.py request --range B --corpus build/conformance/B --output build/impact/requests/corpus-B
+          python3 -I scripts/auxpow_branch_counts.py --range B --request build/impact/requests/corpus-B/request.json --check
+
+      - name: baseline response of range B
+        run: |
+          time python3 -I scripts/range_results.py --range B --request build/conformance/B/request.json --blocks build/conformance/B/fixture/blocks.bin --output build/conformance/B/results.jsonl --keep build/impact/runs/B/baseline .lake/build/bin/dogelib-oracle
+          python3 -I scripts/check_range_results.py build/conformance/B/results.jsonl tests/conformance/ranges/B/expected.jsonl
+
+      # AuxPowCoinbaseBranchBound active from height 0. Every changed block
+      # must be a candidate, and the list is empty, so no block may change.
+      - name: branch bound impact run, range B
+        run: time python3 -I scripts/impact_run.py run --range B --request build/impact/requests/corpus-B/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/B/baseline/range-response.json --output build/impact/runs/B/AuxPowCoinbaseBranchBound-0 .lake/build/bin/dogelib-proposal-oracle
 
   # Design record 0011, stage 5, exit condition 5: the oracle runs two ranges
   # of the conformance corpus from the released assets, and the checker

@@ -194,7 +194,7 @@ Adoption of the record establishes no result.
 | --- | --- | --- |
 | 1 | Extension E6 of the block level, the index path with a test, the rule, the rule-level theorems, and the inactive equality, the restriction and `auxPowCoinbaseBranchBound_enforced` | Implemented ([coverage](docs/coverage/proposals.md#proposed-revision-auxpowcoinbasebranchbound)) |
 | 2 | The block-level soft fork with its two witnesses, and the index-level targets | Implemented: `auxPowCoinbaseBranchBound_softFork`, `auxPowCoinbaseBranchBound_eq`, `auxPowCoinbaseBranchBound_path_checked`, `auxPowCoinbaseBranchBound_path_folds`. Both witnesses are made blocks with `fCheckPOW` false. A model read of the rule is recorded ([docs/reviews/auxpowbranch.md](docs/reviews/auxpowbranch.md)) |
-| 3 | The proposal executable, the mined blocks, the patched build of the Core harness, the count tool and the run of range B in CI | Not started |
+| 3 | The proposal executable, the mined blocks, the patched build of the Core harness, the count tool and the run of range B in CI | Partly implemented. `dogelib-proposal-oracle` names the revision, and its gate runs the two made witness blocks. `scripts/auxpow_branch_counts.py` gives the counts of the three full-header fixtures and of range B, and `lake test` runs the rule on each fixture header. The impact run of range B is in CI, with no candidate and no changed block. Not implemented: the mined blocks, the comparison of the premise in the Core harness, the comparison with a patched build of the harness, and the compiled cases of the index path |
 | 4 | The recorded runs and the counts | Not started |
 
 ### Unscheduled

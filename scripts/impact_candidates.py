@@ -58,6 +58,9 @@ range, and scripts/impact_run.py refuses a list that is not committed.
 record 0017, section 10.3). This script writes no list of that revision. `list_path`, `load` and
 `entry` take the revision of a run: for `No64ByteTransactions` they give the file of that
 directory, and for each other revision the path and the list of this script.
+The proposed revision `AuxPowCoinbaseBranchBound` has its lists in
+`tests/proposals/auxpow-coinbase-branch-bound/`, which scripts/auxpow_branch_counts.py writes
+(design record 0018, section 10.4). The three functions give the file of that directory for it.
 """
 
 import argparse
@@ -70,6 +73,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import fetch_blocks
+import auxpow_branch_counts
 import size64_candidates
 from oracle_block_check import split_block
 
@@ -376,18 +380,25 @@ def text_of(value: dict) -> str:
     return json.dumps(value, indent=2, sort_keys=True) + "\n"
 
 
+# The revisions whose lists another script writes: the module, and the error of its loader.
+OWN_LISTS = {size64_candidates.REVISION: (size64_candidates, size64_candidates.SizeError),
+             auxpow_branch_counts.REVISION: (auxpow_branch_counts, auxpow_branch_counts.CountError)}
+
+
 def own_lists(revision: str | None) -> bool:
-    """Whether the lists of the revision are those of scripts/size64_candidates.py."""
-    return revision == size64_candidates.REVISION
+    """Whether the lists of the revision are those of scripts/size64_candidates.py or scripts/auxpow_branch_counts.py."""
+    return revision in OWN_LISTS
 
 
 def list_path(name: str, lists: Path | None = None, revision: str | None = None) -> Path:
     """The candidate list of the range `name` for a run of `revision`.
 
     Without `lists`, the directory is the one of the revision: `tests/proposals/no-64-byte-transactions`
-    for `No64ByteTransactions`, and `tests/proposals/impact` for each other revision and for no revision."""
+    for `No64ByteTransactions`, `tests/proposals/auxpow-coinbase-branch-bound` for
+    `AuxPowCoinbaseBranchBound`, and `tests/proposals/impact` for each other revision and for no revision."""
     if own_lists(revision):
-        return size64_candidates.list_path(name, size64_candidates.LISTS if lists is None else lists)
+        module = OWN_LISTS[revision][0]
+        return module.list_path(name, module.LISTS if lists is None else lists)
     return (LISTS if lists is None else lists) / f"{name}.json"
 
 
@@ -395,9 +406,10 @@ def load(name: str, lists: Path | None = None, revision: str | None = None) -> d
     """The list at `list_path`, after the check of its format."""
     path = list_path(name, lists, revision)
     if own_lists(revision):
+        module, error_type = OWN_LISTS[revision]
         try:
-            return size64_candidates.load(name, path.parent)
-        except size64_candidates.SizeError as error:
+            return module.load(name, path.parent)
+        except error_type as error:
             raise CandidateError(str(error)) from None
     value = json.loads(path.read_text())
     if value.get("format") != FORMAT or value.get("range") != name:

@@ -2,6 +2,7 @@ module
 
 public import DogeLib.Block.Exports.Validate
 public import DogeLib.Exports.Oracle
+public import DogeLib.Proposals.AuxPowCoinbaseBranchBound
 public import DogeLib.Proposals.Framework.Block
 public import DogeLib.Proposals.No64ByteTransactions
 public import DogeLib.Proposals.RelativeLockTime
@@ -32,7 +33,7 @@ The block record gains the object `revised`:
 | --- | --- |
 | `active` | Whether the revision is active at the height of the block. |
 | `verdict` | `accepted`, `rejected` or `unsupported`. |
-| `step` | For a rejection or an unsupported result, the name of the check: one of the five steps of `validateBlock`. A result of the transaction test of a revision has the step `ConnectBlock`. A rejection by a test of extension E5 has the step `blockTxTest`. |
+| `step` | For a rejection or an unsupported result, the name of the check: one of the five steps of `validateBlock`. A result of the transaction test of a revision has the step `ConnectBlock`. A rejection by a test of extension E5 has the step `blockTxTest`. A rejection by the test of extension E6 has the step `headerTest`. |
 | `reject_reason` | For a rejection, Core's reject reason. For a script failure, the bracket holds the text of the revision's error. A transaction that fails the sequence locks of `RelativeLockTime` has `bad-txns-nonfinal`. |
 | `dos`, `reject_code` | For a rejection, the denial-of-service score and the reject code. A script failure that is not mandatory has the score 0 and the code `0x40`, as in the baseline. |
 | `tx`, `input` | For a rejection that names them, the position of the transaction in the block and of the input in the transaction. A failure of the sequence locks names the transaction. |
@@ -40,7 +41,8 @@ The block record gains the object `revised`:
 | `mandatory` | For a script failure, false when the second run, without the flags that are not mandatory, accepts. |
 | `reason` | For an unsupported result, a text for the missing capability or the result outside the model. The three reasons of the sequence locks of `RelativeLockTime` are `RelativeLockTime: ancestorOutsideView`, `RelativeLockTime: coinAboveBlock` and `RelativeLockTime: heightOutOfDomain`. |
 | `changes_digest_hex` | For an acceptance, the digest of the coin changes of the revision's result. |
-| `rule` | Only in a `revised` object of `No64ByteTransactions`. For a rejection by the size rule, the text `size64`. Null otherwise. |
+| `rule` | Only in a `revised` object of `No64ByteTransactions` or of `AuxPowCoinbaseBranchBound`. For a rejection by the size rule, the text `size64`. For a rejection by the bound on the coinbase branch, the text `coinbase_branch_too_long`. Null otherwise. |
+| `coinbase_branch_length` | Only in a `revised` object of `AuxPowCoinbaseBranchBound`. For a rejection by the rule, the number of hashes of the coinbase branch of the AuxPoW of the header. Null otherwise. |
 
 A field that does not apply is null.
 An unsupported result is never a rejection. It says nothing about any verdict.
@@ -69,7 +71,7 @@ So a revision that reads the median time past of the view needs a view with that
 
 ## The revisions
 
-`dogelib-proposal-oracle` names two revisions, `RelativeLockTime` and `No64ByteTransactions`.
+`dogelib-proposal-oracle` names three revisions, `RelativeLockTime`, `No64ByteTransactions` and `AuxPowCoinbaseBranchBound`.
 
 `RelativeLockTime` is the revision of design record 0012, with its three rules: BIP 113, BIP 112 and BIP 68.
 For `block.validate`, the transaction test of the revision reads the view `chain` of the block.
@@ -84,6 +86,14 @@ For `block.contextual_check_body`, the `revised` object holds the result of the 
 A rejection by the rule has the step `blockTxTest`, the rule `size64` and, in `tx`, the position of the first transaction of 64 bytes.
 It has no reject reason, score or code, because Core at the pin has no code of the rule (design record 0017, decision 10).
 The test runs after the four checks before `ConnectBlock`, so a block that fails one of them has the result of that check.
+For `block.contextual_check_body`, the `revised` object has the baseline result, because that operation does not run the test.
+
+`AuxPowCoinbaseBranchBound` is the revision of design record 0018, with one rule: the coinbase branch of the AuxPoW of a header has at most 30 hashes.
+A rejection by the rule has the step `headerTest`, the rule `coinbase_branch_too_long` and, in `coinbase_branch_length`, the number of hashes of the branch.
+It has no reject reason, score or code, because Core at the pin has no code of the rule (design record 0018, section 6.2).
+The test runs after the four checks before `ConnectBlock`, for both values of `check_pow`, so a block that fails one of them has the result of that check.
+With `check_pow` true, those checks include `AuxPow.check`, which folds the whole coinbase branch before the rule rejects the header.
+A block with the hash of the mainnet genesis block gets no test.
 For `block.contextual_check_body`, the `revised` object has the baseline result, because that operation does not run the test.
 
 Every operation of this module takes the list of revisions as a parameter.
@@ -301,18 +311,51 @@ def no64ByteTransactionsFields :
       (connectFields ScriptError.description (reprStr : Unsupported → String)).scriptUnsupported u
     | e => (connectFields ScriptError.description (reprStr : Unsupported → String)).unsupported e
 
-/-- A hook whose `revised` object always has the field `rule`: null where the hook `hook` does not set it. -/
-def withRuleField (hook : BlockHook) : BlockHook := fun options ctx s b =>
+/-- A hook whose `revised` object always has the field `field`: null where the hook `hook` does not set it. -/
+def withNullField (field : String) (hook : BlockHook) : BlockHook := fun options ctx s b =>
   let revised := hook options ctx s b
-  match revised.getObjVal? "rule" with
+  match revised.getObjVal? field with
   | .ok _ => revised
-  | .error _ => revised.setObjVal! "rule" .null
+  | .error _ => revised.setObjVal! field .null
+
+/-- A hook whose `revised` object always has the field `rule`: null where the hook `hook` does not set it. -/
+def withRuleField (hook : BlockHook) : BlockHook := withNullField "rule" hook
+
+/-- `AuxPowCoinbaseBranchBound` as a revision of the executable, with `coreVerifier`. It reads no context. -/
+def auxPowCoinbaseBranchBoundRevision :
+    BlockRevision ScriptError Unsupported AuxPowCoinbaseBranchBound.ConnectRejection
+      AuxPowCoinbaseBranchBound.ConnectReason :=
+  AuxPowCoinbaseBranchBound.blockRevision coreVerifier
+
+/--
+The embedding of the results of `AuxPowCoinbaseBranchBound` into the failure fields of a `revised` object.
+A baseline result has the fields of `validateFields` and `connectFields`.
+A rejection by the rule has the step `headerTest`, the field `rule` with the text `coinbase_branch_too_long`, and the field `coinbase_branch_length` with the number of hashes.
+It has no reject reason, score or code (design record 0018, section 6.2).
+-/
+def auxPowCoinbaseBranchBoundFields :
+    ValidateEmbedding AuxPowCoinbaseBranchBound.ConnectRejection AuxPowCoinbaseBranchBound.ConnectReason Fields
+      Fields where
+  rejected := validateFields.rejected
+  unsupported := validateFields.unsupported
+  connect
+    | .inl (.script tx input mandatory e) =>
+      (connectFields ScriptError.description (reprStr : Unsupported → String)).script tx input mandatory e
+    | .inl e => (connectFields ScriptError.description (reprStr : Unsupported → String)).rejected e
+    | .inr (.coinbaseBranchTooLong length) =>
+      failureFields (some "headerTest") none none none none none none none ++
+        [("rule", .str "coinbase_branch_too_long"), ("coinbase_branch_length", natJson length)]
+  connectUnsupported
+    | .scriptUnsupported u =>
+      (connectFields ScriptError.description (reprStr : Unsupported → String)).scriptUnsupported u
+    | e => (connectFields ScriptError.description (reprStr : Unsupported → String)).unsupported e
 
 /--
 The revisions that a request to `dogelib-proposal-oracle` can name, with `coreVerifier`.
 `RelativeLockTime` is the revision of design record 0012, with the rules of BIP 113, BIP 112 and BIP 68.
 `No64ByteTransactions` is the revision of design record 0017, with the size rule.
-Neither has a variant.
+`AuxPowCoinbaseBranchBound` is the revision of design record 0018, with the bound on the coinbase branch of an AuxPoW.
+None of them has a variant.
 -/
 def revisions : List NamedRevision :=
   [⟨"RelativeLockTime", none,
@@ -321,7 +364,12 @@ def revisions : List NamedRevision :=
     ⟨"No64ByteTransactions", none,
       fun activation => withRuleField (revisedHookWith (fun _ => no64ByteTransactionsRevision)
         no64ByteTransactionsFields No64ByteTransactions.connectEmbedding activation),
-      revisedBody no64ByteTransactionsRevision noGuard⟩]
+      revisedBody no64ByteTransactionsRevision noGuard⟩,
+    ⟨"AuxPowCoinbaseBranchBound", none,
+      fun activation => withNullField "coinbase_branch_length" (withRuleField
+        (revisedHookWith (fun _ => auxPowCoinbaseBranchBoundRevision) auxPowCoinbaseBranchBoundFields
+          AuxPowCoinbaseBranchBound.connectEmbedding activation)),
+      revisedBody auxPowCoinbaseBranchBoundRevision noGuard⟩]
 
 /-- The activation with the height `height` on mainnet, and no activation on any other network. -/
 def mainnetActivation (height : Option Nat) : Activation :=

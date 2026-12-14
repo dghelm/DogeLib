@@ -579,9 +579,8 @@ The declaration check reports the first two.
 
 Each entry of the allowlist `scripts/check_lean_commands_allowlist.txt` pins one whole file by its SHA-256 and its number of findings, with a reason.
 Any edit to a listed file changes its digest, and the file then fails until a reviewer renews its entry.
-The allowlist has four entries, each with one finding.
+The allowlist has three entries, each with one finding.
 The `initialize` of `DogeLib.Proofs.TheoremTag` registers the attribute described below.
-The `elab` of `definition_value%` in `DogeLib.Proposals.Framework.Proofs.Block` returns the stored value of a definition as a term, and writes nothing.
 The tactic macros `narrow_widen` and `accept_cases` expand to fixed tactic blocks and to no command.
 
 The replay remains the check of what the modules store.

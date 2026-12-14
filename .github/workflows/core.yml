@@ -25,9 +25,9 @@ env:
   # Dogecoin Core v1.14.9, the commit that SOURCES.md pins.
   CORE_PIN: e0a1c157791544e818c901bd9341896965afbf9d
 
-# The checks run in eight jobs at the same time, each on its own runner. Each
-# job builds the oracle. The jobs compare, third-ranges, csv-forced, impact and
-# size-impact build the harness from the shared cache.
+# The checks run in nine jobs at the same time, each on its own runner. Each
+# job builds the oracle. The jobs compare, third-ranges, csv-forced, impact,
+# size-impact and branch-bound-patch build the harness from the shared cache.
 jobs:
   # The comparator's own failure paths. It needs the oracle, not the harness.
   self-test:
@@ -118,6 +118,14 @@ jobs:
             python3 -I scripts/test_campaign_triage.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle-trap build/core-harness/core-signer'
 
       # The harness keeps no adjusted time between requests.
+      # Design record 0018, section 10.2: the premise of the proposed revision
+      # AuxPowCoinbaseBranchBound. Core's code at the pin and the oracle accept
+      # the two mined AuxPoW blocks with both flags true, and one of them has a
+      # coinbase branch of 31 hashes.
+      - name: mined AuxPoW blocks in Core
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/compare_branch_bound.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle
+
       - name: harness state between requests
         if: ${{ !cancelled() }}
         run: python3 -I scripts/test_core_harness.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle
@@ -366,6 +374,35 @@ jobs:
       # must be a candidate, and the list is empty, so no block may change.
       - name: branch bound impact run, range B
         run: time python3 -I scripts/impact_run.py run --range B --request build/impact/requests/corpus-B/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/B/baseline/range-response.json --output build/impact/runs/B/AuxPowCoinbaseBranchBound-0 .lake/build/bin/dogelib-proposal-oracle
+
+  # Design record 0018, section 10.5, and stage 3, exit condition 3: a patched
+  # build of the harness as a second implementation of the proposed revision
+  # AuxPowCoinbaseBranchBound. It is not Core, and no other job uses it. The
+  # build with the option must leave the other programs of the harness with
+  # the SHA-256 that they had before it. The patched program and the proposal
+  # executable then judge two made blocks and the two mined blocks.
+  branch-bound-patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: ./.github/actions/core-setup
+
+      - name: proposal oracle
+        run: lake build dogelib-proposal-oracle
+
+      # The options of the shared build, and one more. The libraries of Core
+      # come from the build of the setup step.
+      - name: harness with the patch
+        run: |
+          (cd build/core-harness && sha256sum core-oracle core-oracle-trap core-oracle-planted-set core-signer > unpatched.sha256)
+          time JOBS=4 bash scripts/build_core_harness.sh --trap-overflow --planted-set-fault --branch-bound-patch core-src build/core-harness
+          (cd build/core-harness && sha256sum -c unpatched.sha256)
+
+      - name: patched harness and the revision
+        run: python3 -I scripts/compare_branch_bound.py --patched build/core-harness/core-oracle-branch-bound .lake/build/bin/dogelib-oracle build/core-harness/core-oracle .lake/build/bin/dogelib-proposal-oracle
 
   # Design record 0011, stage 5, exit condition 5: the oracle runs two ranges
   # of the conformance corpus from the released assets, and the checker

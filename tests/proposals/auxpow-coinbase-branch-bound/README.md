@@ -43,6 +43,8 @@ So the request keeps the eleven entries of the witness and appends entries down 
 The heights, the times and the target calculation of the witness do not change.
 The witness context gives the two version-bits states as inactive, and the request lets the program compute them from the appended entries.
 
+The directory `mined-blocks` holds two of those blocks with a mined parent header and another predecessor ([its README](mined-blocks/README.md)).
+
 ## What a count shows
 
 A count is a statement about the headers that the script read.

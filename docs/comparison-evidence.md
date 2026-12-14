@@ -1345,6 +1345,62 @@ Above height 155,000 the ranges are a sample of the chain, and the record predic
 A result says nothing about unconfirmed transactions, and an empty report is not a compatibility proof.
 The proof is `no64ByteTransactions_softFork` ([coverage](coverage/proposals.md#proposed-revision-no64bytetransactions)).
 
+## The mined AuxPoW blocks
+
+[Design record 0018](design/0018-auxpow-coinbase-branch-bound.md), sections 10.2 and 10.5, defines two comparisons for the proposed revision `AuxPowCoinbaseBranchBound`.
+They are separate claims, and `scripts/compare_branch_bound.py` runs both.
+
+The inputs are four made blocks at height 371,337, and none is a block of mainnet:
+
+- The two mined blocks of `tests/proposals/auxpow-coinbase-branch-bound/mined-blocks`. Their AuxPoW has a coinbase branch of 31 and of 30 hashes, and the scrypt digest of each parent header meets the target.
+- The two witness blocks of `scripts/auxpow_made_blocks.py`, with 31 and 30 hashes and no proof of work.
+
+### The premise: a Core comparison
+
+The rule has a premise about the pin: Core accepts a header whose AuxPoW has a coinbase branch of more than 30 hashes.
+The unpatched Core harness runs Core's own code at `e0a1c15`, so this part is a Core comparison.
+
+| Check | Result |
+| --- | --- |
+| `block.check_pow` on the full header of each mined block | Accepted by `dogelib-oracle` and by the harness |
+| `block.validate` on each mined block, with `check_pow` and `check_merkle_root` true | Accepted by both, with one response: the same hash, coin changes and set digest |
+
+The block with 31 hashes is the case of the premise.
+It is one header.
+The comparison does not show what Core does with another header, and `AuxPow.check_pad` states the general fact for `AuxPow.check` alone.
+
+### The revised rule: a comparison with another implementation
+
+`core-oracle-branch-bound` is the harness with one patched file of Core (`scripts/build_core_harness.sh --branch-bound-patch`, [the patched harness](core-harness.md#the-patched-harness)).
+It is not Core.
+The pin has no code of the rule, and one project wrote the patch and the Lean rule, so the patch is not an independent reading of the rule.
+No theorem relates the patch to the Lean definition.
+
+The patched program and `dogelib-proposal-oracle` get the four blocks through `block.validate`, the witness blocks with `check_pow` false and the mined blocks with both flags true:
+
+| Activation height | 31 hashes | 30 hashes |
+| --- | --- | --- |
+| None | Accepted by both. The response of the patched program equals the response of the unpatched harness | The same |
+| 0, and 371,337 | Rejected by both. The patched program gives `bad-auxpow-coinbase-branch-length` in `ContextualCheckBlockHeader`. The proposal executable gives the rule `coinbase_branch_too_long`, the step `headerTest` and the length 31 | Accepted by both |
+| 371,338, one above the block | Accepted by both | Accepted by both |
+
+The comparison fails on a planted fault of each side: the patched program with a later activation height, the proposal executable with no activation height, and a response with another reject reason, rule, length or verdict.
+The patched program resets its height after each request, also after a failed one.
+
+Each of the four blocks fails no test other than the rule, so the comparison does not depend on the order of the tests.
+The patch has its test in `ContextualCheckBlockHeader`, before `CheckBlock`, and the revision has it after the four checks before `ConnectBlock`.
+The two orders accept the same blocks, and they can report another error for a block that fails the rule and a later check.
+The comparison has no such block, and it covers the block path alone: it is not a comparison of the header index.
+
+An agreement does not show what a Dogecoin release with the rule would do.
+
+### The unpatched programs
+
+The option `--branch-bound-patch` must leave the other programs of the harness as they were.
+The gate builds the harness, takes the SHA-256 of `core-oracle`, `core-oracle-trap` and `core-signer`, builds again with the option in the same directory, and requires the same three digests.
+The check says that the option changes none of those programs.
+It does not say that two builds on two machines give the same bytes.
+
 ## Measurements for the rejection search
 
 Stage 0 of [design record 0013](design/0013-rejection-paths.md) measures five quantities before any generator exists (section 11).

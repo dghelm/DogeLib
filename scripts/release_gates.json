@@ -88,6 +88,9 @@
     "branch-count-self-test",
     "branch-count-of-the-full-header-fixtures",
     "branch-bound-impact-run-on-range-b",
+    "mined-auxpow-blocks",
+    "mined-auxpow-blocks-in-core",
+    "patched-harness-and-the-revision",
     "impact-run-records"
   ],
   "not_run": {

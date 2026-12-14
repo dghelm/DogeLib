@@ -432,7 +432,7 @@ Each theorem has one of three labels (design record 0018, section 8):
 
 No theorem is a claim about the network, and none says anything about fork choice, convergence or liveness.
 The proposal executable names the revision ([the proposal executable](../oracle.md#the-proposal-executable)).
-No mined block exists, so no compiled check and no Core comparison judges a header with a long coinbase branch and a proof of work.
+Two mined blocks give one case of a header with a long coinbase branch and a proof of work (the section on the witnesses below).
 
 What the theorems establish:
 
@@ -461,18 +461,24 @@ It then accepts a block whose header has any AuxPoW.
 So the strictness witness shows a strict restriction of that baseline alone.
 It does not show that the rule rejects a header that a node at the pin accepts (design record 0018, section 6.6).
 
-The strictness evidence of the record has three parts, and the library has two of them:
+The strictness evidence of the record has three parts:
 
 1. Each witness states that `AuxPow.check` accepts the AuxPoW of its block, with the hash and the chain ID of the header and `fStrictChainId` true. The kernel evaluates the check on the payload with an empty coinbase branch, and `AuxPow.check_pad` gives it for 30 and for 31 hashes (`branchAux_check`).
 2. The block-level witness with `fCheckPOW` false: `auxPowCoinbaseBranchBound_strict`.
-3. A mined block, whose parent header has a scrypt digest that meets the target, as a compiled known answer with both flags true. It is not implemented.
+3. A mined block with a coinbase branch of 31 hashes, whose parent header has a scrypt digest that meets the target (`tests/proposals/auxpow-coinbase-branch-bound/mined-blocks`). `lake test` runs it through the compiled code with both flags true: `checkBlockHeader` and `validateBlock` accept it, and the active revision rejects it with the length 31. The Core harness, with Core's code at the pin, accepts it too ([the mined AuxPoW blocks](../comparison-evidence.md#the-mined-auxpow-blocks)).
 
 No theorem joins the parts, because no theorem evaluates scrypt.
+Part 3 is test evidence for one header: compiled code, with the trust of Gap B of [SOUNDNESS.md](../../SOUNDNESS.md), and one comparison with Core.
+The mined block is not the witness block. It has another `hashPrevBlock` and another parent header, with the same view and the same recipe.
 
 The proposal executable runs the two witness blocks through the compiled code, with `check_pow` false, and gives the verdicts of the theorems.
 That check adds no proof of work: it has the limit of part 2.
 The counts of `scripts/auxpow_branch_counts.py` and the impact run of range B say that no header of those sets has a long coinbase branch.
-So they hold no header that could serve as part 3.
+So no header of mainnet in those sets could serve as part 3, and the mined block is a made block.
+
+A patched build of the Core harness gives the verdicts of the proposal executable on four blocks.
+It is a second implementation of the rule that this project wrote, not Core, and no theorem relates the patch to the Lean definition.
+An agreement does not show what a Dogecoin release with the rule would do.
 
 ### Hypotheses of `AuxPowCoinbaseBranchBound`
 
@@ -500,8 +506,9 @@ So they hold no header that could serve as part 3.
 - That any software enforces the rule. A Dogecoin implementation of the rule can have the test at another place and with another error.
 - A statement about a block below an activation height, where the revision is inactive and refuses no header.
 - That no header of mainnet has a coinbase branch of more than 30 hashes. The counts cover the three full-header fixtures and range B, 3,930 headers, and the impact run covers range B. They are a sample of the chain.
-- A result of compiled code or of Core for a header with a proof of work and a long coinbase branch. The mined blocks, the comparison of the premise in the Core harness and the comparison with a patched build are not implemented.
-- A compiled case of the index path with a header check. The known answers run the test alone, and the path theorems are the evidence for the place of the test.
+- That Core accepts every header with a long coinbase branch and a proof of work. The comparison of the premise has one such header. `AuxPow.check_pad` is the general statement, for `AuxPow.check` alone.
+- That the patched harness is Core, or an independent reading of the rule.
+- A Core comparison of the index path under the rule. `lake test` runs one made header sequence, and the patched comparison covers the block path alone.
 - A property of the network, of fork choice, of convergence or of liveness.
 
 The theorems add no axiom and no trust assumption.

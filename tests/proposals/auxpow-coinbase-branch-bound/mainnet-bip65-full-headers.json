@@ -1,0 +1,64 @@
+{
+  "blocks": 22,
+  "blocks_sha256": "be354c54a993ab645b5ee6b38af36cab6281fd5cf6c4cae8bfeb2a3f8b3fcfe5",
+  "candidate_blocks": 0,
+  "candidates": [],
+  "counts": {
+    "auxpow_headers": 22,
+    "chain_branch": {
+      "0": 13,
+      "3": 1,
+      "4": 7,
+      "6": 1
+    },
+    "coinbase_branch": {
+      "0": 1,
+      "2": 1,
+      "5": 5,
+      "6": 1,
+      "7": 7,
+      "8": 2,
+      "9": 5
+    },
+    "headers": 22
+  },
+  "first": 3464739,
+  "format": "dogelib-auxpow-branch-counts/1",
+  "largest": {
+    "chain_branch": {
+      "first_height": 3464756,
+      "length": 6
+    },
+    "coinbase_branch": {
+      "first_height": 3464740,
+      "length": 9
+    }
+  },
+  "last": 3464760,
+  "range": "mainnet-bip65-full-headers",
+  "source": "header fixture",
+  "lengths": [
+    [3464739, 8, 4],
+    [3464740, 9, 0],
+    [3464741, 5, 0],
+    [3464742, 5, 0],
+    [3464743, 5, 0],
+    [3464744, 5, 0],
+    [3464745, 6, 0],
+    [3464746, 7, 4],
+    [3464747, 7, 4],
+    [3464748, 7, 0],
+    [3464749, 8, 4],
+    [3464750, 7, 4],
+    [3464751, 9, 0],
+    [3464752, 2, 4],
+    [3464753, 9, 0],
+    [3464754, 9, 0],
+    [3464755, 9, 0],
+    [3464756, 0, 6],
+    [3464757, 5, 4],
+    [3464758, 7, 3],
+    [3464759, 7, 0],
+    [3464760, 7, 0]
+  ]
+}

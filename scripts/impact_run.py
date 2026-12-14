@@ -51,7 +51,9 @@ request.
 1. The candidate list `tests/proposals/impact/<NAME>.json` of scripts/impact_candidates.py is
    committed: git tracks it, and it has no change against `HEAD`. It names the blocks file of the
    request by its SHA-256. For `No64ByteTransactions` the list is
-   `tests/proposals/no-64-byte-transactions/<NAME>.json` of scripts/size64_candidates.py.
+   `tests/proposals/no-64-byte-transactions/<NAME>.json` of scripts/size64_candidates.py, and for
+   `AuxPowCoinbaseBranchBound` it is `tests/proposals/auxpow-coinbase-branch-bound/<NAME>.json` of
+   scripts/auxpow_branch_counts.py.
 2. The baseline. Every block record has `valid` true, because every block is a block of mainnet.
    With `--baseline`, the response without the `revised` objects equals that recorded response of
    the same request by `dogelib-oracle`.
@@ -73,9 +75,9 @@ It writes `summary.json` and `report.json` to DIR: the counts, the changed block
 hashes, verdicts and reasons, and the unsupported results by reason. A changed block is a block
 whose two verdicts differ. An unsupported result is not a rejection.
 
-Each candidate of `No64ByteTransactions` has an expected rejection by the rule in its list. So in a
-run of that revision with activation height 0, every candidate is a changed block, and the run
-fails on a candidate that the revision accepts.
+Each candidate of `No64ByteTransactions` or of `AuxPowCoinbaseBranchBound` has an expected
+rejection by the rule in its list. So in a run of such a revision with activation height 0, every
+candidate is a changed block, and the run fails on a candidate that the revision accepts.
 
 The result of a run is a statement about the blocks of the range. The `revised` verdicts have no
 Core comparison (design record 0011, section 10.4). An empty report is not a compatibility proof.
@@ -110,7 +112,7 @@ RANGES = (*GENESIS, *FROM_GENESIS_SNAPSHOT, *PASS_RANGES)
 # The revisions of the runs: the two examples of design record 0011, section 10.3, which only the
 # test build `proposal-test-oracle` names, and the proposed revision of design record 0012.
 REVISIONS = {"ExampleVersionVerify": None, "ExampleFaultyLocktime/corrected": "corrected", "RelativeLockTime": None,
-             "No64ByteTransactions": None}
+             "No64ByteTransactions": None, "AuxPowCoinbaseBranchBound": None}
 
 
 class ImpactError(Exception):

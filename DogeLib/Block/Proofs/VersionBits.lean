@@ -33,6 +33,10 @@ theorem ThresholdState.notLockedIn_cases {s : ThresholdState} (h : s.notLockedIn
     s = .defined ∨ s = .started ∨ s = .failed := by
   cases s <;> simp_all [ThresholdState.notLockedIn]
 
+/-- A state that is neither `LOCKED_IN` nor `ACTIVE` is non-locked. -/
+theorem ThresholdState.notLockedIn_of_ne {s : ThresholdState} (h1 : s ≠ .lockedIn) (h2 : s ≠ .active) :
+    s.notLockedIn := ⟨h1, h2⟩
+
 /-- A non-locked state is not `LOCKED_IN`. -/
 theorem ThresholdState.notLockedIn.ne_lockedIn {s : ThresholdState} (h : s.notLockedIn) :
     s ≠ .lockedIn := And.left h

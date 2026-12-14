@@ -622,7 +622,7 @@ By `#print axioms` with Lean `v4.36.0`, `versionBitsStateBounded_eq_full`, `vers
 ### What the theorems do not say
 
 - **A supplied state.** No theorem shows that a start state with an index, a coin set, a tip and supplied version-bits states is a state of any chain. `validateChain_genesis_inactive` is about `ChainState.empty` alone, which has no supplied version-bits state.
-- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state, and no request runs `validateChain`. [`adapterRun_eq_validateChain`](#the-adapter-of-blockvalidate-and-validatechain) relates that adapter to `validateChain` for a run from the genesis block. [`adapterRun_states_eq_bounded`](#the-version-bits-states-of-the-adapter) relates the version-bits states of the two on such a run. No theorem relates the two for a request with a supplied `chain`. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
+- **The oracle.** `block.validate` derives its contexts in `DogeLib.Block.Exports.Validate`, with a shortcut for the version-bits state, and no request runs `validateChain`. [`adapterRun_eq_validateChain`](#the-adapter-of-blockvalidate-and-validatechain) relates that adapter to `validateChain` for a run from the genesis block. [`adapterRun_states_eq_bounded`](#the-version-bits-states-of-the-adapter) relates the version-bits states of the two on such a run. [`adapterRun_validateChain_of_anchor`](#from-a-supplied-start) relates the two for a run from a supplied start, under conditions on that start. The test program `chain-adapter-compare` runs both on the same blocks and on made chain views, and gives finite evidence ([the comparison](../chain-adapter.md)).
 - **Core.** The evidence for these definitions is their composition of compared parts and the four known answers of `lake test`. No comparison runs Core on a chain against them.
 - **Proofs.** A proof uses `validateChainStep_ok_iff` or the parametrized `validateChainStepWith`. A proof that makes the kernel evaluate the genesis test of a step on a concrete state fails after minutes, as for [`validateBlock`](#validateblock_ok_iff-an-accepted-block-passed-the-five-steps).
 
@@ -660,12 +660,12 @@ The index has no failed entry.
 - **`check_pow` true.** `acceptBlockHeader` checks the proof of work for both values of `fCheckPOW`. With `check_pow` false the adapter can accept a block that `validateChain` rejects.
 - **Distinct header hashes of the accepted blocks.** For a known hash, `acceptBlockHeader` keeps the old entry, and the adapter adds a view entry. The hypothesis is about the accepted blocks alone. A rejected block leaves the tip unchanged, so a request can hold a block with a changed transaction and then the real block with the same header, and the theorem covers it. Among the accepted blocks, each block after the first names the block before it. Two of them with one hash and equal headers would lead down to a later block with the genesis hash, for which the adapter gives no run. So the hypothesis excludes only two different headers with one hash.
 - **Version 1 for an accepted block with the genesis hash.** As in `validateChain_genesis_inactive`, the step tests the hash alone.
-- **The empty run.** A supplied `chain` has no index behind it.
+- **The empty run.** A supplied `chain` has no index behind it. [From a supplied start](#from-a-supplied-start) states the relation for a start with an index that the caller supplies.
 
 ### What the theorems do not say
 
 - **A request that the adapter does not answer.** When a step returns an error, the adapter gives no run, and the theorems say nothing. Examples are `short_boundary_window`, `outside_model`, `file_height`, `not_linked` and a block that does not decode.
-- **A supplied start.** The recorded runs of `block.validate` from the genesis block are in the domain: heights 0 to 10,000 and the replay to height 145,000. The ranges from a snapshot, the conformance corpus and the negative corpus supply a `chain` and coins, and no theorem covers them ([issue 292](https://github.com/dghelm/DogeLib/issues/292)).
+- **A supplied start.** The recorded runs of `block.validate` from the genesis block are in the domain of these theorems: heights 0 to 10,000 and the replay to height 145,000. The ranges from a snapshot, the conformance corpus and the negative corpus supply a `chain` and coins. The theorems of [the next section](#from-a-supplied-start) are about such a start, and its table says which of these requests they cover.
 - **The version-bits states where `runStates` returns an error.** `adapterRun_states_eq_bounded` covers the states that the adapter derives and reports ([below](#the-version-bits-states-of-the-adapter)). It says nothing where `runStates` returns an error.
 - **The error.** At a block that the adapter rejects, `validateChain` returns an error, which need not be the adapter's: `acceptBlockHeader` can fail first.
 - **The file loop and the response.** `validateFileRun` is `IO` code. A known answer of `lake test` runs it, the loop over `blocks_hex` and `adapterRun` on one accepted and one rejected block, and requires one response. No theorem is about the records or the digests of the response.
@@ -678,6 +678,94 @@ The stages run the tests of the step in one fixed order, and the hook of a reque
 The oracle tests and the Core comparison of CI run the adapter in this form.
 
 By `#print axioms` with Lean `v4.36.0`, `adapterRun_eq_validateChain`, `adapterRun_first_rejection`, `validateStep_accepted`, `validateStep_not_accepted`, `blockValidateWith_run_eq_adapterRun`, `validateStep_fileHeight` and `validateStart_emptyRun` depend on `propext`, `Classical.choice` and `Quot.sound`.
+
+### From a supplied start
+
+`DogeLib.Block.Exports.Proofs.ChainAdapterAnchor` states the relation for a run that starts from a supplied `chain`, coins and `bip34_ancestor_hex`.
+On the side of `validateChain`, the start is a `ChainState` above an anchor: an index, a coin set, a tip and supplied version-bits states.
+`AnchorRel st run t e` relates such a state to a run. `t` is the tip of the state, and `e` is the entry of `t` in the index.
+
+- `anchorRel_start`: the relation holds for a state and a run that meet the conditions below.
+- `adapterRun_validateChain_of_anchor`: take a related state and run, with `check_pow` true, and a run of `adapterRun` from that run. Suppose that the run has a tip, or that the block of the first byte string names `t` as its predecessor. Suppose that no two accepted blocks have the same header hash, and that the index has none of their hashes. Then `validateChain` accepts the blocks that the adapter accepted, from the state, with a state that `AnchorRel` relates to the last run. The coin sets are equal, and after a first accepted block the tips are equal.
+- `adapterRun_first_rejection_anchor`: take such a run that accepted every block, and one more step that does not accept its block. Then `validateChain` accepts the blocks of the run, and returns an error at the position of the next block. With no block before it, the statement has no hypothesis on a block.
+- `validateStep_accepted_anchor` and `validateStep_not_accepted_anchor` state one step.
+- `AdapterRel.toAnchorRel`: a state and a run that `AdapterRel` relates, with a tip, meet `AnchorRel`. So the relation also holds on a chain from the genesis block, after its first block.
+- `anchorIndex_ok` and `anchorRel_of_headers`: the index of an anchor above height 0 and of headers above it meets the conditions on the index. The headers must link in order, with hashes that all differ and versions that do not signal.
+- `validateStart_ok_fields`: a first run of `validateStart` has no tip. Its view is the entries of `chain`, and its coin set is that of `coins`. Its BIP34 ancestor is a hash exactly when the predecessor is at height 1,034,383 or above.
+
+`validateChain` runs with `coreVerifier`, `fCheckPOW` true, the Merkle flag and the adjusted time of the request, and checkpoints disabled.
+
+#### The conditions on the start
+
+`anchorRel_start` takes these hypotheses on the state `st` and the run `run`:
+
+1. `st` has the tip `t`, and the index has the entry `e` under `t`.
+2. The index is well formed (`WellFormed`), its failed list is empty, and no entry has a failure flag.
+3. No entry of the index has a version that signals CSV or SegWit (`QuietVersions`).
+4. The view of the run is a prefix of `ancestorChain` of `e`. It is the whole chain, or it has at least `contextualViewDepth` entries: 241 below candidate height 145,000, and 11 from that height.
+5. The coin sets are equal.
+6. The BIP34 ancestor of the run is `ancestorHashAt` of `e` at height 1,034,383. For `e` at that height or above it is a hash, so the index holds every entry down to that height.
+7. The run has no tip, or its tip is `t`.
+8. Each supplied version-bits state is `DEFINED`, `STARTED` or `FAILED` (`CacheNotLockedIn`).
+9. `versionBitsStateBounded` has a value for the block after `e`, for CSV and for SegWit.
+
+A caller can compute each condition on its index, its supplied states and the run.
+`checkWellFormed` is the executable form of condition 2. On a large index it is slow, because each lookup reads a list, and `anchorIndex_ok` gives conditions 1 to 3 from tests on the headers.
+Headers that pass `checkBlockHeader .mainnet` meet condition 3 (`versionBitsCondition_false_of_checkBlockHeader`).
+
+`versionBitsStateBounded_isSome_of_cached` gives condition 9 from one supplied state at a period boundary of the index.
+Below height 10,079 condition 9 holds with no supplied state. It also holds without one when the index reaches the base of the walk.
+The index can hold entries below the view. Conditions 6 and 9 can need them.
+
+The conditions are hypotheses, not trust assumptions: the theorems hold for every start that meets them.
+The trust is where it was. No definition tests that a supplied index, coin set or version-bits state is a state of a chain ([above](#what-the-theorems-do-not-say)).
+The theorems add no evidence that a start state is a state of Core.
+
+#### The supplied version-bits states
+
+`validateBlock` reads only whether a state is `ACTIVE`.
+So the theorems compare no state of the adapter with a state of the index. They need an inactive state on both sides.
+Conditions 3 and 8 give that on the index side (`versionBitsStateAt_notLockedIn`): with no signal and no supplied `LOCKED_IN` or `ACTIVE`, the walk gives neither.
+Condition 8 accepts each of `DEFINED`, `STARTED` and `FAILED`, also a state that is false for the chain.
+
+On a request with a short history at or after the CSV timeout, the adapter assumes `FAILED` ([below](#the-assumed-state-of-a-short-history), PR 301).
+The conformance ranges F and H and the negative groups F-3464751 and H-5049002 are such requests.
+The index side has a value there only with a supplied state.
+The theorems hold for each supplied state that condition 8 accepts: each gives the same verdicts on both sides.
+That an inactive state is the state of Core there rests on the conditional assumption of PR 301.
+The theorems neither discharge nor test that assumption.
+No theorem relates the reported states to `versionBitsStateBounded` from a supplied start ([issue 303](https://github.com/dghelm/DogeLib/issues/303)).
+
+#### Which requests the theorems cover
+
+`blockValidateWith_run_eq_adapterRun` relates a request with `blocks_hex` to `adapterRun`.
+The loop over `blocks_file` is `IO` code, which a known answer of `lake test` runs against `adapterRun`.
+The table uses the request families of [docs/conformance.md](../conformance.md).
+
+| Request | BIP34 ancestor (condition 6) | Covered |
+| --- | --- | --- |
+| Negative corpus, a case with `check_pow` true and a predecessor at height 1,034,383 or below, whose `replace` does not change `chain`. Such a case is a control, a block mutation, or a state mutation of `coins` or of `adjusted_time`. Examples are in the groups A-145002, B-371337, C-599001 and D-1034384 | `none`, or the hash of the tip itself | Yes, with an index of the real headers of the entries of `chain`. The request holds no header and no hash, so the headers come from outside the request |
+| A case whose `replace` changes `chain` | | No. The first block names the real predecessor, and a changed entry is not the entry of a header that links to it, unless two headers have one hash. So no index meets condition 4 |
+| A case as in the first row with a predecessor above 1,034,383, as in the groups F-3464751 and H-5049002 | An index down to height 1,034,383 | Only with that index, which no request holds |
+| Conformance ranges `short`, A, B, C and D | `none` at the start. In D the run adds the entry at 1,034,383 | `adapterRun` on the same start and blocks. The requests use `blocks_file`, and no theorem covers that loop |
+| Conformance ranges E1, E2, F and H | An index down to height 1,034,383 | Only with that index, and then `adapterRun` alone |
+| A case with `check_pow` false | | No |
+| A request with `coins_file`, such as the snapshot range S | | No. The restricted run is `IO` code ([oracle](../oracle.md#coin-set-snapshots)) |
+
+For a tip far above height 1,034,383, a caller cannot build the index of condition 6 from the request.
+`chainContext` needs the entry at that height, and returns `bip34AncestorBelowAnchor` without it.
+[Issue 302](https://github.com/dghelm/DogeLib/issues/302) tracks a supplied ancestor in `ChainState`, and [issue 292](https://github.com/dghelm/DogeLib/issues/292) stays open for the requests of the table that are not covered.
+No program runs `validateChain` from a supplied start against the adapter on real blocks.
+
+#### What these theorems do not say
+
+- **The first block.** A run with a supplied `chain` starts with no tip, and takes `hashPrevBlock` of its first block as its tip. The view holds no hash, so the adapter does not test that the first block extends the supplied chain. It can accept a first block that names another predecessor, and `validateChain` returns `notLinked` for that block. The hypothesis on the first block excludes such a run, and a request does not meet it by construction ([issue 304](https://github.com/dghelm/DogeLib/issues/304)).
+- **The reported states.** Nothing about `version_bits_states` of a request with a supplied `chain`.
+- **A request that the adapter does not answer**, and a request with `check_pow` false, as [above](#what-the-theorems-do-not-say-1).
+- **The error.** At a block that the adapter rejects, the error of `validateChain` need not be the adapter's.
+- **Core.** The theorems relate two Lean definitions, and add no evidence that either agrees with Core.
+
+By `#print axioms` with Lean `v4.36.0`, `adapterRun_validateChain_of_anchor`, `adapterRun_first_rejection_anchor`, `validateStep_accepted_anchor`, `validateStep_not_accepted_anchor`, `anchorRel_start`, `AdapterRel.toAnchorRel`, `anchorIndex_ok`, `anchorRel_of_headers`, `validateStart_ok_fields` and `versionBitsStateAt_notLockedIn` depend on `propext`, `Classical.choice` and `Quot.sound`.
 
 ### The version-bits states of the adapter
 
@@ -694,7 +782,7 @@ The theorems cover each way of `runStates` to a state. The ways are below the fi
 
 They say nothing where `runStates` returns an error.
 On a run of the theorems the view reaches height 0. So the walk of the CSV window reaches its base or the null boundary, and the assumed state is never taken.
-They say nothing about a supplied `chain` or about `check_pow` false.
+They say nothing about a supplied `chain` or about `check_pow` false. [From a supplied start](#from-a-supplied-start) is about the accepted blocks and the coin set, and not about these states.
 With a supplied `chain` that does not reach the base, at or after the CSV timeout, the adapter assumes `FAILED` ([the CSV window](#the-assumed-state-of-a-short-history)).
 On the runs of the theorems no block signals, so the proofs compare no signal count: both sides have the count 0.
 

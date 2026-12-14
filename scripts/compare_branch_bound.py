@@ -48,7 +48,9 @@ blocks with both flags true. Every request is a `block.validate` request.
 10. The comparison can fail. A planted fault of each side fails it: the patched program with a
     later activation height against the active proposal executable, and the proposal executable
     with no activation height against the active patched program. So does a response of each side
-    with a changed field: another reject reason, another rule and another length.
+    with a changed field: another reject reason, another rule and another length. A response of
+    the proposal executable with the verdict `unsupported` or with no verdict fails, and so does
+    a response of the patched program whose `valid` is null or absent.
 
 A disagreement in part 2 is not a disagreement with Core. It shows that two implementations of one
 sentence differ, and the sentence of the rule decides which side is wrong.
@@ -128,10 +130,13 @@ def agree(patched: dict, proposal: dict, length: int, active: bool) -> str | Non
     rejects = active and length > made.MAX_COINBASE_BRANCH
     if revised.get("active") is not active:
         return f"the revised object has active {revised.get('active')}"
-    if (revised.get("verdict") == "accepted") != theirs.get("valid"):
-        return f"the proposal executable says {revised.get('verdict')}, and the patched program says valid {theirs.get('valid')}"
-    if theirs.get("valid") is rejects:
-        return f"the patched program says valid {theirs.get('valid')} for {length} hashes"
+    # Each side must give exactly the verdict of the rule. A verdict `unsupported`, a missing verdict
+    # and a `valid` that is not a Boolean are differences, not rejections.
+    want = "rejected" if rejects else "accepted"
+    if revised.get("verdict") != want:
+        return f"the proposal executable says {revised.get('verdict')} for {length} hashes, not {want}"
+    if theirs.get("valid") is not (not rejects):
+        return f"the patched program says valid {theirs.get('valid')} for {length} hashes, not {not rejects}"
     if not rejects:
         if revised.get("rule") is not None or theirs.get("reject_reason") is not None:
             return "an accepted block names a rule or a reject reason"
@@ -230,10 +235,27 @@ def patched_comparison(args, cases: list[tuple[str, int, dict]]) -> None:
                changed(active_proposal, lambda r: r["revised"].__setitem__("coinbase_branch_length", 30))),
               ("an acceptance by the proposal executable", active_patched,
                changed(active_proposal, lambda r: r["revised"].__setitem__("verdict", "accepted"))),
+              ("the verdict unsupported of the proposal executable", active_patched,
+               changed(active_proposal, lambda r: r["revised"].__setitem__("verdict", "unsupported"))),
+              ("no verdict of the proposal executable", active_patched,
+               changed(active_proposal, lambda r: r["revised"].pop("verdict"))),
+              ("a verdict of the patched program that is not a Boolean",
+               changed(active_patched, lambda r: r.__setitem__("valid", None)), active_proposal),
+              ("no verdict of the patched program",
+               changed(active_patched, lambda r: r.pop("valid")), active_proposal),
               ("an acceptance by the patched program",
                changed(active_patched, lambda r: r.__setitem__("valid", True)), active_proposal)]
     for what, theirs, ours in faults:
         check(agree(theirs, ours, 31, True) is not None, f"planted fault: {what} fails the comparison")
+    # The same two faults on an accepted block: the block with 30 hashes.
+    short = next(request for _, length, request in cases if length == 30)
+    short_patched = run(patched, [{**short, PATCH_ARGUMENT: 0}], args.timeout)[0]
+    short_proposal = run(proposal, [{**short, "revision": revision(0)}], args.timeout)[0]
+    check(agree(short_patched, short_proposal, 30, True) is None, "planted faults, 30 hashes: the control passes")
+    for what, ours in (("the verdict unsupported", changed(short_proposal, lambda r: r["revised"].__setitem__("verdict", "unsupported"))),
+                       ("no verdict", changed(short_proposal, lambda r: r["revised"].pop("verdict")))):
+        check(agree(short_patched, ours, 30, True) is not None,
+              f"planted fault, 30 hashes: {what} of the proposal executable fails the comparison")
 
 
 def main(argv=None) -> int:

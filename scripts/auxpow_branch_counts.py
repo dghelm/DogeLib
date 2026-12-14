@@ -87,9 +87,11 @@ The script checks each header before it counts it:
    (`fetch_blocks.Pins`): the checkpoints of Dogecoin Core, the committed header fixtures and the
    hash lists of the ranges.
 
-So the counted headers are one hash chain through each pinned height. Above the highest pinned
-height the headers link to it, and nothing pins their upper end: they rest on the node. The script
-checks no proof of work.
+So the 80 bytes of the counted headers are one hash chain through each pinned height. Above the
+highest pinned height the 80 bytes link to it, and nothing pins their upper end: they rest on the
+node. The hash of a header covers its 80 bytes and not its AuxPoW. So no pinned value
+authenticates a branch or its length, also at a pinned height: the counts are evidence about the
+full headers that the node returned. The script checks no proof of work and no AuxPoW.
 
 The count file of a node run is `<LISTS>/mainnet-FIRST-LAST.json`. It has the source `node headers`
 and the fields of the format, without `blocks_sha256` and `lengths`, and with these fields:

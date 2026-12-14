@@ -207,7 +207,9 @@ No list of a range has a candidate, and no block changed ([recorded runs](docs/c
 `scripts/auxpow_branch_counts.py --node` read the full header of each mainnet height from 371,337 to 6,400,000 from the maintainer's node, 6,028,664 headers, on 2026-12-14.
 No coinbase branch of those headers has more than 30 hashes. The longest has 14 hashes, first at height 2,962,087, and 3,699 headers have 13 or 14.
 The count reproduces the three measurements of section 10.3 of the record.
-The headers form one hash chain through 20 checkpoints of Dogecoin Core up to height 5,050,000. Above that height they rest on the node, and the tool checks no proof of work.
+The 80 bytes of the headers form one hash chain through 20 checkpoints of Dogecoin Core up to height 5,050,000. Above that height the 80 bytes rest on the node.
+The hash of a header covers its 80 bytes and not its AuxPoW. So no pinned hash authenticates the two branches or their lengths, also at a checkpoint height.
+The length counts are evidence about the full headers that this node returned, over the whole range, and the tool checks no proof of work and no AuxPoW.
 
 The runs and the count are statements about past headers. They do not show what the software of a miner does next, and an empty list is not a compatibility proof.
 DogeLib takes no position on the activation of this rule.

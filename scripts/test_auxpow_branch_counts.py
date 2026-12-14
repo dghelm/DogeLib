@@ -46,6 +46,13 @@ It needs no DogeLib program, no Dogecoin Core and no download. The checks:
    an answer of 80 bytes for a header with the AuxPoW flag each fail the run. The count file of
    the run has the form of the format, and a count file with a height above 6,400,000 or with
    another method in its provenance is refused.
+10. The committed count of the node run, without a node. `mainnet-371337-6400000.json` has the
+    form of the format. Its pinned heights are exactly the heights from 371,337 to 6,400,000 for
+    which the repository has a pinned hash (`fetch_blocks.Pins`), and the twenty checkpoints of
+    Dogecoin Core in those heights are among them. Its first hash is the checkpoint hash of
+    height 371,337. It has no candidate, and its longest coinbase branch has 14 hashes, first at
+    height 2,962,087. The check does not repeat the count: the repository holds no header of the
+    run, and a pinned hash covers the 80 bytes of a header and not its AuxPoW.
 """
 
 import copy
@@ -534,12 +541,38 @@ def node_checks(directory: Path) -> None:
     refused("a digest of another form", lambda v: v.__setitem__("headers_chain_sha256", "0" * 63))
 
 
+def committed_node_checks() -> None:
+    name = "mainnet-371337-6400000"
+    try:
+        value = counts.load(name)
+    except (counts.CountError, OSError, ValueError) as error:
+        check(False, f"committed node count: the file has the form of the format ({error})")
+        return
+    check(value["source"] == counts.NODE_SOURCE and (value["first"], value["last"]) == (371337, 6400000) and
+          value["blocks"] == 6028664 and value["last"] <= counts.MAX_NODE_HEIGHT,
+          "committed node count: the file has the form of the format, for the heights 371,337 to 6,400,000")
+    pins = fetch_blocks.Pins.load()
+    heights = set()
+    for table in pins.tables.values():
+        heights.update(height for height in table if value["first"] <= height <= value["last"])
+    check(len(pins.prev_hashes) // 32 <= value["first"] and value["pinned_heights"] == sorted(heights),
+          f"committed node count: its {len(heights)} pinned heights are the pinned heights of the repository in the run")
+    checkpoints = [height for height in fetch_blocks.CHECKPOINTS if value["first"] <= height <= value["last"]]
+    check(len(checkpoints) == 20 and set(checkpoints) <= set(value["pinned_heights"]) and
+          value["first_hash"] == fetch_blocks.CHECKPOINTS[371337] and value["previous"] == "pinned",
+          "committed node count: the twenty checkpoints of Core are pinned heights, and the first hash is a checkpoint")
+    check(value["candidates"] == [] and value["largest"]["coinbase_branch"] == {"length": 14, "first_height": 2962087} and
+          value["counts"]["coinbase_branch"].get("13", 0) + value["counts"]["coinbase_branch"].get("14", 0) == 3699,
+          "committed node count: no candidate, the longest coinbase branch has 14 hashes at 2,962,087, and 3,699 headers have 13 or 14")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as name:
         made_checks(Path(name))
     with tempfile.TemporaryDirectory() as name:
         node_checks(Path(name))
     committed_checks()
+    committed_node_checks()
     loader_checks()
     earlier_checks()
     untracked_check()

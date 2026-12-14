@@ -42,6 +42,9 @@ Each of the six was committed before the recorded run of its range ([recorded ru
 `mainnet-371337-6400000.json` is the count of a node run: `scripts/auxpow_branch_counts.py --node 371337 6400000` read each full header from the maintainer's node on 2026-12-14.
 The repository does not hold those headers. The file has a digest of all of them, the two end hashes, each height where a pinned hash was compared, and the provenance of the run.
 3,699 of its headers have a coinbase branch of 13 or 14 hashes.
+A pinned hash covers the 80 bytes of a header and not its AuxPoW, so the lengths are evidence about the full headers that the node returned.
+The provenance holds the SHA-256 of the two scripts at the time of the run. A later edit of a script changes its SHA-256 and not the count.
+`python3 -I scripts/test_auxpow_branch_counts.py` checks the form of the file and its pinned heights without a node.
 [The comparison evidence](../../../docs/comparison-evidence.md#the-count-of-mainnet-from-height-371337) states what the run checked and its limits.
 
 ## The made blocks and their request

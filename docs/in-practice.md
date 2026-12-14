@@ -478,6 +478,7 @@ Recorded runs outside CI did the same on six later ranges up to height 5,050,000
 The count needs headers alone, so the tool can also read them from a node.
 One run read the 6,028,664 headers of mainnet heights 371,337 to 6,400,000 ([the count from a node](comparison-evidence.md#the-count-of-mainnet-from-height-371337)).
 No coinbase branch has more than 30 hashes. The longest has 14 hashes, first at height 2,962,087.
+The count is evidence about the full headers that one node returned: a block hash covers the 80 bytes of a header, and not the branches of its AuxPoW.
 So the bound of 30 is above the longest branch of those heights by 16 levels of a tree.
 
 The results are statements about past headers.

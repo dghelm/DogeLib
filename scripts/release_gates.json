@@ -85,6 +85,9 @@
     "size-rule-impact-run-short-range",
     "size-candidates-self-test",
     "size-count-of-the-rule-change-blocks",
+    "branch-count-self-test",
+    "branch-count-of-the-full-header-fixtures",
+    "branch-bound-impact-run-on-range-b",
     "impact-run-records"
   ],
   "not_run": {

@@ -44,7 +44,7 @@ The implementation never becomes the specification.
 | `Refinement` | Extracted Rust implementation models and their refinement proofs. Imports the pinned Aeneas backend and Mathlib. | Off |
 | `CurveProofs` | Proofs about the arithmetic of `Ecdsa.verify` with Mathlib ([design record 0016](docs/design/0016-verifier-arithmetic-proofs.md)). They cover the modular inverse, the primality of the two moduli, the Jacobian formulas, the group law and its order, and `Ecdsa.verify_iff`. It imports the specification and Mathlib, and not Aeneas. | Off |
 | `check-decls` | An executable that checks the axioms and substitutions of every compiled declaration | — |
-| `dogelib-proposal-oracle` | The proposal executable: every operation of `dogelib-oracle`, plus `block.validate` and `block.contextual_check_body` with the argument `revision`. It names only proposed revisions (`RelativeLockTime` and `No64ByteTransactions`). Its entry point is `scripts/ProposalOracle.lean`, and its other definitions are in `ProposalExports`. | — |
+| `dogelib-proposal-oracle` | The proposal executable: every operation of `dogelib-oracle`, plus `block.validate` and `block.contextual_check_body` with the argument `revision`. It names only proposed revisions (`RelativeLockTime`, `No64ByteTransactions` and `AuxPowCoinbaseBranchBound`). Its entry point is `scripts/ProposalOracle.lean`, and its other definitions are in `ProposalExports`. | — |
 | `ProposalExamples` | Test-only. The two examples of the proposal framework, `ExampleFaultyLocktime` and `ExampleVersionVerify`, with their theorems and the revisions of `proposal-test-oracle`, rooted at `ProposalExamples` under `tests/` | Off |
 | `proposal-test-oracle` | The test build of the proposal executable: the code of `dogelib-proposal-oracle`, whose argument `revision` also names the two examples. Its entry point is `tests/ProposalTestOracle.lean`. | — |
 | `proposal-replay` | A test executable that answers `script.verify_legacy` requests with the example `ExampleFaultyLocktime`, for the campaign's planted-fault search. It imports `Exports`, `Proposals` and `ProposalExamples`, and no library imports it. | — |
@@ -256,7 +256,7 @@ Its theorems are under `DogeLib/Proposals/AuxPowCoinbaseBranchBound/Proofs/`, an
 The library has stages 1 and 2 of the record. They are the rule, extension E6 of the block level, the header index with a test, the rule-level theorems, the block-level soft-fork theorem and the index-level theorems.
 
 [ROADMAP.md](ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the other stages.
-`dogelib-proposal-oracle` does not name the revision yet.
+`dogelib-proposal-oracle` names the revision, and `scripts/auxpow_branch_counts.py` counts the branch lengths of a set of headers (part of stage 3).
 DogeLib takes no position on the activation of this proposal.
 
 ### Test-only framework examples

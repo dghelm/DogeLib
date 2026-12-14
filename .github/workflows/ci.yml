@@ -341,6 +341,21 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I scripts/size64_candidates.py --blocks tests/block/mainnet-blocks/rule-changes --check
 
+      # Design record 0018, stage 3: the count tool of the two Merkle branches
+      # of an AuxPoW on made headers, its lists through the loader of the impact
+      # runs, and its counts of the three committed full-header fixtures.
+      # Neither step runs DogeLib code.
+      - name: branch count self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/test_auxpow_branch_counts.py
+
+      - name: branch count of the full-header fixtures
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-auxpow-activation-full-headers --check
+          python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip66-full-headers --check
+          python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip65-full-headers --check
+
       - name: impact run records
         if: ${{ !cancelled() }}
         run: python3 -I scripts/impact_records.py --check && python3 -I scripts/impact_records.py --self-test

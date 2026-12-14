@@ -89,12 +89,17 @@ def block_header(prev: bytes = bytes(32)) -> bytes:
     return pure_header(VERSION, prev, sha256d(COINBASE), TIME + 61, BITS, 0)
 
 
-def auxpow(block_hash: bytes, branch: list[bytes], parent_nonce: int = 0) -> bytes:
-    """An AuxPoW for the block hash, with the coinbase branch `branch` and an empty chain branch."""
+def auxpow(block_hash: bytes, branch: list[bytes], parent_nonce: int = 0, chain_branch: list[bytes] = ()) -> bytes:
+    """An AuxPoW for the block hash, with the coinbase branch `branch`.
+
+    Without `chain_branch` the chain branch is empty, and the AuxPoW has the form that
+    `CAuxPow::check` requires. With a `chain_branch` the AuxPoW has the layout alone: the parent
+    coinbase still holds the block hash as the chain root and the size 1, so the check rejects it.
+    Such an AuxPoW serves a reader of the two lengths."""
     parent_coinbase = transaction(MARKER + block_hash[::-1] + le(1, 4) + le(0, 4))
     parent = pure_header(1, bytes(32), fold(sha256d(parent_coinbase), branch), TIME, BITS, parent_nonce)
     return (parent_coinbase + bytes(32) + compact_size(len(branch)) + b"".join(branch) + le(0, 4) +
-            compact_size(0) + le(0, 4) + parent)
+            compact_size(len(chain_branch)) + b"".join(chain_branch) + le(0, 4) + parent)
 
 
 def made_block(length: int, prev: bytes = bytes(32), parent_nonce: int = 0) -> bytes:

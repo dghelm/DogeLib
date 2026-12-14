@@ -456,8 +456,28 @@ They run the test alone, for both values of `active` and on both paths.
 The headers are not valid Dogecoin headers, and no case runs a header check.
 
 **A run on history.** Which headers of mainnet does the rule reject?
-The library cannot answer yet: it has no count of branch lengths, and the proposal executable does not name the revision.
-[ROADMAP.md](../ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of those stages.
+`scripts/auxpow_branch_counts.py` answers from the bytes of the headers, without DogeLib code.
+It counts the headers for each length of the two branches, and it lists each header whose coinbase branch has more than 30 hashes.
+This command checks its committed count of one full-header fixture:
+
+```bash
+python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip65-full-headers --check
+```
+
+```text
+mainnet-bip65-full-headers: heights 3464739 to 3464760, 22 headers, 22 with an AuxPoW, 0 candidates
+  coinbase branch, headers by length: {"0": 1, "2": 1, "5": 5, "6": 1, "7": 7, "8": 2, "9": 5}, largest 9 at 3464740
+  chain branch, headers by length: {"0": 13, "3": 1, "4": 7, "6": 1}, largest 6 at 3464756
+```
+
+The proposal executable then runs the revision on a range, active from height 0, and `scripts/impact_run.py` compares the changed blocks with the list.
+CI runs range B in this way: heights 370,337 to 372,336, which hold the first mainnet headers with an AuxPoW.
+959 of its 2,000 headers have an AuxPoW, the longest coinbase branch has 7 hashes, and no block changes.
+
+The result is a statement about those headers.
+The ranges are a sample of the chain, and a past header does not show what the software of a miner does next.
+An empty list is not a compatibility proof. The proof is `auxPowCoinbaseBranchBound_softFork`, with the limit of its witnesses above.
+[ROADMAP.md](../ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the runs on the other ranges and of the mined block.
 
 ## A property that the baseline violates: the duplicate Merkle leaf
 

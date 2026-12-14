@@ -295,8 +295,8 @@ def check_form(value, name: str, where: str) -> dict:
                 chain[str(row[2])] = chain.get(str(row[2]), 0) + 1
         if coinbase != counts["coinbase_branch"] or chain != counts["chain_branch"]:
             fail("the lengths differ from the counts")
-        if [row[0] for row in rows if row[1] is not None and row[1] > MAX_COINBASE_BRANCH] != \
-                [candidate["height"] for candidate in candidates]:
+        if [(row[0], row[1]) for row in rows if row[1] is not None and row[1] > MAX_COINBASE_BRANCH] != \
+                [(candidate["height"], candidate["coinbase_branch_length"]) for candidate in candidates]:
             fail("the lengths differ from the candidates")
     return value
 

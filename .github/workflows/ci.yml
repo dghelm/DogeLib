@@ -325,6 +325,7 @@ jobs:
           (cd tests/block/regtest-header-sequences && sha256sum -c SHA256SUMS)
           (cd tests/conformance && sha256sum -c SHA256SUMS)
           (cd tests/conformance/cases && sha256sum -c SHA256SUMS)
+          (cd tests/proposals/auxpow-coinbase-branch-bound/mined-blocks && sha256sum -c SHA256SUMS)
           (cd tests/proposals/impact/runs && sha256sum -c SHA256SUMS)
           (cd tests/script/campaign && sha256sum -c SHA256SUMS)
           (cd tests/script/corpus && sha256sum -c SHA256SUMS)
@@ -355,6 +356,13 @@ jobs:
           python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-auxpow-activation-full-headers --check
           python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip66-full-headers --check
           python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip65-full-headers --check
+
+      # Design record 0018, section 10.2: the two mined AuxPoW blocks are the
+      # blocks of their nonces, and each parent header meets the target. The
+      # step runs no search and no DogeLib code.
+      - name: mined AuxPoW blocks
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/mined_auxpow_block.py --check
 
       - name: impact run records
         if: ${{ !cancelled() }}

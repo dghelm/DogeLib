@@ -4,7 +4,7 @@
 # Core's server library, and harness/core/core_validation.cpp includes Core's
 # src/validation.cpp and src/timedata.cpp as text.
 #
-# Usage: scripts/build_core_harness.sh [--trap-overflow [--planted-set-fault]] [--coverage] [--revision COMMIT] <core-git-repo> <build-dir>
+# Usage: scripts/build_core_harness.sh [--trap-overflow [--planted-set-fault]] [--coverage] [--branch-bound-patch] [--revision COMMIT] <core-git-repo> <build-dir>
 #
 # --trap-overflow also builds <build-dir>/core-oracle-trap, the harness of the
 # Core pass (design record 0011, section 3.2). It compiles Core's
@@ -33,6 +33,20 @@
 # The other units, the libraries and core-oracle are the same as without the
 # option. No verdict comes from this build.
 #
+# --branch-bound-patch also builds <build-dir>/core-oracle-branch-bound, a
+# second implementation of the proposed revision AuxPowCoinbaseBranchBound
+# (design record 0018, section 10.5). It copies the pinned src/validation.cpp
+# to <build-dir>/branch-bound, applies
+# harness/core/patches/auxpow-coinbase-branch-bound.patch to the copy, and
+# compiles the two harness units with -DCORE_BRANCH_BOUND_PATCH and that
+# directory first on the include path. The copy, the objects and every other
+# file of this step stay in <build-dir>/branch-bound. The exported tree of
+# Core does not change. The program takes the argument
+# `coinbase_branch_bound_height` of block.validate, and its --version output
+# has "patched": "auxpow-coinbase-branch-bound". It is not Core: no gate of the
+# baseline uses it. The other programs are built by the same commands as
+# without the option, which removes core-oracle-branch-bound.
+#
 # --revision builds against another Core commit for a labelled replay
 # (design record 0009, section 9.2). It needs a build directory other than
 # build/core-harness. The first line of core.stamp is then
@@ -60,12 +74,14 @@ PIN=e0a1c157791544e818c901bd9341896965afbf9d
 revision=
 trap=
 coverage=
+branch_bound=
 planted=
-usage="usage: $0 [--trap-overflow [--planted-set-fault]] [--coverage] [--revision COMMIT] <core-git-repo> <build-dir>"
+usage="usage: $0 [--trap-overflow [--planted-set-fault]] [--coverage] [--branch-bound-patch] [--revision COMMIT] <core-git-repo> <build-dir>"
 while :; do
   case "${1:-}" in
     --trap-overflow) trap=1; shift ;;
     --coverage) coverage=1; shift ;;
+    --branch-bound-patch) branch_bound=1; shift ;;
     --planted-set-fault) planted=1; shift ;;
     *) break ;;
   esac
@@ -282,6 +298,33 @@ if [ -n "$coverage" ]; then
   set +x
   rm -f "$covdir/core_oracle.o"
   echo "built $build/core-oracle-coverage, with counts in $covdir"
+fi
+
+if [ -n "$branch_bound" ]; then
+  # The harness with one patched file of Core. core_validation.cpp includes
+  # validation.cpp as text, and the copy with the patch comes first on the
+  # include path. Nothing outside branch-bound/ is written but the program.
+  bbdir=$build/branch-bound
+  rm -rf "$bbdir"
+  mkdir -p "$bbdir/src"
+  cp "$src/validation.cpp" "$bbdir/src/validation.cpp"
+  patch --quiet -d "$bbdir" -p1 < "$here/harness/core/patches/auxpow-coinbase-branch-bound.patch"
+  includes=(-I"$bbdir/src" -I"$src" -I"$src/config" -I"$src/univalue/include" -I"$src/secp256k1/include"
+    -I"$src/leveldb/include" -isystem "$boost/include")
+  set -x
+  "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H -DCORE_BRANCH_BOUND_PATCH "${includes[@]}" "${revision_flags[@]}" \
+    -c "$here/harness/core/core_oracle.cpp" -o "$bbdir/core_oracle.o"
+  "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H -DCORE_BRANCH_BOUND_PATCH "${includes[@]}" \
+    -c "$here/harness/core/core_validation.cpp" -o "$bbdir/core_validation.o"
+  "$cxx" -std=c++11 -o "$build/core-oracle-branch-bound" \
+    "$bbdir/core_oracle.o" "$bbdir/core_validation.o" \
+    "${oracle_libs[@]}" \
+    -L"$boost/lib" -lboost_system -lboost_filesystem -lboost_program_options -lboost_thread -lboost_chrono \
+    -lssl -lcrypto -levent_pthreads -levent -pthread
+  set +x
+  echo "built $build/core-oracle-branch-bound, with the patched source in $bbdir"
+else
+  rm -rf "$build/branch-bound" "$build/core-oracle-branch-bound"
 fi
 
 # UniValue parses the signer's requests. Compile every library source that the

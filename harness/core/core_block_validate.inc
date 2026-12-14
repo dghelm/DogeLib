@@ -583,7 +583,21 @@ UniValue blockValidate(const UniValue& req)
                                    "snapshot_heights", "snapshot_dir", "digest_heights", "version_bits_heights",
                                    "coins_db", "coins_db_cache_mb", "coins_db_continue", "force_csv_active"};
     if (!coinsContinue) known.push_back(coinsFromFile ? "coins_file" : "coins");
+#ifdef CORE_BRANCH_BOUND_PATCH
+    known.push_back("coinbase_branch_bound_height");
+#endif
     checkArgs(req, "block.validate", known);
+#ifdef CORE_BRANCH_BOUND_PATCH
+    // The patched build alone (design record 0018, section 10.5). The argument
+    // is the activation height of the test that the patch adds to Core's
+    // ContextualCheckBlockHeader. Without it the patched code runs no test.
+    // The guard resets the height when the request ends, also by an error.
+    struct BranchBoundGuard {
+        ~BranchBoundGuard() { harnessSetCoinbaseBranchBoundHeight(-1); }
+    } branchBoundGuard;
+    if (req.exists("coinbase_branch_bound_height"))
+        harnessSetCoinbaseBranchBoundHeight(static_cast<int>(argInt(req, "coinbase_branch_bound_height", 0, 2147483646)));
+#endif
     if ((req.exists("coins_db_cache_mb") || req.exists("coins_db_continue")) && !coinsDb)
         throw RequestError{"coins_db_cache_mb and coins_db_continue need coins_db"};
     if (coinsDb && !arg(req, "coins_db").isStr()) throw RequestError{"coins_db must be a string"};

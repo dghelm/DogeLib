@@ -1,0 +1,47 @@
+A patch of Dogecoin Core's src/validation.cpp at the commit
+e0a1c157791544e818c901bd9341896965afbf9d, for the DogeLib harness alone.
+
+It is not a proposal for Dogecoin Core, and it is never pushed to a repository
+of Dogecoin Core. DogeLib takes no position on the activation of the rule.
+
+Design record 0018, section 10.5, of DogeLib sets its purpose: a second
+implementation of the proposed revision AuxPowCoinbaseBranchBound, for a
+comparison with the proposal executable on four blocks.
+scripts/build_core_harness.sh --branch-bound-patch applies it to a copy of the
+pinned file and builds core-oracle-branch-bound from that copy. No other
+program of the harness contains it.
+
+The patch adds one test to ContextualCheckBlockHeader, directly before its
+successful return, after every check of the function at the pin. The pin does
+not fix a place for such a test, and the place is a choice of the record.
+
+--- a/src/validation.cpp
++++ b/src/validation.cpp
+@@ -3063,6 +3063,11 @@
+     return commitment;
+ }
+ 
++// DogeLib patch (design record 0018, section 10.5), not a part of Dogecoin Core:
++// the activation height of the test below, or -1 for no test. The DogeLib
++// harness sets it for one request.
++int nAuxPowCoinbaseBranchBoundHeight = -1;
++
+ bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationState& state, const CBlockIndex* pindexPrev, int64_t nAdjustedTime)
+ {
+     const int nHeight = pindexPrev == NULL ? 0 : pindexPrev->nHeight + 1;
+@@ -3115,6 +3120,15 @@
+             return state.Invalid(false, REJECT_OBSOLETE, strprintf("bad-version(0x%08x)", block.GetBaseVersion()),
+                                  strprintf("rejected nVersion=0x%08x block", block.GetBaseVersion()));
+ 
++    // DogeLib patch: from the activation height, a header is rejected if the
++    // coinbase branch of its AuxPoW has more than 30 hashes. The test is active
++    // when the activation height is at most nHeight, the comparison of
++    // DogeLib's Activation.isActive. The length test is that of DogeLib's
++    // Proposals.AuxPowCoinbaseBranchBound.branchTest.
++    if (nAuxPowCoinbaseBranchBoundHeight >= 0 && nHeight >= nAuxPowCoinbaseBranchBoundHeight
++        && block.auxpow && block.auxpow->vMerkleBranch.size() > 30)
++        return state.DoS(100, false, REJECT_INVALID, "bad-auxpow-coinbase-branch-length");
++
+     return true;
+ }
+ 

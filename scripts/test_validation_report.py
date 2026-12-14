@@ -334,6 +334,7 @@ class Reports(unittest.TestCase):
                               '(cd tests/block/regtest-header-sequences && sha256sum -c SHA256SUMS) && '
                               '(cd tests/conformance && sha256sum -c SHA256SUMS) && '
                               '(cd tests/conformance/cases && sha256sum -c SHA256SUMS) && '
+                              '(cd tests/proposals/auxpow-coinbase-branch-bound/mined-blocks && sha256sum -c SHA256SUMS) && '
                               '(cd tests/proposals/impact/runs && sha256sum -c SHA256SUMS) && '
                               '(cd tests/script/campaign && sha256sum -c SHA256SUMS) && '
                               '(cd tests/script/corpus && sha256sum -c SHA256SUMS) && '
@@ -410,6 +411,15 @@ class Reports(unittest.TestCase):
             'size-candidates-self-test': 'python3 -I scripts/test_size64_candidates.py',
             'size-count-of-the-rule-change-blocks': 'python3 -I scripts/size64_candidates.py --blocks tests/block/mainnet-blocks/rule-changes --check',
             'branch-count-self-test': 'python3 -I scripts/test_auxpow_branch_counts.py',
+            'mined-auxpow-blocks': 'python3 -I scripts/mined_auxpow_block.py --check',
+            'mined-auxpow-blocks-in-core': 'python3 -I scripts/compare_branch_bound.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
+            'patched-harness-and-the-revision': 'scripts/build_core_harness.sh --trap-overflow <dogecoin-git-clone> build/core-harness && '
+                                                '(cd build/core-harness && '
+                                                'sha256sum core-oracle core-oracle-trap core-signer > unpatched.sha256) && '
+                                                'scripts/build_core_harness.sh --trap-overflow --branch-bound-patch <dogecoin-git-clone> build/core-harness && '
+                                                '(cd build/core-harness && '
+                                                'sha256sum -c unpatched.sha256) && '
+                                                'python3 -I scripts/compare_branch_bound.py --patched build/core-harness/core-oracle-branch-bound .lake/build/bin/dogelib-oracle build/core-harness/core-oracle .lake/build/bin/dogelib-proposal-oracle',
             'branch-count-of-the-full-header-fixtures': 'python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-auxpow-activation-full-headers --check && '
                                                 'python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip66-full-headers --check && '
                                                 'python3 -I scripts/auxpow_branch_counts.py --headers tests/block/mainnet-bip65-full-headers --check',

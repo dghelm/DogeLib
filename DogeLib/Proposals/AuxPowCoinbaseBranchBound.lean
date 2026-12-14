@@ -24,7 +24,7 @@ DogeLib is a specification library. This module does not argue for or against th
 
 The module has the rule, the revision on the block path and on the index path, and `checkBounded`.
 The theorems of design record 0018, sections 9.2 to 9.4, are in `DogeLib.Proposals.AuxPowCoinbaseBranchBound.Proofs`.
-The proposal executable does not name the revision, and no mined block, count of branch lengths or run on mainnet history exists.
+COVERAGE.md gives the evidence outside the theorems: the proposal executable, the mined blocks, the counts of branch lengths and the runs.
 
 ## The rule
 

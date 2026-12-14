@@ -1539,6 +1539,12 @@ int main(int argc, char** argv)
         // planted fault, so no replay may count this build as Core.
         v.pushKV("planted", "set-fault");
 #endif
+#ifdef CORE_BRANCH_BOUND_PATCH
+        // scripts/build_core_harness.sh --branch-bound-patch: Core's validation.cpp
+        // has the patch of design record 0018, section 10.5, so no comparison may
+        // count this build as Core.
+        v.pushKV("patched", "auxpow-coinbase-branch-bound");
+#endif
 #ifdef CORE_PLANTED_BRANCH_FAULT
         // A build with -DCORE_PLANTED_BRANCH_FAULT: merkle.root_from_branch has a
         // planted fault, so no comparison may count this build as Core.

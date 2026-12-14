@@ -679,6 +679,38 @@ Each is at the position of the first match.
 A run without `--quick` also had 137 disagreements among the 357 fixture requests of the partial Merkle tree, and 475 among its 1,864 generated requests.
 The fault of each result field of the two operations is a mode of the comparator self-test below.
 
+### The patched harness
+
+`scripts/build_core_harness.sh --branch-bound-patch` builds `core-oracle-branch-bound` beside `core-oracle` (design record 0018, section 10.5).
+It is the harness with one patched file of Core, and it is not Core.
+No gate of the baseline uses it, and no comparison may count it as Core: its `--version` output has `"patched": "auxpow-coinbase-branch-bound"`.
+
+`harness/core/patches/auxpow-coinbase-branch-bound.patch` is the patch.
+It changes `src/validation.cpp` alone.
+It adds a variable for an activation height, and one test to `ContextualCheckBlockHeader`, directly before the successful return of that function.
+From the activation height, the test rejects a header whose AuxPoW has a `vMerkleBranch` of more than 30 hashes, with the reason `bad-auxpow-coinbase-branch-length`, the score 100 and the code 16.
+Only the patch has that reason.
+The patch is a file of this repository. It is not a proposal for Dogecoin Core, and it is never pushed to a repository of Dogecoin Core.
+
+The build copies the pinned `src/validation.cpp` to `build/core-harness/branch-bound`, applies the patch to the copy, and compiles the two harness units with that directory first on the include path.
+The copy and the objects stay in that directory, and the exported tree of Core does not change.
+Without the option the build removes the program and the directory.
+
+The patched program takes one more argument of `block.validate`:
+
+| Argument | Value |
+| --- | --- |
+| `coinbase_branch_bound_height` | The activation height of the added test, from 0 to 2,147,483,646. Without the argument the patched code runs no test. |
+
+The height holds for one request: a guard resets it when the request ends, also by an error.
+Every other program of the harness refuses the argument as an unknown argument.
+
+`scripts/compare_branch_bound.py --patched` compares the program with `dogelib-proposal-oracle` on four blocks ([the mined AuxPoW blocks](comparison-evidence.md#the-mined-auxpow-blocks)).
+The patch and the revision have the test at two places.
+The patch has it in the contextual header check, which the harness runs before `CheckBlock`.
+The revision has it after the four checks before `ConnectBlock`.
+The two places accept the same blocks, and they can report another error for a block that fails the rule and a later check.
+
 ## Comparator and self-test mechanics
 
 `scripts/compare_core.py` gives each request its own `id` and sends both programs the same text, with one exception.

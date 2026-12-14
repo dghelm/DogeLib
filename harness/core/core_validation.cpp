@@ -52,3 +52,11 @@ void harnessResetAdjustedTime()
     SetMockTime(0);
     nTimeOffset = 0;
 }
+
+#ifdef CORE_BRANCH_BOUND_PATCH
+void harnessSetCoinbaseBranchBoundHeight(int height)
+{
+    LOCK(cs_main);
+    nAuxPowCoinbaseBranchBoundHeight = height;
+}
+#endif

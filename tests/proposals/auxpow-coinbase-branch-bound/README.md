@@ -21,13 +21,31 @@ The script states the fields of a file.
 | `mainnet-bip66-full-headers.json` | The 1,908 headers of the fixture, heights 1,032,483 to 1,034,390 | 1,908 | 7 hashes, first at 1,032,781 | 6 hashes, first at 1,032,483 | 0 |
 | `mainnet-bip65-full-headers.json` | The 22 headers of the fixture, heights 3,464,739 to 3,464,760 | 22 | 9 hashes, first at 3,464,740 | 6 hashes, first at 3,464,756 | 0 |
 | `B.json` | The 2,000 headers of range B, heights 370,337 to 372,336 | 959 | 7 hashes, first at 371,688 | 6 hashes, first at 371,368 | 0 |
+| `C.json` | The 2,000 headers of range C, heights 599,000 to 600,999 | 1,993 | 8 hashes, first at 600,031 | 6 hashes, first at 599,000 | 0 |
+| `D.json` | The 2,000 headers of range D, heights 1,033,383 to 1,035,382 | 2,000 | 8 hashes, first at 1,034,520 | 6 hashes, first at 1,033,383 | 0 |
+| `E1.json` | The 2,000 headers of range E1, heights 1,198,520 to 1,200,519 | 2,000 | 8 hashes, first at 1,198,890 | 6 hashes, first at 1,198,520 | 0 |
+| `E2.json` | The 2,000 headers of range E2, heights 1,702,520 to 1,704,519 | 2,000 | 7 hashes, first at 1,702,735 | 6 hashes, first at 1,702,521 | 0 |
+| `F.json` | The 2,000 headers of range F, heights 3,463,751 to 3,465,750 | 2,000 | 10 hashes, first at 3,463,760 | 9 hashes, first at 3,463,911 | 0 |
+| `H.json` | The 1,000 headers of range H, heights 5,049,001 to 5,050,000 | 1,000 | 12 hashes, first at 5,049,032 | 8 hashes, first at 5,049,060 | 0 |
+| `mainnet-371337-6400000.json` | The 6,028,664 headers of heights 371,337 to 6,400,000, from a node | 6,024,697 | 14 hashes, first at 2,962,087 | 14 hashes, first at 2,016,734 | 0 |
 
 The three files of a full-header fixture also hold the two lengths of each header, by height.
 `lake test` compares them with the lengths that DogeLib reads from the same fixture, and runs the test of the revision on each header (`tests/KnownAnswers/Proposals/AuxPowCoinbaseBranchBoundFixtures.lean`).
 
 `B.json` is the list of a range request of `scripts/impact_run.py`, for the blocks of range B of the conformance corpus.
 It is an expectation of the impact run of that range, and it is committed before that run.
+The lists of C, D, F and H are lists of the range requests of the corpus too.
+The lists of E1 and E2 are lists of the range requests with a whole-set snapshot, whose blocks are the blocks of the range fixtures.
+Each of the six was committed before the recorded run of its range ([recorded runs](../../../docs/comparison-evidence.md#recorded-runs-of-auxpowcoinbasebranchbound)).
 `scripts/impact_run.py` reads the list of this directory for the revision `AuxPowCoinbaseBranchBound`, and refuses a list that git does not track.
+
+`mainnet-371337-6400000.json` is the count of a node run: `scripts/auxpow_branch_counts.py --node 371337 6400000` read each full header from the maintainer's node on 2026-12-14.
+The repository does not hold those headers. The file has a digest of all of them, the two end hashes, each height where a pinned hash was compared, and the provenance of the run.
+3,699 of its headers have a coinbase branch of 13 or 14 hashes.
+A pinned hash covers the 80 bytes of a header and not its AuxPoW, so the lengths are evidence about the full headers that the node returned.
+The provenance holds the SHA-256 of the two scripts at the time of the run. A later edit of a script changes its SHA-256 and not the count.
+`python3 -I scripts/test_auxpow_branch_counts.py` checks the form of the file and its pinned heights without a node.
+[The comparison evidence](../../../docs/comparison-evidence.md#the-count-of-mainnet-from-height-371337) states what the run checked and its limits.
 
 ## The made blocks and their request
 
@@ -48,8 +66,9 @@ The directory `mined-blocks` holds two of those blocks with a mined parent heade
 ## What a count shows
 
 A count is a statement about the headers that the script read.
-The first fixture lies inside range B.
-So the four sets hold 3,930 different headers, and 2,889 of them have an AuxPoW.
+The first fixture lies inside range B, the second overlaps range D, and the third lies inside range F.
+The seven ranges B to H hold 13,000 headers, and 11,952 of them have an AuxPoW.
+The longest coinbase branch among them has 12 hashes, in range H, and no coinbase branch has more than 30 hashes.
 They are a sample of the chain: the files say nothing about another header.
 A past header does not show what the software of a miner does next.
 

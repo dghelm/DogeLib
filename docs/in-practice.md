@@ -473,11 +473,17 @@ mainnet-bip65-full-headers: heights 3464739 to 3464760, 22 headers, 22 with an A
 The proposal executable then runs the revision on a range, active from height 0, and `scripts/impact_run.py` compares the changed blocks with the list.
 CI runs range B in this way: heights 370,337 to 372,336, which hold the first mainnet headers with an AuxPoW.
 959 of its 2,000 headers have an AuxPoW, the longest coinbase branch has 7 hashes, and no block changes.
+Recorded runs outside CI did the same on six later ranges up to height 5,050,000, and no block changed ([recorded runs](comparison-evidence.md#recorded-runs-of-auxpowcoinbasebranchbound)).
 
-The result is a statement about those headers.
-The ranges are a sample of the chain, and a past header does not show what the software of a miner does next.
+The count needs headers alone, so the tool can also read them from a node.
+One run read the 6,028,664 headers of mainnet heights 371,337 to 6,400,000 ([the count from a node](comparison-evidence.md#the-count-of-mainnet-from-height-371337)).
+No coinbase branch has more than 30 hashes. The longest has 14 hashes, first at height 2,962,087.
+The count is evidence about the full headers that one node returned: a block hash covers the 80 bytes of a header, and not the branches of its AuxPoW.
+So the bound of 30 is above the longest branch of those heights by 16 levels of a tree.
+
+The results are statements about past headers.
+A past header does not show what the software of a miner does next.
 An empty list is not a compatibility proof. The proof is `auxPowCoinbaseBranchBound_softFork`, with the limit of its witnesses above.
-[ROADMAP.md](../ROADMAP.md#a-bound-on-the-auxpow-coinbase-branch) gives the state of the runs on the other ranges and of the mined block.
 
 ## A property that the baseline violates: the duplicate Merkle leaf
 

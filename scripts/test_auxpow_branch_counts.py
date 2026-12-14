@@ -37,6 +37,22 @@ It needs no DogeLib program, no Dogecoin Core and no download. The checks:
    list has the SHA-256 that this file pins from `main` at the start of design record 0018,
    stage 3. Git also reports no change of a file of those two directories against `HEAD`.
 8. A list of this revision that git does not track is refused.
+9. A count from a node, with a stand-in for the node. No check makes a network call. The stand-in
+   answers `getblockhash`, `getblockheader` and `getnetworkinfo` for eight made headers that link
+   in order. The count must be the hand-derived count, and the stand-in must get those three
+   methods alone. A run that stops after one batch continues from its state file to the same
+   result. A last height above 6,400,000 fails before any call. A header that does not link, a
+   header with another hash than `getblockhash` gave, a hash that differs from a pinned value, and
+   an answer of 80 bytes for a header with the AuxPoW flag each fail the run. The count file of
+   the run has the form of the format, and a count file with a height above 6,400,000 or with
+   another method in its provenance is refused.
+10. The committed count of the node run, without a node. `mainnet-371337-6400000.json` has the
+    form of the format. Its pinned heights are exactly the heights from 371,337 to 6,400,000 for
+    which the repository has a pinned hash (`fetch_blocks.Pins`), and the twenty checkpoints of
+    Dogecoin Core in those heights are among them. Its first hash is the checkpoint hash of
+    height 371,337. It has no candidate, and its longest coinbase branch has 14 hashes, first at
+    height 2,962,087. The check does not repeat the count: the repository holds no header of the
+    run, and a pinned hash covers the 80 bytes of a header and not its AuxPoW.
 """
 
 import copy
@@ -50,6 +66,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import auxpow_branch_counts as counts
+import fetch_blocks
 import auxpow_made_blocks as made
 import impact_candidates
 import impact_run
@@ -368,10 +385,194 @@ def untracked_check() -> None:
         stray.unlink()
 
 
+class StandInNode:
+    """A JSON-RPC transport that answers from made headers, and records each method."""
+
+    def __init__(self, headers: dict[int, bytes]):
+        self.headers = dict(headers)
+        self.by_hash = {made.sha256d(raw[:80])[::-1].hex(): raw for raw in headers.values()}
+        self.hashes = {height: made.sha256d(raw[:80])[::-1].hex() for height, raw in headers.items()}
+        self.methods = []
+
+    def answer(self, call: dict):
+        method, params = call["method"], call["params"]
+        self.methods.append(method)
+        if method == "getblockhash":
+            return self.hashes[params[0]]
+        if method == "getblockheader":
+            assert params[1] is False
+            return self.by_hash[params[0]].hex()
+        if method == "getnetworkinfo":
+            return {"subversion": "/StandIn:1.0/", "version": 1}
+        raise AssertionError(f"the stand-in got the method {method}")
+
+    def __call__(self, url: str, body: bytes, headers: dict) -> bytes:
+        request = json.loads(body)
+        if isinstance(request, list):
+            return json.dumps([{"id": c["id"], "error": None, "result": self.answer(c)} for c in request]).encode()
+        return json.dumps({"id": request["id"], "error": None, "result": self.answer(request)}).encode()
+
+
+class StandInPins:
+    def __init__(self, table: dict[int, bytes]):
+        self.table = table
+
+    def lookup(self, height: int):
+        return [("stand-in", self.table[height])] if height in self.table else []
+
+
+def linked_headers() -> dict[int, bytes]:
+    """Eight full headers with the lengths of `LENGTHS`, each on the one below it, at the heights from `FIRST`."""
+    headers, prev = {}, made.sha256d(b"the header below the first height")
+    for offset, lengths in enumerate(LENGTHS):
+        if lengths is None:
+            raw = made.pure_header(2, prev, bytes(32), made.TIME, made.BITS, offset)
+        else:
+            pure = made.pure_header(made.VERSION, prev, bytes(32), made.TIME, made.BITS, offset)
+            raw = pure + made.auxpow(made.sha256d(pure), made.branch_hashes(lengths[0]),
+                                     chain_branch=made.branch_hashes(lengths[1]))
+        headers[FIRST + offset] = raw
+        prev = made.sha256d(raw[:80])
+    return headers
+
+
+def node_checks(directory: Path) -> None:
+    headers = linked_headers()
+    below = made.sha256d(b"the header below the first height")
+    last = FIRST + len(LENGTHS) - 1
+
+    def client(node):
+        return fetch_blocks.Rpc("http://stand-in.invalid:1", "user", "secret-of-the-self-test", node)
+
+    def run(node, pins, state, **options):
+        return counts.node_scan(client(node), FIRST, last, pins, state, **options)
+
+    pins = StandInPins({FIRST - 1: below, FIRST + 3: made.sha256d(headers[FIRST + 3][:80])})
+    node = StandInNode(headers)
+    result = run(node, pins, directory / "node.state.json", batch=3)
+    want = expected_file("x", "range request", "0" * 64)
+    hashes = {height: made.sha256d(raw[:80])[::-1].hex() for height, raw in headers.items()}
+    candidates = [{**c, "hash": hashes[c["height"]]} for c in want["candidates"]]
+    check(result is not None and result["counts"] == want["counts"] and result["largest"] == want["largest"] and
+          result["candidates"] == candidates and (result["first"], result["last"], result["blocks"]) == (FIRST, last, 8),
+          "node: the count of the made headers is the hand-derived count")
+    check(result["previous"] == "pinned" and result["pinned_heights"] == [FIRST + 3] and
+          result["first_hash"] == hashes[FIRST] and result["last_hash"] == hashes[last],
+          "node: the run names its end hashes, the pinned hash below its first height and the pinned height")
+    chain = bytes(32)
+    for height in sorted(headers):
+        chain = hashlib.sha256(chain + hashlib.sha256(headers[height]).digest()).digest()
+    check(result["headers_chain_sha256"] == chain.hex(), "node: the digest of the headers is the chained SHA-256")
+    check(set(node.methods) == {"getblockhash", "getblockheader"},
+          "node: the scan sends getblockhash and getblockheader alone")
+    # A run that stops after one batch continues to the same result.
+    state = directory / "resume.state.json"
+    node = StandInNode(headers)
+    stopped = run(node, pins, state, batch=3, stop_after=1)
+    calls = len(node.methods)
+    resumed = run(node, pins, state, batch=3)
+    check(stopped is None and state.exists() and resumed is not None and
+          {k: v for k, v in resumed.items() if k != "seconds"} == {k: v for k, v in result.items() if k != "seconds"} and
+          len(node.methods) - calls == 10,
+          "node: a stopped run continues from its state file to the same result, without the first batch")
+    # Without a pinned value below the first height, the node's own answer serves.
+    node = StandInNode({**headers, FIRST - 1: made.pure_header(2, bytes(32), bytes(32), made.TIME, made.BITS, 99)})
+    try:
+        run(node, StandInPins({}), directory / "unpinned.state.json")
+        check(False, "node: a header that does not link to the node's hash below the first height fails")
+    except counts.CountError:
+        check(True, "node: a header that does not link to the node's hash below the first height fails")
+    # The height limit, before any call.
+    node = StandInNode(headers)
+    try:
+        counts.node_scan(client(node), FIRST, counts.MAX_NODE_HEIGHT + 1, pins, directory / "limit.state.json")
+        check(False, "node: a last height above 6,400,000 fails")
+    except counts.CountError:
+        check(node.methods == [] and counts.MAX_NODE_HEIGHT == 6400000,
+              "node: a last height above 6,400,000 fails before any call")
+
+    fault_states = iter(range(100))
+
+    def fails(what, node, pins_=pins):
+        try:
+            # Each fault has a state file of its own, so that no run continues from another run.
+            run(node, pins_, directory / f"fault-{next(fault_states)}.state.json", batch=3)
+            check(False, f"node: {what} fails the run")
+        except counts.CountError as error:
+            check("secret-of-the-self-test" not in str(error), f"node: {what} fails the run")
+
+    swapped = dict(headers)
+    swapped[FIRST + 5] = headers[FIRST + 5][:4] + bytes(32) + headers[FIRST + 5][36:]
+    fails("a header that does not link", StandInNode(swapped))
+    wrong = StandInNode(headers)
+    wrong.by_hash[wrong.hashes[FIRST + 2]] = headers[FIRST + 1]
+    fails("a header with another hash than getblockhash gave", wrong)
+    fails("a hash that differs from a pinned value", StandInNode(headers),
+          StandInPins({FIRST - 1: below, FIRST + 4: bytes(32)}))
+    short = StandInNode(headers)
+    short.by_hash[short.hashes[FIRST + 4]] = headers[FIRST + 4][:80]
+    fails("an answer of 80 bytes for a header with the AuxPoW flag", short)
+    # The count file of a node run, and its form.
+    node = StandInNode(headers)
+    name = f"mainnet-{FIRST}-{last}"
+    value = counts.node_listing(name, client(node), FIRST, last, pins, directory / "listing.state.json", 3)
+    try:
+        counts.check_form(copy.deepcopy(value), name, "the made node file")
+        check(set(node.methods) == set(counts.RPC_METHODS) and node.methods.count("getnetworkinfo") == 1 and
+              value["provenance"]["node_version"].startswith("/StandIn:1.0/") and "secret" not in json.dumps(value),
+              "node: the count file has the form of the format, and the run sent the three methods alone")
+    except counts.CountError as error:
+        check(False, f"node: the count file has the form of the format ({error})")
+
+    def refused(what, change):
+        changed = copy.deepcopy(value)
+        change(changed)
+        try:
+            counts.check_form(changed, changed["range"], "the made node file")
+            check(False, f"node: the loader refuses {what}")
+        except counts.CountError:
+            check(True, f"node: the loader refuses {what}")
+
+    refused("a last height above 6,400,000", lambda v: v.update(last=6400001, range=f"mainnet-{FIRST}-6400001",
+                                                                 blocks=6400001 - FIRST + 1))
+    refused("another method in the provenance", lambda v: v["provenance"]["methods"].append("getblock"))
+    refused("a pinned height outside the run", lambda v: v["pinned_heights"].append(last + 1))
+    refused("a provenance without a date", lambda v: v["provenance"].__setitem__("date", ""))
+    refused("a digest of another form", lambda v: v.__setitem__("headers_chain_sha256", "0" * 63))
+
+
+def committed_node_checks() -> None:
+    name = "mainnet-371337-6400000"
+    try:
+        value = counts.load(name)
+    except (counts.CountError, OSError, ValueError) as error:
+        check(False, f"committed node count: the file has the form of the format ({error})")
+        return
+    check(value["source"] == counts.NODE_SOURCE and (value["first"], value["last"]) == (371337, 6400000) and
+          value["blocks"] == 6028664 and value["last"] <= counts.MAX_NODE_HEIGHT,
+          "committed node count: the file has the form of the format, for the heights 371,337 to 6,400,000")
+    pins = fetch_blocks.Pins.load()
+    heights = set()
+    for table in pins.tables.values():
+        heights.update(height for height in table if value["first"] <= height <= value["last"])
+    check(len(pins.prev_hashes) // 32 <= value["first"] and value["pinned_heights"] == sorted(heights),
+          f"committed node count: its {len(heights)} pinned heights are the pinned heights of the repository in the run")
+    checkpoints = [height for height in fetch_blocks.CHECKPOINTS if value["first"] <= height <= value["last"]]
+    check(len(checkpoints) == 20 and set(checkpoints) <= set(value["pinned_heights"]) and
+          value["first_hash"] == fetch_blocks.CHECKPOINTS[371337] and value["previous"] == "pinned",
+          "committed node count: the twenty checkpoints of Core are pinned heights, and the first hash is a checkpoint")
+    check(value["candidates"] == [] and value["largest"]["coinbase_branch"] == {"length": 14, "first_height": 2962087} and
+          value["counts"]["coinbase_branch"].get("13", 0) + value["counts"]["coinbase_branch"].get("14", 0) == 3699,
+          "committed node count: no candidate, the longest coinbase branch has 14 hashes at 2,962,087, and 3,699 headers have 13 or 14")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory() as name:
         made_checks(Path(name))
+    with tempfile.TemporaryDirectory() as name:
+        node_checks(Path(name))
     committed_checks()
+    committed_node_checks()
     loader_checks()
     earlier_checks()
     untracked_check()

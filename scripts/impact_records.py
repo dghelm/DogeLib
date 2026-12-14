@@ -34,6 +34,17 @@ of `dogelib-oracle` of `SIZE_BUILD` that `scripts/range_results.py --keep` saved
 has no coins file. Its blocks file is the blocks file of `tests/conformance/release.json`, and its
 expected end is the end digest of the committed expected results of the corpus.
 
+The runs of `AuxPowCoinbaseBranchBound` (design record 0018, stage 4) have the name
+`AuxPowCoinbaseBranchBound-0` and the build `BRANCH_BUILD`. Their candidate lists are in
+`tests/proposals/auxpow-coinbase-branch-bound/`. They cover the ranges `C`, `D`, `E1`, `E2`, `F`
+and `H`. On `E1` and `E2` they have the request of the earlier runs, with its whole-set snapshot.
+On `C`, `D`, `F` and `H` they have the request of the corpus, as the runs of
+`No64ByteTransactions` have it. Their saved request is
+`requests/AuxPowCoinbaseBranchBound-0/corpus-<range>/request.json`, beside the saved request of the
+earlier runs, which names another blocks file. The baseline of each of the six runs is
+`runs/<range>/AuxPowCoinbaseBranchBound-baseline-response.json`, a response of `dogelib-oracle`
+of `BRANCH_BUILD` to the request of the run.
+
 With `--run NAME`, `recheck` and `write` handle the runs of that name alone, and `write` keeps
 every other record as it is. The saved files of the earlier runs name inputs that the machine no
 longer has, so their records are not written again. `--check --outputs DIR --run NAME` compares
@@ -45,7 +56,7 @@ and saves that command. `write` reads the saved files and writes, under
 `dogelib-impact-run/1`, `RECORD_SCHEMA`), `index.json` (format `dogelib-impact-runs/1`) and
 `SHA256SUMS`.
 
-`--check` requires the 60 runs of `EXPECTED`, which the script states without the index. Each
+`--check` requires the 66 runs of `EXPECTED`, which the script states without the index. Each
 record must have exactly the keys of `RECORD_SCHEMA` at every level, and each value must pass the
 test of its type. The comment of each field of `RECORD_SCHEMA` names what the check compares it
 with: a fixed rule of this script, a committed file, or a saved file. The committed files are the
@@ -54,7 +65,7 @@ conformance corpus. `--check` alone compares the fixed rules and the
 committed files. With `--outputs DIR` it also compares the saved files under DIR, which only the
 maintainer's machine has. The check runs no DogeLib code and reads no network.
 
-`--self-test` makes saved outputs for the 60 runs, writes their records, and requires that
+`--self-test` makes saved outputs for the 66 runs, writes their records, and requires that
 `--check --outputs` passes. Then it changes one value of one record for each field of
 `RECORD_SCHEMA`, gives the index and `SHA256SUMS` the new hashes, and requires that the check
 fails. It also deletes a required key from each object and adds an unknown key to each, and
@@ -81,6 +92,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RECORDS = ROOT / "tests" / "proposals" / "impact" / "runs"
 LISTS = ROOT / "tests" / "proposals" / "impact"
 SIZE_LISTS = ROOT / "tests" / "proposals" / "no-64-byte-transactions"
+BRANCH_LISTS = ROOT / "tests" / "proposals" / "auxpow-coinbase-branch-bound"
 MANIFESTS = ROOT / "tests" / "block" / "mainnet-blocks" / "snapshots"
 CORPUS = ROOT / "tests" / "conformance"
 OUTPUTS = ROOT / "build" / "impact"
@@ -100,8 +112,18 @@ SIZE_BUILD = {
     "dogelib-proposal-oracle_sha256": "7c6b069b93cd60942f73fa68db6f54bc8d3ca800a1c3ed18f22b1167a038eb9f",
     "dogelib-oracle_sha256": "ff26ed248a94af16be5302d6e4e3380def81b28d238f6d23d7c18686d694b52b",
 }
+# The run of `AuxPowCoinbaseBranchBound` (design record 0018, stage 4) and its build. Its
+# `dogelib-oracle` wrote the baseline responses of its six ranges.
+BRANCH_RUN = "AuxPowCoinbaseBranchBound-0"
+BRANCH_BUILD = {
+    "commit": "d79cd7a3fe17501ef4b57084776267cf6f340bea",
+    "dogelib-proposal-oracle_sha256": "e1c67b78dcf59a94bc33f971aaaac7f16457cb4d61f630f4ffc7ab5f5a45805a",
+    "dogelib-oracle_sha256": "2459437091ed4fc80581f40a39e496368535fbeb300aad7825ea22f59971f039",
+}
 # The build of each run that does not have the build of BUILD.
-BUILDS = {SIZE_RUN: SIZE_BUILD}
+BUILDS = {SIZE_RUN: SIZE_BUILD, BRANCH_RUN: BRANCH_BUILD}
+# The runs whose candidate lists another script writes, with the directory of their lists under tests/proposals/.
+OWN_LISTS = {SIZE_RUN: "no-64-byte-transactions", BRANCH_RUN: "auxpow-coinbase-branch-bound"}
 RETAINED = ("The maintainer's machine keeps the requests, responses, reports, summaries and logs under "
             "build/impact/. They are not in Git and not in a release asset.")
 
@@ -124,6 +146,10 @@ EXPECTED[(GENESIS, "RelativeLockTime-1")] = REVISION_OF_RUN["RelativeLockTime-1"
 # `No64ByteTransactions` from height 0 on the nine ranges of design record 0017, section 10.3.
 SIZE_RANGES = ("S", "A", "B", "C", "D", "E1", "E2", "F", "H")
 EXPECTED.update({(r, SIZE_RUN): REVISION_OF_RUN[SIZE_RUN] for r in SIZE_RANGES})
+# `AuxPowCoinbaseBranchBound` from height 0 on the six ranges of design record 0018, stage 4.
+REVISION_OF_RUN[BRANCH_RUN] = {"name": "AuxPowCoinbaseBranchBound", "variant": None, "activation_height": 0}
+BRANCH_RANGES = ("C", "D", "E1", "E2", "F", "H")
+EXPECTED.update({(r, BRANCH_RUN): REVISION_OF_RUN[BRANCH_RUN] for r in BRANCH_RANGES})
 OUTPUT_NAMES = ("response", "report", "summary")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 
@@ -145,7 +171,7 @@ def program(run: str) -> str:
 
 def list_name(range_name: str, run: str) -> str:
     """The candidate list of a run, relative to the root of the repository."""
-    directory = "no-64-byte-transactions" if run == SIZE_RUN else "impact"
+    directory = OWN_LISTS.get(run, "impact")
     return f"tests/proposals/{directory}/{range_name}.json"
 
 
@@ -153,12 +179,17 @@ def from_corpus(range_name: str, run: str) -> bool:
     """The run has the range request of the conformance corpus, with the restricted coins in the
     request. These are the runs of `No64ByteTransactions` on the ranges whose whole-set snapshots
     the machine of the runs no longer had."""
-    return run == SIZE_RUN and range_name in PASS_RANGES
+    # The runs of `AuxPowCoinbaseBranchBound` on those ranges have the request of the corpus too.
+    return run in OWN_LISTS and range_name in PASS_RANGES
 
 
 def request_relative(range_name: str, run: str) -> str:
     """The request of a run, relative to the root of the build directory's parent."""
     directory = f"corpus-{range_name}" if from_corpus(range_name, run) else range_name
+    if run == BRANCH_RUN and from_corpus(range_name, run):
+        # The runs of `No64ByteTransactions` have requests of the same names with other bytes: each
+        # saved request names the blocks file of the worktree of its own runs.
+        return f"build/impact/requests/{BRANCH_RUN}/{directory}/request.json"
     return f"build/impact/requests/{directory}/request.json"
 
 
@@ -166,6 +197,8 @@ def baseline_relative(range_name: str, run: str) -> str | None:
     """The baseline response of a run, relative to the root of the build directory's parent."""
     if range_name == GENESIS:
         return None
+    if run == BRANCH_RUN:
+        return f"build/impact/runs/{range_name}/AuxPowCoinbaseBranchBound-baseline-response.json"
     if from_corpus(range_name, run):
         return f"build/impact/runs/{range_name}/corpus-baseline-response.json"
     if range_name in PASS_RANGES:
@@ -252,6 +285,7 @@ class Sources:
     manifests: Path = MANIFESTS
     size_lists: Path = SIZE_LISTS
     corpus: Path = CORPUS
+    branch_lists: Path = BRANCH_LISTS
 
     def corpus_files(self, range_name: str) -> dict:
         """The entry of each file of the range in `release.json` of the conformance corpus."""
@@ -264,7 +298,8 @@ class Sources:
         return json.loads(lines[-1])["end_set_digest_hex"]
 
     def candidate_list(self, range_name: str, run: str) -> Path:
-        return (self.size_lists if run == SIZE_RUN else self.lists) / f"{range_name}.json"
+        directory = {SIZE_RUN: self.size_lists, BRANCH_RUN: self.branch_lists}.get(run, self.lists)
+        return directory / f"{range_name}.json"
 
 
 def is_int(value) -> bool:
@@ -411,9 +446,10 @@ def check_record(record: dict, range_name: str, run: str, sources: Sources) -> N
     listing = json.loads(listing_path.read_text())
     # The list of `No64ByteTransactions` names no snapshot. The earlier list of the range does,
     # and both lists must be lists of the same blocks.
-    earlier = listing if run != SIZE_RUN else json.loads((sources.lists / f"{range_name}.json").read_text())
+    # The same holds for a list of `AuxPowCoinbaseBranchBound`.
+    earlier = listing if run not in OWN_LISTS else json.loads((sources.lists / f"{range_name}.json").read_text())
     require(listing["blocks_sha256"] == earlier["blocks_sha256"], where, "the two candidate lists of the range have other blocks")
-    candidate_blocks = (listing["candidate_blocks"] if run == SIZE_RUN else
+    candidate_blocks = (listing["candidate_blocks"] if run in OWN_LISTS else
                         listing["revisions"][record["revision"]["name"]]["candidate_blocks"])
     inputs, result = record["inputs"], record["result"]
     require((record["first"], record["last"]) == (listing["first"], listing["last"]), where,
@@ -660,13 +696,14 @@ def refresh(records: Path) -> None:
 
 
 def made_world(root: Path) -> tuple[Layout, Sources]:
-    """Saved outputs, candidate lists and snapshot manifests for the 60 expected runs, made small."""
+    """Saved outputs, candidate lists and snapshot manifests for the 66 expected runs, made small."""
     layout = Layout(root)
-    sources = Sources(root / "lists", root / "manifests", root / "size-lists", root / "corpus")
+    sources = Sources(root / "lists", root / "manifests", root / "size-lists", root / "corpus", root / "branch-lists")
     release = {"ranges": []}
     sources.lists.mkdir(parents=True)
     sources.manifests.mkdir(parents=True)
     sources.size_lists.mkdir(parents=True)
+    sources.branch_lists.mkdir(parents=True)
     data = root / "data"
     data.mkdir()
     for index, range_name in enumerate((GENESIS, *SNAPSHOT_RANGES)):
@@ -679,6 +716,10 @@ def made_world(root: Path) -> tuple[Layout, Sources]:
             size_listing = json.loads((SIZE_LISTS / f"{range_name}.json").read_text())
             size_listing["blocks_sha256"] = listing["blocks_sha256"]
             (sources.size_lists / f"{range_name}.json").write_text(dump(size_listing))
+        if range_name in BRANCH_RANGES:
+            branch_listing = json.loads((BRANCH_LISTS / f"{range_name}.json").read_text())
+            branch_listing["blocks_sha256"] = listing["blocks_sha256"]
+            (sources.branch_lists / f"{range_name}.json").write_text(dump(branch_listing))
         request = {"blocks_file": str(blocks), "coins_file": None, "expected_end": hashlib.sha256(range_name.encode()).hexdigest()}
         if range_name != GENESIS:
             coins = data / listing["snapshot"]
@@ -689,6 +730,9 @@ def made_world(root: Path) -> tuple[Layout, Sources]:
             baseline = layout.baseline(range_name, RUN_NAMES[0])
             baseline.parent.mkdir(parents=True, exist_ok=True)
             baseline.write_text(dump({"baseline": range_name}))
+            if range_name in BRANCH_RANGES:
+                layout.baseline(range_name, BRANCH_RUN).parent.mkdir(parents=True, exist_ok=True)
+                layout.baseline(range_name, BRANCH_RUN).write_text(dump({"branch baseline": range_name}))
         layout.request(range_name, RUN_NAMES[0]).parent.mkdir(parents=True)
         layout.request(range_name, RUN_NAMES[0]).write_text(dump(request))
         requests = {False: request}
@@ -704,6 +748,9 @@ def made_world(root: Path) -> tuple[Layout, Sources]:
             layout.request(range_name, SIZE_RUN).write_text(dump(requests[True]))
             layout.baseline(range_name, SIZE_RUN).parent.mkdir(parents=True, exist_ok=True)
             layout.baseline(range_name, SIZE_RUN).write_text(dump({"corpus baseline": range_name}))
+            if range_name in BRANCH_RANGES:
+                layout.request(range_name, BRANCH_RUN).parent.mkdir(parents=True)
+                layout.request(range_name, BRANCH_RUN).write_text(dump(requests[True]))
             release["ranges"].append({"name": range_name, "files": {
                 "request.json": file_entry(fetched / "request.json"), "blocks.bin": file_entry(fetched / "fixture" / "blocks.bin")}})
             expected = sources.corpus / "ranges" / range_name / "expected.jsonl"
@@ -715,6 +762,7 @@ def made_world(root: Path) -> tuple[Layout, Sources]:
             revision = REVISION_OF_RUN[run]
             blocks_count = listing["last"] - listing["first"] + 1
             candidate_blocks = (size_listing["candidate_blocks"] if run == SIZE_RUN else
+                                branch_listing["candidate_blocks"] if run == BRANCH_RUN else
                                 listing["revisions"][revision["name"]]["candidate_blocks"])
             result = {"blocks": blocks_count, "candidate_blocks": candidate_blocks,
                       "changed_blocks": 0, "unsupported": {}, "rejected_by_step": {},

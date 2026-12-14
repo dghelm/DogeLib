@@ -5,6 +5,11 @@
     "dogelib-proposal-oracle_sha256": "220a29cdff67c47bb80541fb7cbf75098b9965f68837b56155216b47c24d4548"
   },
   "builds": {
+    "AuxPowCoinbaseBranchBound-0": {
+      "commit": "d79cd7a3fe17501ef4b57084776267cf6f340bea",
+      "dogelib-oracle_sha256": "2459437091ed4fc80581f40a39e496368535fbeb300aad7825ea22f59971f039",
+      "dogelib-proposal-oracle_sha256": "e1c67b78dcf59a94bc33f971aaaac7f16457cb4d61f630f4ffc7ab5f5a45805a"
+    },
     "No64ByteTransactions-0": {
       "commit": "282f0300e6668b6a92cd9b72c818bae76698731b",
       "dogelib-oracle_sha256": "ff26ed248a94af16be5302d6e4e3380def81b28d238f6d23d7c18686d694b52b",
@@ -147,6 +152,17 @@
       "sha256": "e918f044ab287ffda1025d1439da3e341ac700f0debf0000ac1b1e03a09a8acf"
     },
     {
+      "file": "C/AuxPowCoinbaseBranchBound-0.json",
+      "range": "C",
+      "revision": {
+        "activation_height": 0,
+        "name": "AuxPowCoinbaseBranchBound",
+        "variant": null
+      },
+      "run": "AuxPowCoinbaseBranchBound-0",
+      "sha256": "84d5546e7b3835f4e989f1979754e3429f1f5f2833a8cb972ec00518bbb85503"
+    },
+    {
       "file": "C/ExampleFaultyLocktime-corrected-0.json",
       "range": "C",
       "revision": {
@@ -211,6 +227,17 @@
       },
       "run": "RelativeLockTime-1",
       "sha256": "21d8e735ee02d0ed542da6b0c15f84e118096c0c452c1bb1e66d37f447acc27b"
+    },
+    {
+      "file": "D/AuxPowCoinbaseBranchBound-0.json",
+      "range": "D",
+      "revision": {
+        "activation_height": 0,
+        "name": "AuxPowCoinbaseBranchBound",
+        "variant": null
+      },
+      "run": "AuxPowCoinbaseBranchBound-0",
+      "sha256": "199f02a9aaa18ea8d044e066e17f557fc5c894199d7158c66bb0aa121a9df8d7"
     },
     {
       "file": "D/ExampleFaultyLocktime-corrected-0.json",
@@ -279,6 +306,17 @@
       "sha256": "3e3a7dc6514c75a616c04b4aa5f65045abb44c830c60d1f4947cce227255e89c"
     },
     {
+      "file": "E1/AuxPowCoinbaseBranchBound-0.json",
+      "range": "E1",
+      "revision": {
+        "activation_height": 0,
+        "name": "AuxPowCoinbaseBranchBound",
+        "variant": null
+      },
+      "run": "AuxPowCoinbaseBranchBound-0",
+      "sha256": "418b8cf31fab6d43345fc008ea61acb7117c9771f8be341e14ded4dac39aac99"
+    },
+    {
       "file": "E1/ExampleFaultyLocktime-corrected-0.json",
       "range": "E1",
       "revision": {
@@ -343,6 +381,17 @@
       },
       "run": "RelativeLockTime-1",
       "sha256": "c5d1f3e9b035439d10a8b3cb218436c7e9026a7760023dc922a4facd6fd105cc"
+    },
+    {
+      "file": "E2/AuxPowCoinbaseBranchBound-0.json",
+      "range": "E2",
+      "revision": {
+        "activation_height": 0,
+        "name": "AuxPowCoinbaseBranchBound",
+        "variant": null
+      },
+      "run": "AuxPowCoinbaseBranchBound-0",
+      "sha256": "5f66cc89a19e235a6aa6b73c8639ae6008c89f516a2c4fef848607a662a66a54"
     },
     {
       "file": "E2/ExampleFaultyLocktime-corrected-0.json",
@@ -411,6 +460,17 @@
       "sha256": "d534d3ba97981ce4a6aff2bf20dd5a80eebb51c731a8544b8fd3119bde6bba81"
     },
     {
+      "file": "F/AuxPowCoinbaseBranchBound-0.json",
+      "range": "F",
+      "revision": {
+        "activation_height": 0,
+        "name": "AuxPowCoinbaseBranchBound",
+        "variant": null
+      },
+      "run": "AuxPowCoinbaseBranchBound-0",
+      "sha256": "60f02f5515f9b987b525d7595fc69309eb4c3c14dfb0072513e949383ee19f28"
+    },
+    {
       "file": "F/ExampleFaultyLocktime-corrected-0.json",
       "range": "F",
       "revision": {
@@ -475,6 +535,17 @@
       },
       "run": "RelativeLockTime-1",
       "sha256": "8a9f6d1b4ead4045cd269a46ad4b38ccade0587e028341b764bb8c6987ac75c2"
+    },
+    {
+      "file": "H/AuxPowCoinbaseBranchBound-0.json",
+      "range": "H",
+      "revision": {
+        "activation_height": 0,
+        "name": "AuxPowCoinbaseBranchBound",
+        "variant": null
+      },
+      "run": "AuxPowCoinbaseBranchBound-0",
+      "sha256": "91f082d467a129949148d5f44a1538048c704ff70212960c7a1a17d43007a0ba"
     },
     {
       "file": "H/ExampleFaultyLocktime-corrected-0.json",

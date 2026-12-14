@@ -1,0 +1,47 @@
+{
+  "blocks": 1000,
+  "blocks_sha256": "6e2d5d9e79a327d4e0855a989ee83d4503ac9e8fb8764fbc79d20c01c53c86a9",
+  "candidate_blocks": 0,
+  "candidates": [],
+  "counts": {
+    "auxpow_headers": 1000,
+    "chain_branch": {
+      "0": 388,
+      "3": 217,
+      "4": 303,
+      "6": 73,
+      "8": 19
+    },
+    "coinbase_branch": {
+      "0": 9,
+      "1": 6,
+      "10": 203,
+      "11": 223,
+      "12": 49,
+      "2": 5,
+      "3": 2,
+      "4": 10,
+      "5": 38,
+      "6": 67,
+      "7": 73,
+      "8": 142,
+      "9": 173
+    },
+    "headers": 1000
+  },
+  "first": 5049001,
+  "format": "dogelib-auxpow-branch-counts/1",
+  "largest": {
+    "chain_branch": {
+      "first_height": 5049060,
+      "length": 8
+    },
+    "coinbase_branch": {
+      "first_height": 5049032,
+      "length": 12
+    }
+  },
+  "last": 5050000,
+  "range": "H",
+  "source": "range request"
+}

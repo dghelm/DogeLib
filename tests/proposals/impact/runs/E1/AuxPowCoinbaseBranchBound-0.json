@@ -1,0 +1,76 @@
+{
+  "executable": {
+    "commit": "d79cd7a3fe17501ef4b57084776267cf6f340bea",
+    "name": "dogelib-proposal-oracle",
+    "sha256": "e1c67b78dcf59a94bc33f971aaaac7f16457cb4d61f630f4ffc7ab5f5a45805a"
+  },
+  "first": 1198520,
+  "format": "dogelib-impact-run/1",
+  "inputs": {
+    "baseline_response": {
+      "bytes": 823007,
+      "sha256": "9366be086087fcb119c2ecf3431fcb5e0fbb162a3621380906d1086395812a1d"
+    },
+    "blocks_file": {
+      "bytes": 14262603,
+      "sha256": "f0647f8e1fdb6109e6297c498f8df154b24829295032824662bd34eba6a584a7"
+    },
+    "candidate_list": "tests/proposals/auxpow-coinbase-branch-bound/E1.json",
+    "candidate_list_sha256": "7e41932cfcd127d58c004025692dec40fb89076746c98298b53105dd753e61e5",
+    "coins_file": {
+      "bytes": 1278149154,
+      "name": "coins-1198519.bin",
+      "sha256": "aaf38a9d305d236c822b77b0a3652474dce0c93ac97df9683893797c2e17cc3c"
+    },
+    "expected_end": "5fa47879680925ec78db0c2ba6025722390edbe6d0bd60b01f5ea285f47d2ebe",
+    "request": {
+      "bytes": 827859,
+      "sha256": "548b76b271e0ea4d6aed52bae1c3b3759823040bd90c9ce48bc48202cadde073"
+    }
+  },
+  "last": 1200519,
+  "outputs": {
+    "report": {
+      "bytes": 133,
+      "sha256": "71cb00532225119182fcc306a191ad44027cd3d1c31ff6ab17c3cbddf9a3bdab"
+    },
+    "response": {
+      "bytes": 1451005,
+      "sha256": "49f0469f95d6e7b3811cb1f489f8903276d5ddb5fee3c5e7a3de3f6fbe8a8105"
+    },
+    "summary": {
+      "bytes": 930,
+      "sha256": "ae2c8395caa93a3b26ec693fde6fc5cf334cf4e5ebf7df863235b2975116d9e5"
+    }
+  },
+  "range": "E1",
+  "recheck": {
+    "changed_blocks": 0,
+    "command": "python3 -I scripts/impact_run.py check --range E1 --request build/impact/requests/E1/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/E1/AuxPowCoinbaseBranchBound-baseline-response.json --response build/impact/runs/E1/AuxPowCoinbaseBranchBound-0/response.json --output build/impact/recheck/E1/AuxPowCoinbaseBranchBound-0 build/bin-d79cd7a/dogelib-proposal-oracle",
+    "summary": {
+      "bytes": 991,
+      "sha256": "7ef9530f4f723e08944b4dd7ac4aea710c72248ff6814d9e510987245b4197fd"
+    }
+  },
+  "result": {
+    "blocks": 2000,
+    "candidate_blocks": 0,
+    "changed_blocks": 0,
+    "rejected_by_step": {},
+    "set_coins": 16809066,
+    "set_digest_hex": "5fa47879680925ec78db0c2ba6025722390edbe6d0bd60b01f5ea285f47d2ebe",
+    "unsupported": {}
+  },
+  "revision": {
+    "activation_height": 0,
+    "name": "AuxPowCoinbaseBranchBound",
+    "variant": null
+  },
+  "run": "AuxPowCoinbaseBranchBound-0",
+  "time": {
+    "elapsed": "14:43.95",
+    "finished_utc": "2026-12-14T19:06:08Z",
+    "max_rss_kib": 330728,
+    "seconds": 884
+  }
+}

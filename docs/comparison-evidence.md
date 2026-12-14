@@ -1345,6 +1345,101 @@ Above height 155,000 the ranges are a sample of the chain, and the record predic
 A result says nothing about unconfirmed transactions, and an empty report is not a compatibility proof.
 The proof is `no64ByteTransactions_softFork` ([coverage](coverage/proposals.md#proposed-revision-no64bytetransactions)).
 
+### Recorded runs of `AuxPowCoinbaseBranchBound`
+
+Stage 4 of [design record 0018](design/0018-auxpow-coinbase-branch-bound.md) ran the proposed revision `AuxPowCoinbaseBranchBound` on six ranges, active from height 0.
+The runs were made on 2026-12-14 with `dogelib-proposal-oracle` and `dogelib-oracle` as built at `d79cd7a`.
+Their SHA-256 values are `e1c67b78dcf59a94bc33f971aaaac7f16457cb4d61f630f4ffc7ab5f5a45805a` and `2459437091ed4fc80581f40a39e496368535fbeb300aad7825ea22f59971f039`.
+Each run had one core at low priority.
+[`scripts/auxpow_branch_counts.py`](../tests/proposals/auxpow-coinbase-branch-bound/README.md) wrote the candidate list of each range from the bytes of its headers, and each list was committed before its run.
+
+| Range | Heights | Blocks | With an AuxPoW | Longest coinbase branch | Longest chain branch | Coins at the start | Baseline seconds | Run seconds | Memory |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| `C` | 599,000 to 600,999 | 2,000 | 1,993 | 8 | 6 | Restricted coins | 471 | 885 | 0.9 GiB |
+| `D` | 1,033,383 to 1,035,382 | 2,000 | 2,000 | 8 | 6 | Restricted coins | 172 | 305 | 0.7 GiB |
+| `E1` | 1,198,520 to 1,200,519 | 2,000 | 2,000 | 8 | 6 | The snapshot at 1,198,519 | 771 | 884 | 0.3 GiB |
+| `E2` | 1,702,520 to 1,704,519 | 2,000 | 2,000 | 7 | 6 | The snapshot at 1,702,519 | 643 | 819 | 1.0 GiB |
+| `F` | 3,463,751 to 3,465,750 | 2,000 | 2,000 | 10 | 9 | Restricted coins | 427 | 931 | 0.8 GiB |
+| `H` | 5,049,001 to 5,050,000 | 1,000 | 1,000 | 12 | 8 | Restricted coins | 660 | 1,240 | 0.9 GiB |
+
+No list has a candidate, so the run check expects no changed block.
+The revision changed no block of the 11,000 blocks, and gave no unsupported result.
+Range B, heights 370,337 to 372,336, has no record: its run is the job `branch-impact` of CI.
+
+**The coins.**
+`E1` and `E2` ran from their whole-set snapshots, with the requests of the earlier runs.
+`C`, `D`, `F` and `H` ran with the range request of [the conformance corpus](#the-conformance-corpus), as the runs of `No64ByteTransactions` did.
+Its coins are the [restricted coins](conformance.md#the-coins) of the range.
+`validateBlock_restrict` states why the restricted coins give each block the baseline result of the whole set.
+The test of the revision reads no coin, and `auxPowCoinbaseBranchBound_eq` gives the result of the revision from the baseline result and the length of the coinbase branch.
+The digest at the end of a run on restricted coins is the digest of those coins and their changes. It is not the digest of the mainnet coin set.
+
+**The baseline.**
+Each run has a baseline of its own: a response of `dogelib-oracle` of the same build to the same request.
+On each range, the response without the `revised` objects equals that baseline.
+The earlier baselines of these ranges are responses of earlier builds, and the runs do not use them.
+
+For `C`, `D`, `F` and `H`, `scripts/range_results.py --keep` saved the baseline response.
+`scripts/check_range_results.py` passed on its results against the committed expected results of the corpus, which the Core harness wrote.
+So on these four ranges the baseline block records equal Core's.
+For `E1` and `E2` every block of the baseline is accepted, and the end digest is the expected end of the request, which the Core pass gave.
+The `revised` verdicts have no Core comparison, because Core at the pin has no code of the rule.
+
+**The records.**
+`tests/proposals/impact/runs/<range>/AuxPowCoinbaseBranchBound-0.json` is the record of each run.
+`scripts/impact_records.py write --run AuxPowCoinbaseBranchBound-0` wrote the six records, and the 60 earlier records kept their bytes.
+`impact_run.py check` passed on each of the six saved responses.
+The saved requests of `C`, `D`, `F` and `H` are `build/impact/requests/AuxPowCoinbaseBranchBound-0/corpus-<range>/request.json`.
+They stand beside the saved requests of the runs of `No64ByteTransactions`, which have the same content with another blocks file.
+Each saved request holds the absolute path of its blocks file in the worktree of the runs.
+So `impact_records.py --check --outputs build/impact --run AuxPowCoinbaseBranchBound-0` needs the corpus fetched at the recorded path.
+The plain `--check` of CI needs no saved file.
+
+**Limits.**
+A result is a statement about the blocks of these ranges.
+The ranges are a sample of the chain, and a past header does not show what the software of a miner does next.
+An empty report is not a compatibility proof.
+The proof is `auxPowCoinbaseBranchBound_softFork`, with the limit of its witnesses ([coverage](coverage/proposals.md#proposed-revision-auxpowcoinbasebranchbound)).
+
+### The count of mainnet from height 371,337
+
+Stage 4 of design record 0018 also asks for the distribution of the branch lengths of mainnet (section 10.3).
+`scripts/auxpow_branch_counts.py --node 371337 6400000` read the full header of each height from the maintainer's node on 2026-12-14, and kept no header.
+`tests/proposals/auxpow-coinbase-branch-bound/mainnet-371337-6400000.json` is the count file.
+
+| Fact | Value |
+| --- | --- |
+| Heights | 371,337 to 6,400,000 |
+| Headers | 6,028,664, and 6,024,697 of them with an AuxPoW |
+| Coinbase branches of more than 30 hashes | 0 |
+| Longest coinbase branch | 14 hashes, first at height 2,962,087. 2 headers have 14 hashes, and 3,697 have 13 |
+| Longest chain branch | 14 hashes, first at height 2,016,734 |
+| Node | `/Shibetoshi:1.14.9/` |
+| Calls | `getblockhash` and `getblockheader <hash> false` for each height, in batches of 500, and one `getnetworkinfo` |
+| Time | 2,633 seconds, one connection |
+
+The record has three measurements from a scan that is not in the repository: no coinbase branch above 30 hashes, the longest with 14 hashes at 2,962,087, and 3,699 headers with 13 or 14 hashes.
+The count reproduces all three.
+The bound of 30 is above the longest coinbase branch of these heights by 16 levels of a tree.
+
+**What the tool checked.**
+Each header parses exactly and has the hash that `getblockhash` gave.
+Each header links to the header below it, and the first one links to the pinned hash of height 371,336.
+The tool compared the hash at each of 12,918 heights with a pinned value of the repository.
+Twenty of them are checkpoints of Dogecoin Core, from 371,337 to 5,050,000, and the others come from the committed header fixtures and the hash lists of the ranges.
+So the 80 bytes of the counted headers are one hash chain through those checkpoints.
+
+**Limits.**
+The hash of a header is the hash of its 80 bytes. The two branches of an AuxPoW are outside those bytes.
+So a pinned hash does not authenticate a branch or its length, also at a checkpoint height.
+The length counts are evidence about the full headers that the node returned, over the whole range of heights.
+The tool checks no proof of work and runs no check of an AuxPoW, so it does not show that the node accepted each AuxPoW that it returned.
+
+Above height 5,050,000 the 80 bytes link to that checkpoint, and no pinned value covers their upper end. They rest on the node too.
+The count file has a digest of all header bytes, and the repository does not hold the headers.
+So a second run needs a node, and CI does not repeat the count.
+A count is a statement about past headers. It does not show what the software of a miner does next.
+
 ## The mined AuxPoW blocks
 
 [Design record 0018](design/0018-auxpow-coinbase-branch-bound.md), sections 10.2 and 10.5, defines two comparisons for the proposed revision `AuxPowCoinbaseBranchBound`.

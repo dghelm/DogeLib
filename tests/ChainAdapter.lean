@@ -1,5 +1,6 @@
 import DogeLib.Block
 import DogeLib.Block.Exports.Validate
+import DogeLib.Block.Exports.Proofs.ChainAdapterAnchor
 import DogeLib.Script.CoreVerifier
 
 /-!
@@ -39,6 +40,12 @@ Where the full walk `versionBitsStateInIndex` has a value and no state is suppli
 Each case states both results.
 A person derived them from `thresholdStep`, from the walk of `csvWindowState`, from the assumed state of `csvWalkOrAssume` and from the errors of `viewStates`.
 The comment of each case gives the derivation.
+
+## A supplied start
+
+`compareAnchor` runs both definitions from a supplied start, on the control case of a group of the negative corpus.
+The index is `anchorIndex` (in `DogeLib.Block.Exports.Proofs.ChainAdapterAnchor`) of committed headers, and the request is that of the group with its `chain` cut to these headers.
+The program computes each hypothesis of `anchorRel_start` and of `adapterRun_validateChain_of_anchor`, and compares the tip and the coin set of the two paths.
 -/
 
 namespace ChainAdapter
@@ -483,6 +490,202 @@ def compareViews : IO Nat := do
   IO.println s!"views: {viewCases.length} cases, {agree} with equal states, {failures} failed"
   return failures
 
+/-! ## A supplied start -/
+
+/-- The committed header runs below the rule-change blocks (`tests/block/mainnet-blocks/version-bits-headers`). -/
+def headersPath : String := "tests/block/mainnet-blocks/version-bits-headers/headers.bin"
+
+/-- The manifest of the header runs. -/
+def headersManifestPath : String := "tests/block/mainnet-blocks/version-bits-headers/manifest.json"
+
+/-- The committed rule-change blocks (`tests/block/mainnet-blocks/rule-changes`). -/
+def ruleBlocksPath : String := "tests/block/mainnet-blocks/rule-changes/blocks.bin"
+
+/-- A natural number of a JSON value, or an error with the name `what`. -/
+def jsonNat (what : String) (j : Json) : IO Nat :=
+  match j.getNat? with
+  | .ok n => pure n
+  | .error _ => throw (IO.userError s!"{what} is not a natural number")
+
+/--
+The committed pure headers from the first height of a run to `top`, with that first height.
+The run is the one of the manifest that holds `top`, or that ends below a rule-change block at or below `top`.
+The headers above the run come from the rule-change blocks.
+-/
+def committedHeaders (top : Nat) : IO (Nat × List PureBlockHeader) := do
+  let manifest ← match Json.parse (← IO.FS.readFile headersManifestPath) with
+    | .ok j => pure j
+    | .error e => throw (IO.userError s!"{headersManifestPath}: {e}")
+  let .arr runs := field manifest "runs" | throw (IO.userError "the manifest has no runs")
+  let bytes ← IO.FS.readBinFile headersPath
+  let mut offset := 0
+  for run in runs do
+    let first ← jsonNat "first" (field run "first")
+    let count ← jsonNat "count" (field run "count")
+    let join ← jsonNat "links_to" (field run "links_to")
+    if first ≤ top && top ≤ join + 3 then
+      let mut headers : Array PureBlockHeader := #[]
+      for i in [0:min count (top + 1 - first)] do
+        let raw := (bytes.extract (offset + i * 80) (offset + i * 80 + 80)).toList
+        match (Serialization.Codec.decode raw : Option (PureBlockHeader × List UInt8)) with
+        | some (header, []) => headers := headers.push header
+        | _ => throw (IO.userError s!"{headersPath}: the header at {first + i} does not decode")
+      if join ≤ top then
+        let blocks ← readBlocks ruleBlocksPath top
+        for height in [join:top + 1] do
+          let some (_, raw) := blocks.find? (·.1 == height)
+            | throw (IO.userError s!"{ruleBlocksPath}: no block at height {height}")
+          match Block.decodeComplete .allowWitness raw with
+          | .ok b => headers := headers.push b.header.pure
+          | .error _ => throw (IO.userError s!"{ruleBlocksPath}: the block at {height} does not decode")
+      return (first, headers.toList)
+    offset := offset + count * 80
+  throw (IO.userError s!"no committed header run holds height {top}")
+
+/--
+Whether a version signals no deployment at all: its top three bits are not `001`.
+`LinkedFresh` and `QuietVersions` are about every `Deployment`, not only CSV and SegWit.
+A version with the top bits `001` has bit 29 set, so it signals a deployment with that bit.
+So the test of the top bits is the condition for every deployment, and not a stronger one.
+-/
+def signalsNone (nVersion : UInt32) : Bool := nVersion &&& versionBitsTopMask != versionBitsTopBits
+
+/-- Whether the headers link from the hash `t` in order, with hashes that are not in `keys` and all differ, and with no signalling version: `LinkedFresh` as a test. -/
+def linkedFresh : Hash256 → List Hash256 → List PureBlockHeader → Bool
+  | _, _, [] => true
+  | t, keys, header :: rest =>
+    header.hashPrevBlock == t && !keys.contains header.getHash && signalsNone header.nVersion &&
+      linkedFresh header.getHash (header.getHash :: keys) rest
+
+/-- Whether a state is `DEFINED`, `STARTED` or `FAILED`. -/
+def notLocked (s : ThresholdState) : Bool := s != .lockedIn && s != .active
+
+/-- The first run and the options of a request, and the run after one step on the bytes of a block. -/
+def startAndStep (request : Args) (bytes : List UInt8) :
+    Except Failure (ValidateOptions × ValidateRun × ValidateRun) := do
+  let (opts, start) ← validateStart request
+  let next ← validateStep opts start bytes
+  return (opts, start, next)
+
+/--
+The adapter and `validateChainStep` on the control case of one group of the negative corpus, from a supplied start.
+
+The index is `anchorIndex` of the committed headers from the first height of their run to the predecessor of the block.
+The request is the request of the group with its `chain` cut to these heights.
+The program computes each hypothesis of `anchorRel_start` and of `adapterRun_validateChain_of_anchor` on that start.
+With `below` false they must all hold, and both paths must accept the block with one tip and one coin set.
+With `below` true the group is a negative control above height 1,034,383.
+The index then lacks the BIP34 ancestor, the adapter accepts the block, and `validateChainStep` must return `bip34AncestorBelowAnchor` with a supplied `FAILED` state for each deployment.
+In both forms the adapter must give one response on the cut request and on the request of the group.
+The result is the number of failed checks.
+-/
+def compareAnchor (below : Bool) (path : String) : IO Nat := do
+  let group ← match Json.parse (← IO.FS.readFile path) with
+    | .ok j => pure j
+    | .error e => throw (IO.userError s!"{path}: {e}")
+  let place := match field group "group" with
+    | .str name => name
+    | _ => path
+  let .obj request := field group "request" | throw (IO.userError s!"{path}: no request")
+  let .arr cases := field group "cases" | throw (IO.userError s!"{path}: no cases")
+  let some control := cases.find? (fun c => field c "case" == .str "control")
+    | throw (IO.userError s!"{path}: no control case")
+  let bytes ← match field control "blocks_hex" with
+    | .arr #[.str hex] => match bytesOfHexChars hex.toList with
+      | some bytes => pure bytes
+      | none => throw (IO.userError s!"{path}: the block of the control is not hexadecimal")
+    | _ => throw (IO.userError s!"{path}: the control does not have one block")
+  let b ← match Block.decodeComplete .allowWitness bytes with
+    | .ok b => pure b
+    | .error _ => throw (IO.userError s!"{path}: the block of the control does not decode")
+  let .arr chain := field (.obj request) "chain" | throw (IO.userError s!"{path}: no chain")
+  let top ← jsonNat "the height of the predecessor" (field (chain[0]?.getD .null) "height")
+  let (base, headers) ← committedHeaders top
+  let anchor :: above := headers | throw (IO.userError s!"{path}: no committed header")
+  -- The request with its chain cut to the heights of the committed headers.
+  let mut kept : Array Json := #[]
+  for entry in chain do
+    if base ≤ (← jsonNat "a chain height" (field entry "height")) then kept := kept.push entry
+  let cut : Args := request.insert "chain" (.arr kept)
+  let (opts, start, next) ← match startAndStep cut bytes with
+    | .ok r => pure r
+    | .error f => throw (IO.userError s!"{place}: the adapter on the cut request: {failureText f}")
+  let (_, _, nextFull) ← match startAndStep request bytes with
+    | .ok r => pure r
+    | .error f => throw (IO.userError s!"{place}: the adapter on the request: {failureText f}")
+  -- The index side.
+  let index := anchorIndex anchor base (blockProof anchor.nBits) above
+  let t := lastHash anchor.getHash above
+  let some e := index.lookup t | throw (IO.userError s!"{place}: the index has no entry of the tip")
+  let aligned := ancestorHashAt index (e.height + 1) t e (e.height - (e.height + 1) % minerConfirmationWindow)
+  let cache : VersionBitsCache := if below then
+      match aligned with
+      | some h => ⟨[(h, .failed)], [(h, .failed)]⟩
+      | none => .empty
+    else .empty
+  let st : ChainState := ⟨index, start.coins, some t, cache⟩
+  let ancestor := ancestorHashAt index (e.height + 1) t e bip34Height
+  let hash := b.header.pure.getHash
+  let step := validateChainStep Script.coreVerifier true opts.checkMerkle opts.time false st b
+  let accepted := next.view.length == start.view.length + 1
+  let mut checks : List (String × Bool) := [
+    ("check_pow is true", opts.checkPow),
+    ("the headers link, with hashes that all differ and no signal",
+      0 < base && base + above.length < 2147483647 && signalsNone anchor.nVersion &&
+        linkedFresh anchor.getHash [anchor.getHash] above),
+    ("the entry of the tip is at the height of the predecessor", e.height == top),
+    ("the index is well formed", checkWellFormed .mainnet index),
+    ("the index has no failure flag",
+      index.failedBlocks.isEmpty && index.entries.all fun pair => !pair.2.failedValid && !pair.2.failedChild),
+    ("the view of the cut request is the whole chain of the tip's entry", ancestorChain index e == start.view),
+    ("the run has no tip", start.tip == none),
+    ("each supplied state is not locked in", cache.csv.all (notLocked ·.2) && cache.segwit.all (notLocked ·.2)),
+    ("the walk of CSV has a value", (versionBitsStateBounded csvDeployment index cache.csv t e).isSome),
+    ("the walk of SegWit has a value", (versionBitsStateBounded segwitDeployment index cache.segwit t e).isSome),
+    ("the first block names the tip", b.header.pure.hashPrevBlock == t),
+    ("the index has no entry under the hash of the block", (index.lookup hash).isNone),
+    ("the adapter accepts the block", accepted && next.tip == some hash),
+    ("the adapter gives one response on the cut request and on the request of the group",
+      (validateResult next).compress == (validateResult nextFull).compress)]
+  if below then
+    checks := checks ++ [
+      ("the predecessor is above height 1,034,383", decide (bip34Height < e.height)),
+      ("the run has a BIP34 ancestor, and the index lacks its entry", start.ancestor.isSome && ancestor.isNone),
+      ("validateChainStep returns bip34AncestorBelowAnchor",
+        (match step with
+          | .error (.context .bip34AncestorBelowAnchor) => true
+          | _ => false)),
+      ("without a supplied state, validateChainStep returns versionBitsBelowAnchor",
+        (match validateChainStep Script.coreVerifier true opts.checkMerkle opts.time false
+            ⟨index, start.coins, some t, .empty⟩ b with
+          | .error (.context .versionBitsBelowAnchor) => true
+          | _ => false))]
+  else
+    checks := checks ++ [
+      ("the BIP34 ancestor of the run is that of the index",
+        start.ancestor == ancestor && (decide (e.height < bip34Height) || ancestor.isSome)),
+      ("validateChainStep accepts the block, with the tip and the coin set of the adapter",
+        (match step with
+          | .ok st' => st'.tip == next.tip && st'.coins.entries.toList == next.coins.entries.toList
+          | .error _ => false))]
+  let mut failures := 0
+  for (name, ok) in checks do
+    failures := failures + (← require place name ok)
+  let stepText := match step with
+    | .ok _ => "accepted"
+    | .error err => reprStr err
+  IO.println s!"{if failures == 0 then "ok  " else "FAIL"} {place}: block {top + 1}, index {base} to {top}, {index.entries.length} entries, view {start.view.length} of {chain.size} entries"
+  IO.println s!"       ancestor: {(ancestor.map fun h => hexOf h.displayBytes).getD "none"}, validateChainStep: {stepText}"
+  return failures
+
+/-- `compareAnchor` on each group, with its number of failed checks. -/
+def compareAnchors (below : Bool) (paths : List String) : IO Nat := do
+  let mut failures := 0
+  for path in paths do
+    failures := failures + (← compareAnchor below path)
+  IO.println s!"anchor: {paths.length} groups, {failures} failed checks"
+  return failures
+
 end ChainAdapter
 
 /-- The comparison of the two paths. The arguments are in `docs/chain-adapter.md`. -/
@@ -493,9 +696,11 @@ def main (argv : List String) : IO UInt32 := do
     | ["all", path, last] => do
       let blocks ← ChainAdapter.compareBlocks path last.toNat!
       pure (blocks + (← ChainAdapter.compareViews))
+    | "anchor" :: paths => ChainAdapter.compareAnchors false paths
+    | "anchor-below" :: paths => ChainAdapter.compareAnchors true paths
     | ["time", "chain", path, last] => ChainAdapter.timeBlocks true path last.toNat!
     | ["time", "adapter", path, last] => ChainAdapter.timeBlocks false path last.toNat!
     | _ => do
-      IO.eprintln "usage: chain-adapter-compare (blocks|all) BLOCKS_BIN LAST | views | time (chain|adapter) BLOCKS_BIN LAST"
+      IO.eprintln "usage: chain-adapter-compare (blocks|all) BLOCKS_BIN LAST | views | (anchor|anchor-below) GROUP_JSON... | time (chain|adapter) BLOCKS_BIN LAST"
       pure 1
   return if failures == 0 then 0 else 1

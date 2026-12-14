@@ -7,7 +7,7 @@ The adapter of `block.validate` (in `DogeLib.Block.Exports.Validate`) derives it
 `validateChain` then accepts the blocks that the adapter accepted, with the same tip and coin set ([SOUNDNESS](soundness/blocks.md#the-adapter-of-blockvalidate-and-validatechain)).
 `adapterRun_states_eq_bounded` (in `DogeLib.Block.Exports.Proofs.ChainAdapterStates`) relates the version-bits states of the two on such a run.
 `adapterRun_validateChain_of_anchor` (in `DogeLib.Block.Exports.Proofs.ChainAdapterAnchor`) relates the accepted blocks and the coin set for a run from a supplied start ([SOUNDNESS](soundness/blocks.md#from-a-supplied-start)).
-The program does not run that case: its block comparison starts at the genesis block.
+The mode `anchor` of the program runs both from such a start, on five blocks ([a supplied start](#a-supplied-start)).
 The made views below also compare chains that no such run reaches: views with signals, and views above an anchor.
 
 The test program `chain-adapter-compare` runs both on the same input and compares what they derive.
@@ -32,6 +32,8 @@ The program ends with status 1 when a check fails.
 | `blocks BLOCKS_BIN LAST` | The block comparison from height 0 to `LAST` |
 | `views` | The made views |
 | `all BLOCKS_BIN LAST` | Both |
+| `anchor GROUP_JSON...` | The comparison from a supplied start, on the control case of each group |
+| `anchor-below GROUP_JSON...` | The negative control of that comparison |
 | `time chain BLOCKS_BIN LAST` | `validateChainStep` alone on the blocks, with its time in milliseconds |
 | `time adapter BLOCKS_BIN LAST` | `validateStep` alone on the blocks, with its time in milliseconds |
 
@@ -148,6 +150,87 @@ With it, on the same machine under load, `time chain` to height 2,000 took 10.5 
 The program with the full walk took 23.7 seconds in the same session.
 These heights are below the first boundary at 10,079, where the bounded walk reads no entry.
 So the figures say nothing about a chain past the CSV start time, where each block walks back to the base and no result is kept.
+
+## A supplied start
+
+`adapterRun_validateChain_of_anchor` relates the two definitions for a run from a supplied start, under the hypotheses of `anchorRel_start` ([SOUNDNESS](soundness/blocks.md#from-a-supplied-start)).
+The mode `anchor` runs both definitions from such a start, on real blocks, and computes each hypothesis.
+
+```bash
+python3 -I scripts/negative_corpus.py fetch A-145002 B-371337 C-599001 D-1034384 F-3464751
+.lake/build/bin/chain-adapter-compare anchor build/negative/A-145002.json build/negative/B-371337.json build/negative/C-599001.json build/negative/D-1034384.json
+.lake/build/bin/chain-adapter-compare anchor-below build/negative/F-3464751.json
+```
+
+Run the commands from the root of the repository: the program reads the committed fixtures by their paths.
+
+### The inputs
+
+A group of the negative corpus holds one `block.validate` request and its cases ([docs/conformance.md](conformance.md#the-negative-corpus)).
+The program takes the request and the block of the case `control`, which is a real mainnet block with `check_pow` true.
+A request holds no header and no hash, so the headers of the index come from two committed fixtures:
+
+- `tests/block/mainnet-blocks/version-bits-headers` holds linked headers from an aligned boundary minus ten up to a rule-change block.
+- `tests/block/mainnet-blocks/rule-changes` holds the rule-change blocks, whose headers follow.
+
+The `chain` of each group has from 10,342 to 11,342 entries, and it starts below the first committed header.
+So the program cuts the `chain` to the heights of the committed headers.
+The compared request is the cut one.
+The cut `chain` still holds the aligned boundary, the ten entries below it and the entries of `contextualViewDepth`.
+The adapter must give one response on the cut request and on the request of the group.
+The response holds every block record with its digests, and the digest, the count and the value of the coin set.
+
+### The checks
+
+The index is `anchorIndex` of the headers, with the first header as the anchor.
+The chain state has that index, the coin set of the first run, the hash of the last header as its tip, and no supplied version-bits state.
+The program requires each of these, and prints each one that fails:
+
+- The headers link in order, with hashes that all differ and versions that do not signal: `LinkedFresh`, the hypothesis of `anchorIndex_ok`.
+- `checkWellFormed` holds on the index, and no entry has a failure flag.
+- The view of the first run is `ancestorChain` of the tip's entry. So each kept entry of `chain` has the height, the time and the bits of its header.
+- The BIP34 ancestor of the run is `ancestorHashAt` of the entry at height 1,034,383.
+- The run has no tip, and `versionBitsStateBounded` has a value for CSV and for SegWit.
+- The block names the tip as its predecessor, and the index has no entry under its hash.
+- `validateStep` accepts the block, and `validateChainStep` accepts it with the tip and the coin set of the adapter.
+
+The first six are the hypotheses of the theorem on this start, and the last is its conclusion for one block.
+The theorem already proves the conclusion from the hypotheses.
+The program shows that real requests meet the hypotheses, and it tests the compiled definitions on them.
+
+| Group | Block | Index | What it reaches |
+| --- | ---: | --- | --- |
+| A-145002 | 145,002 | 141,109 to 145,001 | A predecessor at or above height 145,000, where `contextualViewDepth` is 11 |
+| B-371337 | 371,337 | 362,869 to 371,336 | An aligned boundary 8,457 blocks below the predecessor |
+| C-599001 | 599,001 | 594,709 to 599,000 | A tip inside a header run, below the rule-change blocks |
+| D-1034384 | 1,034,384 | 1,028,149 to 1,034,383 | A predecessor at height 1,034,383: the BIP34 ancestor is the hash of the tip |
+
+In each group the median time of the aligned boundary is below both start times, so the walk gives `DEFINED` with no supplied state.
+
+### The negative control
+
+`anchor-below` runs the group F-3464751, whose predecessor is above height 1,034,383.
+The index holds the headers from 3,457,429 to 3,464,750, so it lacks the entry at height 1,034,383.
+The run has `bip34_ancestor_hex`, and the hypothesis on the BIP34 ancestor does not hold.
+The adapter accepts the block.
+`validateChainStep` must return `bip34AncestorBelowAnchor`, with a supplied `FAILED` state for each deployment at the aligned boundary.
+Without a supplied state it must return `versionBitsBelowAnchor`.
+The control shows the limit that [SOUNDNESS](soundness/blocks.md#which-requests-the-theorems-cover) states for a predecessor above that height ([issue 302](https://github.com/dghelm/DogeLib/issues/302)).
+
+### A recorded run
+
+The run was at the commit that adds this mode, with Lean `v4.36.0`, on four cores at low priority.
+`anchor` on the four groups passed with 0 failed checks, in about 10 seconds.
+`anchor-below` on F-3464751 passed with 0 failed checks.
+Each mode fails on the group of the other: `anchor` on F-3464751 and `anchor-below` on D-1034384 each gave 4 failed checks.
+
+### What the mode does not show
+
+- It runs one block of each group, the control. It runs no case that the checks reject, and no second block.
+- The compared request has the cut `chain`. The response of the adapter is the same on the whole `chain`, and no index of the whole `chain` is built.
+- No group has an aligned boundary at or after a start time. So no supplied version-bits state is on the accepting path, and no run crosses a period boundary.
+- The headers are the committed ones. The check of the view ties the request to them, and nothing in the program ties them to Core.
+- It does not run Core.
 
 ## What the program does not show
 

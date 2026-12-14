@@ -755,7 +755,8 @@ The table uses the request families of [docs/conformance.md](../conformance.md).
 For a tip far above height 1,034,383, a caller cannot build the index of condition 6 from the request.
 `chainContext` needs the entry at that height, and returns `bip34AncestorBelowAnchor` without it.
 [Issue 302](https://github.com/dghelm/DogeLib/issues/302) tracks a supplied ancestor in `ChainState`, and [issue 292](https://github.com/dghelm/DogeLib/issues/292) stays open for the requests of the table that are not covered.
-No program runs `validateChain` from a supplied start against the adapter on real blocks.
+The mode `anchor` of `chain-adapter-compare` runs `validateChainStep` and the adapter from a supplied start, on the control block of four groups.
+The `chain` of each request is cut to the committed headers, and the program computes the conditions on that start ([the comparison](../chain-adapter.md#a-supplied-start)).
 
 #### What these theorems do not say
 

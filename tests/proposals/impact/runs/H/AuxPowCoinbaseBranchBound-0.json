@@ -1,0 +1,72 @@
+{
+  "executable": {
+    "commit": "d79cd7a3fe17501ef4b57084776267cf6f340bea",
+    "name": "dogelib-proposal-oracle",
+    "sha256": "e1c67b78dcf59a94bc33f971aaaac7f16457cb4d61f630f4ffc7ab5f5a45805a"
+  },
+  "first": 5049001,
+  "format": "dogelib-impact-run/1",
+  "inputs": {
+    "baseline_response": {
+      "bytes": 412881,
+      "sha256": "722a74c2d04e1163b2bb3fe126aeebd0d054a3babd88352a75d02355f30fc066"
+    },
+    "blocks_file": {
+      "bytes": 79118409,
+      "sha256": "6e2d5d9e79a327d4e0855a989ee83d4503ac9e8fb8764fbc79d20c01c53c86a9"
+    },
+    "candidate_list": "tests/proposals/auxpow-coinbase-branch-bound/H.json",
+    "candidate_list_sha256": "8939a5788f12d64d2a434df6cb252547ac2b592bd96378ba727ec54024a0dc14",
+    "coins_file": null,
+    "expected_end": "6aec16b0c5419b2c27ccba406f2be56521dacc5deaf0531d5909773e6da8249c",
+    "request": {
+      "bytes": 66316136,
+      "sha256": "553c4e31fee0d93c517020ecb62870e0bcbe64960825a590cb8783462aef864a"
+    }
+  },
+  "last": 5050000,
+  "outputs": {
+    "report": {
+      "bytes": 133,
+      "sha256": "9158a93dbbf2ae25d8509f88ed3cbd007ebf1eb1eeaaeec82c9625041aeff617"
+    },
+    "response": {
+      "bytes": 726884,
+      "sha256": "a74e2f77a9308bc0acb719f467f8a03043d500c39816760ff7e46abc5766272f"
+    },
+    "summary": {
+      "bytes": 912,
+      "sha256": "9af29b89f867db8ef7c1cf0e67a51ff1c0db4e9e4cbdf09133b6e1dba9cf4fea"
+    }
+  },
+  "range": "H",
+  "recheck": {
+    "changed_blocks": 0,
+    "command": "python3 -I scripts/impact_run.py check --range H --request build/impact/requests/corpus-H/request.json --revision AuxPowCoinbaseBranchBound --activation 0 --baseline build/impact/runs/H/AuxPowCoinbaseBranchBound-baseline-response.json --response build/impact/runs/H/AuxPowCoinbaseBranchBound-0/response.json --output build/impact/recheck/H/AuxPowCoinbaseBranchBound-0 build/bin-d79cd7a/dogelib-proposal-oracle",
+    "summary": {
+      "bytes": 971,
+      "sha256": "8079b76981c5b891d1f3e025fd3170d35a889a04f23584eb7bfbbe929989c123"
+    }
+  },
+  "result": {
+    "blocks": 1000,
+    "candidate_blocks": 0,
+    "changed_blocks": 0,
+    "rejected_by_step": {},
+    "set_coins": 583104,
+    "set_digest_hex": "6aec16b0c5419b2c27ccba406f2be56521dacc5deaf0531d5909773e6da8249c",
+    "unsupported": {}
+  },
+  "revision": {
+    "activation_height": 0,
+    "name": "AuxPowCoinbaseBranchBound",
+    "variant": null
+  },
+  "run": "AuxPowCoinbaseBranchBound-0",
+  "time": {
+    "elapsed": "20:40.21",
+    "finished_utc": "2026-12-14T18:47:36Z",
+    "max_rss_kib": 978448,
+    "seconds": 1240
+  }
+}

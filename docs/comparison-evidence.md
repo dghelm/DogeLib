@@ -1345,6 +1345,60 @@ Above height 155,000 the ranges are a sample of the chain, and the record predic
 A result says nothing about unconfirmed transactions, and an empty report is not a compatibility proof.
 The proof is `no64ByteTransactions_softFork` ([coverage](coverage/proposals.md#proposed-revision-no64bytetransactions)).
 
+### Recorded runs of `AuxPowCoinbaseBranchBound`
+
+Stage 4 of [design record 0018](design/0018-auxpow-coinbase-branch-bound.md) ran the proposed revision `AuxPowCoinbaseBranchBound` on six ranges, active from height 0.
+The runs were made on 2026-12-14 with `dogelib-proposal-oracle` and `dogelib-oracle` as built at `d79cd7a`.
+Their SHA-256 values are `e1c67b78dcf59a94bc33f971aaaac7f16457cb4d61f630f4ffc7ab5f5a45805a` and `2459437091ed4fc80581f40a39e496368535fbeb300aad7825ea22f59971f039`.
+Each run had one core at low priority.
+[`scripts/auxpow_branch_counts.py`](../tests/proposals/auxpow-coinbase-branch-bound/README.md) wrote the candidate list of each range from the bytes of its headers, and each list was committed before its run.
+
+| Range | Heights | Blocks | With an AuxPoW | Longest coinbase branch | Longest chain branch | Coins at the start | Baseline seconds | Run seconds | Memory |
+| --- | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| `C` | 599,000 to 600,999 | 2,000 | 1,993 | 8 | 6 | Restricted coins | 471 | 885 | 0.9 GiB |
+| `D` | 1,033,383 to 1,035,382 | 2,000 | 2,000 | 8 | 6 | Restricted coins | 172 | 305 | 0.7 GiB |
+| `E1` | 1,198,520 to 1,200,519 | 2,000 | 2,000 | 8 | 6 | The snapshot at 1,198,519 | 771 | 884 | 0.3 GiB |
+| `E2` | 1,702,520 to 1,704,519 | 2,000 | 2,000 | 7 | 6 | The snapshot at 1,702,519 | 643 | 819 | 1.0 GiB |
+| `F` | 3,463,751 to 3,465,750 | 2,000 | 2,000 | 10 | 9 | Restricted coins | 427 | 931 | 0.8 GiB |
+| `H` | 5,049,001 to 5,050,000 | 1,000 | 1,000 | 12 | 8 | Restricted coins | 660 | 1,240 | 0.9 GiB |
+
+No list has a candidate, so the run check expects no changed block.
+The revision changed no block of the 11,000 blocks, and gave no unsupported result.
+Range B, heights 370,337 to 372,336, has no record: its run is the job `branch-impact` of CI.
+
+**The coins.**
+`E1` and `E2` ran from their whole-set snapshots, with the requests of the earlier runs.
+`C`, `D`, `F` and `H` ran with the range request of [the conformance corpus](#the-conformance-corpus), as the runs of `No64ByteTransactions` did.
+Its coins are the [restricted coins](conformance.md#the-coins) of the range.
+`validateBlock_restrict` states why the restricted coins give each block the baseline result of the whole set.
+The test of the revision reads no coin, and `auxPowCoinbaseBranchBound_eq` gives the result of the revision from the baseline result and the length of the coinbase branch.
+The digest at the end of a run on restricted coins is the digest of those coins and their changes. It is not the digest of the mainnet coin set.
+
+**The baseline.**
+Each run has a baseline of its own: a response of `dogelib-oracle` of the same build to the same request.
+On each range, the response without the `revised` objects equals that baseline.
+The earlier baselines of these ranges are responses of earlier builds, and the runs do not use them.
+
+For `C`, `D`, `F` and `H`, `scripts/range_results.py --keep` saved the baseline response.
+`scripts/check_range_results.py` passed on its results against the committed expected results of the corpus, which the Core harness wrote.
+So on these four ranges the baseline block records equal Core's.
+For `E1` and `E2` every block of the baseline is accepted, and the end digest is the expected end of the request, which the Core pass gave.
+The `revised` verdicts have no Core comparison, because Core at the pin has no code of the rule.
+
+**The records.**
+`tests/proposals/impact/runs/<range>/AuxPowCoinbaseBranchBound-0.json` is the record of each run.
+`scripts/impact_records.py write --run AuxPowCoinbaseBranchBound-0` wrote the six records, and the 60 earlier records kept their bytes.
+`impact_run.py check` passed on each of the six saved responses.
+The saved requests of `C`, `D`, `F` and `H` hold the absolute path of a blocks file in the worktree of the runs, which no longer exists.
+So `impact_records.py --check --outputs` on these runs needs the corpus fetched at the recorded path.
+The plain `--check` of CI needs no saved file.
+
+**Limits.**
+A result is a statement about the blocks of these ranges.
+The ranges are a sample of the chain, and a past header does not show what the software of a miner does next.
+An empty report is not a compatibility proof.
+The proof is `auxPowCoinbaseBranchBound_softFork`, with the limit of its witnesses ([coverage](coverage/proposals.md#proposed-revision-auxpowcoinbasebranchbound)).
+
 ## The mined AuxPoW blocks
 
 [Design record 0018](design/0018-auxpow-coinbase-branch-bound.md), sections 10.2 and 10.5, defines two comparisons for the proposed revision `AuxPowCoinbaseBranchBound`.

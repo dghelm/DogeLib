@@ -4,6 +4,8 @@
 
 **Date:** 2026-12-15
 
+**Companions:** [Design record 0007](0007-proposed-revisions.md), [0011](0011-mainnet-ranges.md), [0012](0012-relative-lock-time.md), [0017](0017-no-64-byte-transactions.md) and [0018](0018-auxpow-coinbase-branch-bound.md).
+
 ## 1. Purpose and boundary
 
 A proposed revision rejects a block that the baseline accepts.
@@ -61,7 +63,7 @@ An empty entry gives no assurance.
 
 | Claim | Evidence to seek | What DogeLib has | What each revision must add |
 | --- | --- | --- | --- |
-| The rule has a precise meaning | Source argument and proof of the exact result | `BlockRevision` and examples such as `no64ByteTransactions_eq` | A total check and a characterisation of success, failures and state effects on each path |
+| The rule has a precise meaning | Source argument and proof of the exact result | `BlockRevision` and examples such as `no64ByteTransactions_eq` | A total check and a characterization of success, failures and state effects on each path |
 | A second implementation agrees | Finite comparison | The patched harness of record 0018 | An independent reading of the rule, a pinned build and cases for every changed path |
 | Nothing changes before activation | Proof | `InactiveEq` and `validateBlockWithActive_inactive` | The inactive hypotheses for the rule and a proof that the activation decision supplies false |
 | Acceptance only narrows | Proof | `RestrictsAcceptance` and `validateBlockWithActive_restricts` | The local hypotheses and preservation of the state that a baseline node sees |
@@ -77,7 +79,7 @@ An empty entry gives no assurance.
 
 ### 3.2 The exact result and the soft fork
 
-A characterisation states both directions.
+A characterization states both directions.
 For example, `no64ByteTransactions_eq` gives the rejection at the first transaction of 64 bytes if the checks before connection pass.
 In every other case it gives the embedded baseline result.
 An exact statement can distinguish a change of error from a change of acceptance.
@@ -124,13 +126,15 @@ It does not derive the contexts or check the whole path.
 The premise concerns what the reference software revision accepts.
 The [mined blocks of record 0018](../comparison-evidence.md#the-mined-auxpow-blocks) illustrate the distinction.
 The Lean strictness witness has `fCheckPOW` false.
-On a separate mined block with a branch of 31 hashes, the unpatched harness and baseline oracle accept with both checks on.
+
+A separate mined block has a branch of 31 hashes.
+The unpatched harness and baseline oracle accept it with `fCheckPOW` and `fCheckMerkleRoot` both true.
 The active revision rejects by the rule.
 The block with 30 hashes supplies a control.
 
 The second comparison asks whether a patch implements the revision.
 Record 0018 compares a patched harness with the proposal executable.
-One project wrote both implementations.
+One project wrote both implementations, so the comparison has the label *shared authorship* here.
 Their agreement on the four blocks leaves open an independent reading of the rule and the order of errors on multiple failures.
 
 For an independent comparison, a second author implements the rule from its source text.
@@ -254,21 +258,34 @@ A proposal must declare the dependency and restrict its claim to selections that
 If rules change one another's flags, state or interpretation of bytes, separate restriction proofs do not establish the equivalence.
 Those rules need a proof for the combined operation, with projections where necessary.
 
-### 4.2 Strictness and joint use
+### 4.2 Strictness and use of each rule
 
 Two restrictions can each permit a block and together permit none.
 For example, one test could require an even number of transactions and another an odd number.
 A compatibility proof for a bundle needs more than the intersection law.
 
-The target `bundle_use` gives one block and context where every rule runs and the active bundle accepts.
-The proof checks the predicate for each rule on that execution.
-For removal, `runs_drop` must show that each retained test still runs there.
-The comparison adds a block with all validation checks on and a trace of the tests that ran.
+The target `bundle_use` requires a witness for each rule under the full active bundle `S`.
+Let `Runs(S,i,x)` mean that the validator for `S` executes the test of rule `i` on input `x`.
+
+```text
+∀ i ∈ S, ∃ xᵢ r, R(S,xᵢ) = ok(r) ∧ Runs(S,i,xᵢ)
+```
+
+The block and context can differ from one rule to another.
+For example, two rules can apply to disjoint sets of header versions.
+Neither can run on the other's witness.
+Where the scopes overlap, one accepted block on which every rule runs gives a stronger witness.
+The comparison supplies a block for each rule with all validation checks on and a trace of the tests that ran.
+
+Let `T` be a sublist of `S` that retains `i`.
+On the witness for `i`, `bundle_drop` gives acceptance by `T` with the same result.
+The target `runs_drop` states that on any success for `S`, `Runs(S,i,x)` implies `Runs(T,i,x)`.
+Together the two targets give a `UseWitness` for each retained rule.
 
 For each rule `i`, `bundle_strict_at` gives a baseline success that all other tests pass.
 Every selection that contains `i` must reject that input by `i`.
 The same input must pass after removal of `i` from that selection.
-These witnesses and joint use give strictness and use for every nonempty independent sublist.
+These witnesses and the per-rule use witnesses give strictness and use for every nonempty independent sublist.
 A redundant rule may lack an isolated witness.
 The bundle can still have a strictness witness, but the claim that each rule makes a distinct change stays open.
 
@@ -324,8 +341,12 @@ It makes no choice of a signal bit, threshold or schedule for a network.
 | `K` | Integer from 1 to `W`, the minimum count in one window |
 | `S`, `T` | Nonnegative multiples of `W` with `S < T`, the first eligible height and the timeout boundary |
 | `D` | Positive number of whole windows from lock-in to activation |
-| Timeout policy | Fail or force lock-in if the last eligible window misses the threshold |
-| `signals` | A total predicate on one ancestor header for the deployment |
+| Timeout policy | Fail on a miss in the last eligible window unless the deployment explicitly forces lock-in |
+| `signals` | A total predicate on the 80-byte `PureBlockHeader` of one ancestor for the deployment |
+
+The [header index](../../DogeLib/Block/HeaderSequence.lean) stores that pure header in `IndexEntry.header`.
+The block hash commits to those 80 bytes.
+Both paths can therefore evaluate the same predicate.
 
 A fractional threshold `p/q` with `0 < p ≤ q` gives `K = ⌈pW/q⌉` by exact arithmetic.
 A signal counts at most once per block.
@@ -356,7 +377,10 @@ At height `b` the fold applies the first matching row for the old state, once.
 | `Active` or `Failed` | Always | The same state |
 
 Only `Active` gives true.
-The parameter check rejects malformed deployments before the fold.
+In Lean, the fold requires well-formed parameters.
+An executable refuses a malformed deployment before the fold and reports a configuration error.
+That error gives no consensus verdict on a block.
+
 The state invariant excludes a `Defined` window past the start and a `Started` window at or past timeout.
 A threshold at `T` wins over timeout in this proposal.
 The pin tests timeout first in `Started` (D102).
@@ -382,7 +406,8 @@ A view that starts inside a window also needs the position and signal count so f
 | --- | --- |
 | `fixed_eq` | The fixed case returns exactly `Activation.isActive` for the network and candidate height |
 | `state_prefix` | Equal parameters and equal completed windows give equal states, regardless of the candidate, local clock or other branches |
-| `state_boundary` | The signalled state changes only at a multiple of `W`, and each reachable state has exactly one successor at a boundary |
+| `state_boundary` | The signalled state changes only at a multiple of `W` |
+| `transition_unique` | For each reachable state just before boundary `b` and each window count `0 ≤ c ≤ W`, exactly one row of section 5.3 applies |
 | `lock_in_delay` | Lock-in at `b` persists until `b + DW`, when activation begins on every extension that reaches that height |
 | `terminal` | Every extension of a prefix in `Active` or `Failed` keeps that state |
 | `replay_suffix` | Replay from the common prefix along a replacement suffix equals a fresh fold on the replacement branch |
@@ -390,7 +415,7 @@ A view that starts inside a window also needs the position and signal count so f
 
 A cache must distinguish deployments and branches.
 A proof for a cached implementation relates each reused entry to the fold at that ancestor.
-A reorganisation can replace the window that gave lock-in.
+A reorganization can replace the window that gave lock-in.
 Monotonicity applies only along extensions of one branch.
 A caller cannot reuse a state merely because two tips have the same height.
 
@@ -428,7 +453,7 @@ The [import boundaries](../../ARCHITECTURE.md#proposed-revisions) and baseline o
 1. The kernel checks the targets of section 5.4 and the signal properties for the selected instance.
 2. Independent vectors cover a network without a height, the fixed boundary and the first eligible window.
    They test both timeout policies and counts just below and at threshold.
-3. The vectors include the example of section 5.3, a longer delay and a reorganisation across activation.
+3. The vectors include the example of section 5.3, a longer delay and a reorganization across activation.
 4. A comparison checks both paths against the second implementation and detects a stale state from another branch.
 
 ### Stage 4. The bundle
@@ -437,7 +462,8 @@ The proposal fixes membership, dependencies, order and a single deployment.
 
 1. The kernel checks the composition, removal, strictness and use claims for the declared selections, with the limits of section 4.
 2. The kernel checks `first_failure` and `joint_activation` on each applicable path.
-3. A comparison exercises joint use, each isolated rejection and simultaneous failures before and after activation.
+3. The comparison checks each rule's use witness under the full active bundle.
+   It also checks isolated and simultaneous failures on both sides of activation.
 4. The report repeats the historical comparison for the whole bundle and accounts for differences from the individual counts.
 
 ### Stage 5. Cost, spendability and production
@@ -476,8 +502,8 @@ The proposals below give the assumptions of this design.
 | --- | --- | --- | --- |
 | 1 | Compatibility | Keep the four obligations of record 0007 and report each further claim separately | Define a stronger class for a block with all checks on |
 | 2 | Independence | Require separate authorship of the interpretation for a claim of independent agreement | Report only agreement between named builds |
-| 3 | History | Require reproducible counts and replay for a claim about changed verdicts | Limit the claim to a count of a property of the bytes |
-| 4 | Composition | Start with independent tests and the identity projection | Start with a particular group of dependent rules and prove its joint transition |
+| 3 | History | Reconcile an independent reproducible count with a full replay of the stated range for a claim about changed verdicts | Limit the claim to a count of a property of the bytes |
+| 4 | Composition | Start with independent tests and the identity projection, with explicit groups for benefits that require several rules | Start with a particular group of dependent rules and prove its joint transition |
 | 5 | Activation | Add a height-based window fold beside fixed heights | Also model boundaries selected by median time past |
 | 6 | Timeout | Count the final window first and fail on a miss unless the deployment explicitly forces lock-in | Give timeout priority as in D102 |
 | 7 | Delay | Require at least one whole window after lock-in | Permit immediate activation at the boundary |
@@ -497,3 +523,7 @@ A signal predicate can conflict with another use of the version field.
 A joint rule can also remove the only spend or block that served as a witness for another rule.
 These risks require evidence for the particular deployment and selection.
 The generic theorems alone cannot settle them.
+
+This record changes no pin, fixture format, baseline definition or agreed theorem statement.
+It asks for no exception to the trust policy.
+Adoption establishes no target theorem and does not authorize the merge of a later implementation.

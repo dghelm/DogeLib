@@ -197,6 +197,11 @@ Adoption of the record establishes no result.
 | 3 | The proposal executable, the mined blocks, the patched build of the Core harness, the count tool and the run of range B in CI | Implemented, in two pull requests. `dogelib-proposal-oracle` names the revision, and its gate runs the two made witness blocks. `scripts/auxpow_branch_counts.py` gives the counts of the three full-header fixtures and of range B, and `lake test` runs the rule on each fixture header. The impact run of range B is in CI, with no candidate and no changed block. Two mined blocks are committed with their provenance. Core's code at the pin accepts them with the proof-of-work check on, one with a coinbase branch of 31 hashes. A patched build of the harness agrees with the proposal executable on four blocks. `lake test` runs the mined blocks and a made header sequence |
 | 4 | The recorded runs and the counts | Implemented. The revision changed no block of the ranges C, D, E1, E2, F and H, and no list has a candidate ([recorded runs](docs/comparison-evidence.md#recorded-runs-of-auxpowcoinbasebranchbound)). The count tool read the headers of mainnet heights 371,337 to 6,400,000 from the maintainer's node: no coinbase branch has more than 30 hashes, and the longest has 14, first at 2,962,087. The count reproduces the measurements of section 10.3 of the record |
 
+### The claims of a soft fork
+
+[Design record 0019](docs/design/0019-claims-of-a-soft-fork.md) is proposed.
+It establishes no result.
+
 ### Unscheduled
 
 No candidate is unscheduled.

@@ -1,6 +1,8 @@
 # The claims of a soft fork
 
-**Status:** Proposed.
+**Status:** Adopted on 2026-12-16, with the decisions that section 8 records.
+This record is frozen.
+Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-15
 
@@ -523,21 +525,21 @@ Wallet software, key custody and access to presigned transactions can affect whi
 Consensus acceptance alone cannot establish any of those facts.
 A deployment argument can cite separate operational evidence with its date and scope.
 
-## 8. Decisions for the maintainer
+## 8. Decisions
 
-All decisions are open.
-The proposals below give the assumptions of this design.
+**Date:** 2026-12-16. **Decision maker:** Maintainer.
+The maintainer adopted each proposal as written.
 
-| Number | Topic | Proposal | Alternative |
-| --- | --- | --- | --- |
-| 1 | Compatibility | Keep the four obligations of record 0007 and report each further claim separately | Define a stronger class for a block with all checks on |
-| 2 | Independence | Require separate authorship of the interpretation for a claim of independent agreement | Report only agreement between named builds |
-| 3 | History | Reconcile an independent reproducible count with a full replay of the stated range for a claim about changed verdicts | Limit the claim to a count of a property of the bytes |
-| 4 | Composition | Start with independent tests and the identity projection, with explicit groups for benefits that require several rules | Start with a particular group of dependent rules and prove its joint transition |
-| 5 | Activation | Add a height-based window fold beside fixed heights | Also model boundaries selected by median time past |
-| 6 | Timeout | Count the final window first and fail on a miss unless the deployment explicitly forces lock-in | Give timeout priority as in D102 |
-| 7 | Delay | Require at least one whole window after lock-in | Permit immediate activation at the boundary |
-| 8 | Spendability and production | State conditional targets by class and report uncovered cases | Require a construction for every reachable state before a proposal can advance |
+| Number | Topic | Proposal | Alternative | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Compatibility | Keep the four obligations of record 0007 and report each further claim separately | Define a stronger class for a block with all checks on | Adopted |
+| 2 | Independence | Require separate authorship of the interpretation for a claim of independent agreement | Report only agreement between named builds | Adopted |
+| 3 | History | Reconcile an independent reproducible count with a full replay of the stated range for a claim about changed verdicts | Limit the claim to a count of a property of the bytes | Adopted |
+| 4 | Composition | Start with independent tests and the identity projection, with explicit groups for benefits that require several rules | Start with a particular group of dependent rules and prove its joint transition | Adopted |
+| 5 | Activation | Add a height-based window fold beside fixed heights | Also model boundaries selected by median time past | Adopted |
+| 6 | Timeout | Count the final window first and fail on a miss unless the deployment explicitly forces lock-in | Give timeout priority as in D102 | Adopted |
+| 7 | Delay | Require at least one whole window after lock-in | Permit immediate activation at the boundary | Adopted |
+| 8 | Spendability and production | State conditional targets by class and report uncovered cases | Require a construction for every reachable state before a proposal can advance | Adopted |
 
 ## 9. Remaining risks
 

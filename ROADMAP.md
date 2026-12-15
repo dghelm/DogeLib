@@ -199,8 +199,9 @@ Adoption of the record establishes no result.
 
 ### The claims of a soft fork
 
-[Design record 0019](docs/design/0019-claims-of-a-soft-fork.md) is proposed.
-It establishes no result.
+[Design record 0019](docs/design/0019-claims-of-a-soft-fork.md) was adopted on 2026-12-16.
+No stage is implemented.
+Adoption establishes no result.
 
 ### Unscheduled
 

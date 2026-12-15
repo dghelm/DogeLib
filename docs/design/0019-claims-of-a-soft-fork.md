@@ -476,6 +476,31 @@ They can proceed as soon as the corresponding validator exists.
 3. A production claim gives its construction, its invariant and the assumptions that the construction needs.
 4. Where only an argument or examples exist, the report leaves the universal claim open.
 
+### Stage 6. A proposed revision in a downstream package
+
+[Record 0007](0007-proposed-revisions.md), section 4, weighed where proposals should live.
+It chose separate libraries in the root package.
+This stage keeps those libraries and lets another Lake package define and test its own revision.
+The model for the test is [`tests/downstream`](../../tests/downstream/lakefile.toml), which consumes the specification from the working tree.
+
+The [proposal executable](../../DogeLib/Proposals/Exports/Validate.lean) already has an entry point `runWith` that takes a list of `NamedRevision` values.
+The [impact tool](../../scripts/impact_run.py) limits revision names to its own list.
+The comparison and impact tools must accept the package's executable, revision and fixtures without edits to DogeLib.
+
+1. A separate test package builds with warnings as errors against the working tree.
+   It defines a rule, proves inactive equality and restriction, and supplies its own `NamedRevision`.
+2. The package builds a proposal executable with `runWith`.
+   On the same requests, it reproduces the baseline without activation and gives the expected active acceptance and rejection.
+   The stock proposal executable refuses the package's revision name.
+3. The Core comparison checks the premise against the unpatched pin with all relevant checks on.
+   A separate comparison checks the active and inactive results against a patched build as in section 3.3.
+4. The impact tools replay a short range and reconcile changed verdicts with the package's independent candidate list.
+   The check detects a planted omission from a nonempty list.
+5. CI runs the downstream test without any import from the package into DogeLib.
+   The instructions show how to repeat the checks against a pinned release.
+
+### Checks for all stages
+
 At each stage the pull request records sources, coverage, trust assumptions and the affected checks under [CONTRIBUTING.md](../../CONTRIBUTING.md).
 Changes to a public contract need the maintainer's decision.
 The stages add no release gate by themselves.
@@ -487,6 +512,11 @@ It has no model of message delivery, peer behaviour, propagation time, fork choi
 A signal records a field in a header.
 It cannot establish that a pool enforces the rule or will produce compatible blocks.
 A production theorem cannot establish network liveness, convergence or the absence of a chain split.
+
+Claims about propagation, mixed node versions, reorganizations around lock-in and convergence after activation need a model of concurrent nodes.
+Model checking can test those claims on a bounded model, for example one written in TLA+.
+The model assumes the Lean state machine of section 5 as the activation component of each node that implements the deployment.
+Specific constructions, their network models and their drafts belong outside DogeLib in a separate package that pins a DogeLib release.
 
 Relay and mining policy can affect which transactions reach a miner.
 Wallet software, key custody and access to presigned transactions can affect which spends a user can make.

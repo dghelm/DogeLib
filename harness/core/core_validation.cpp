@@ -6,6 +6,10 @@
 // library, because this unit defines every symbol of both.
 //
 // The functions below contain no validation logic. core_oracle.cpp calls them.
+#ifdef CORE_PATCH_LABEL
+#include "core_validation.h"
+HarnessPatch harnessPatch;
+#endif
 #include "validation.cpp"
 #include "timedata.cpp"
 
@@ -52,11 +56,3 @@ void harnessResetAdjustedTime()
     SetMockTime(0);
     nTimeOffset = 0;
 }
-
-#ifdef CORE_BRANCH_BOUND_PATCH
-void harnessSetCoinbaseBranchBoundHeight(int height)
-{
-    LOCK(cs_main);
-    nAuxPowCoinbaseBranchBoundHeight = height;
-}
-#endif

@@ -3,6 +3,7 @@
 
 import hashlib
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -46,8 +47,19 @@ def check_reset(program, block, baseline):
 
 def main(repo, directory, oracle):
     build = Path(directory)
+    try:
+        check_patches(repo, build, oracle)
+    finally:
+        for label in ("stale-height", "genesis-test"):
+            (build / ("core-oracle-" + label)).unlink(missing_ok=True)
+            source = build / ("patch-" + label)
+            if source.exists():
+                shutil.rmtree(source)
+
+
+def check_patches(repo, build, oracle):
     command = ["scripts/build_core_harness.sh", "--trap-overflow"]
-    subprocess.run([*command, repo, directory], check=True)
+    subprocess.run([*command, repo, build], check=True)
     before = hashes(build)
     core = build / "core-oracle"
     block = request([genesis_block()], check_pow=True)
@@ -66,16 +78,22 @@ def main(repo, directory, oracle):
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if failure == "SHA-256 mismatch":
                 digest = "0" * 64
-            result = subprocess.run([*command, "--external-patch", path, digest, label, repo, directory],
+            result = subprocess.run([*command, "--external-patch", path, digest, label, repo, build],
                                     capture_output=True, text=True)
             program = build / ("core-oracle-" + label)
             if failure:
-                if not result.returncode or failure not in result.stderr or program.exists():
+                if not result.returncode or failure not in result.stderr:
+                    raise RuntimeError(f"expected {failure}: {result.stderr[-500:]}")
+                if label == "trap":
+                    if hashes(build) != before:
+                        raise RuntimeError("reserved label changed an unpatched program")
+                elif program.exists():
                     raise RuntimeError(f"expected {failure}: {result.stderr[-500:]}")
             elif result.returncode or version(program).get("patched") != label or hashes(build) != before:
                 raise RuntimeError(f"failed build, label or digest check: {result.stderr[-1500:]}")
             return program
 
+        compile_patch(PATCH, "trap", "reserved patch label")
         compile_patch(PATCH, "bad-hash", "SHA-256 mismatch")
         compile_patch(PATCH.replace("AssertLockHeld", "MissingContext"), "bad-context", "patch failed")
         extra = "--- /dev/null\n+++ b/src/extra.h\n@@ -0,0 +1 @@\n+extra\n"

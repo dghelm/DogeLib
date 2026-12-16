@@ -370,7 +370,7 @@ if [ -n "$external$branch_bound" ]; then
     -lssl -lcrypto -levent_pthreads -levent -pthread
   set +x
   echo "built $program, with the patched source in $patch_dir"
-elif [ -z "$external" ]; then
+else
   rm -rf "$build/branch-bound" "$build/core-oracle-branch-bound"
 fi
 

@@ -9,10 +9,10 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from compare_branch_bound import record, run, version
-from oracle_block_validate import genesis_block, request
+from oracle_block_validate import genesis_block, genesis_chain_cases, request
 
 # Context from Dogecoin Core e0a1c15, src/validation.cpp, ConnectBlock (MIT).
-# The inserted rule rejects genesis when active and reports the first transaction.
+# The rule reports both details at genesis and one each at heights 1 and 2.
 PATCH = """--- a/src/validation.cpp
 +++ b/src/validation.cpp
 @@ -1785,6 +1785,11 @@
@@ -20,8 +20,8 @@ PATCH = """--- a/src/validation.cpp
      AssertLockHeld(cs_main);
 \x20
 +    if (harnessPatch.height >= 0 && pindex->nHeight >= harnessPatch.height) {
-+        harnessPatch.index = 0;
-+        harnessPatch.total = block.vtx.size();
++        if (pindex->nHeight != 2) harnessPatch.index = 0;
++        if (pindex->nHeight != 1) harnessPatch.total = block.vtx.size();
 +        return state.DoS(100, false, REJECT_INVALID, "test-genesis");
 +    }
      const Consensus::Params& consensus = Params().GetConsensus(pindex->nHeight);
@@ -78,6 +78,8 @@ def main(repo, directory, oracle):
 
         compile_patch(PATCH, "bad-hash", "SHA-256 mismatch")
         compile_patch(PATCH.replace("AssertLockHeld", "MissingContext"), "bad-context", "patch failed")
+        extra = "--- /dev/null\n+++ b/src/extra.h\n@@ -0,0 +1 @@\n+extra\n"
+        compile_patch(PATCH + extra, "extra-file", "patch must change only src/validation.cpp")
         patched = compile_patch(PATCH, "genesis-test")
         requests = [block, active, block, dict(block, activation_height=1),
                     dict(active, coins_db_cache_mb=1), block]
@@ -94,6 +96,17 @@ def main(repo, directory, oracle):
             raise RuntimeError("expected an argument error after activation")
         if not check_reset(patched, block, baseline[1]):
             raise RuntimeError("height persisted after a failed request")
+
+        # Each prefix ends at the first active block. These made blocks lack proof of work.
+        chain = genesis_chain_cases()[0]
+        for height, expected in [(1, {"index": 0}), (2, {"total": 1})]:
+            prefix = dict(chain, blocks_hex=chain["blocks_hex"][:height + 1], activation_height=height)
+            records = run(patched, [prefix], 30)[0]["ok"]["blocks"]
+            last = records[-1]
+            details = {key: last[key] for key in ("index", "total") if key in last}
+            if (last["height"] != height or last["reject_reason"] != "test-genesis"
+                    or details != expected or not all(r["valid"] for r in records[:-1])):
+                raise RuntimeError(f"wrong optional details at height {height}: {records}")
 
         # Keep a private copy of the height even after the harness clears it.
         faulty = PATCH.replace("+1785,11", "+1785,13").replace(

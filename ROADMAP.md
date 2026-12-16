@@ -203,6 +203,12 @@ The maintainer adopted [design record 0019](docs/design/0019-claims-of-a-soft-fo
 No stage is implemented.
 Adoption establishes no result.
 
+### A legacy projection for block validation
+
+The maintainer adopted [design record 0020](docs/design/0020-block-legacy-projection.md) on 2026-12-16, with all four decisions of its section 8.
+No stage is implemented.
+Adoption establishes no result.
+
 ### Unscheduled
 
 No candidate is unscheduled.

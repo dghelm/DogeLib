@@ -1,6 +1,8 @@
 # A legacy projection for block validation
 
-**Status:** Proposed.
+**Status:** Adopted on 2026-12-16, with the decisions that section 8 records.
+This record is frozen.
+Implementation status belongs in ROADMAP.md and COVERAGE.md.
 
 **Date:** 2026-12-16
 
@@ -254,16 +256,17 @@ Record the hypotheses and evidence separately for the framework and for each rev
 This record makes no claim about deployment, network convergence, historical acceptance or cryptographic security.
 It specifies no particular signature rule or wire protocol.
 
-## 8. Decisions for the maintainer
+## 8. Decisions
 
-All decisions are open.
+**Date:** 2026-12-16. **Decision maker:** Maintainer.
+The maintainer adopted each proposal as written.
 
-| Number | Topic | Proposal | Alternative |
-| --- | --- | --- | --- |
-| 1 | Scope | Give the projection its own record and keep decision 4 of record 0019 intact | Defer the maps to the first revision that needs them |
-| 2 | State | Preserve the baseline coin set and exact ordered changes | Admit a different representation with a separate proof of correspondence |
-| 3 | Digest | Require all spent outputs in input order and a bounded index | Give the digest a lookup function and prove the order at each use |
-| 4 | Evidence | Require a separate test package to discharge the hypotheses | Leave the first application to a revision's own record |
+| Number | Topic | Proposal | Alternative | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Scope | Give the projection its own record and keep decision 4 of record 0019 intact | Defer the maps to the first revision that needs them | Adopted |
+| 2 | State | Preserve the baseline coin set and exact ordered changes | Admit a different representation with a separate proof of correspondence | Adopted |
+| 3 | Digest | Require all spent outputs in input order and a bounded index | Give the digest a lookup function and prove the order at each use | Adopted |
+| 4 | Evidence | Require a separate test package to discharge the hypotheses | Leave the first application to a revision's own record | Adopted |
 
 ## 9. Remaining risks
 

@@ -13,7 +13,7 @@ The baseline can reject the same block with `unexpected-witness`.
 Which block does a baseline node receive, and which coins does it spend and create?
 
 This record proposes a legacy projection for [issue #316](https://github.com/dghelm/DogeLib/issues/316).
-The projection removes witness data from ordinary transactions in the block body.
+The projection removes witness data from every entry of `b.vtx.val`, both the block's own coinbase and ordinary spends.
 The proof must show that the baseline accepts the projected block and makes the same coin changes in the same order.
 AuxPoW-related transactions are outside the scope of this record.
 
@@ -24,7 +24,7 @@ This record defines no rule for acceptance of witness data and establishes no re
 
 [WitnessTransaction](../../DogeLib/Transaction/Witness.lean) pairs a base transaction with one stack per input.
 [Block.transactions](../../DogeLib/Block/Block.lean) returns the base transactions in block order.
-An *ordinary spend* here is a non-coinbase transaction in that list.
+An *ordinary spend* is a non-coinbase entry of `b.vtx.val`, of type `WitnessTransaction`.
 The block's own coinbase participates in the block transformation and the coin updates.
 Its input spends no output.
 
@@ -43,7 +43,8 @@ Each revision must justify both maps from its protocol.
 
 ### 3.1 Transactions and blocks
 
-For each ordinary transaction `w`, relate it to exactly one legacy transaction `u` by the first equation.
+The first equation relates each entry `w` of `b.vtx.val` to exactly one legacy transaction `u`.
+Apply `T` to the block's own coinbase and every ordinary spend.
 The next two equations define the block map `M` on decoded blocks.
 
 ```text
@@ -55,7 +56,8 @@ M(b).vtx.val = b.vtx.val.map T
 Each input gets an empty stack.
 The version, every input's outpoint, `scriptSig` and sequence, every output's amount and `scriptPubKey`, and the lock time stay unchanged.
 Both lists retain their lengths and order.
-The block retains its transaction count and order, including the coinbase at its original position in a valid block.
+The block retains its transaction count and order.
+In a block that `checkBlock` accepts, the coinbase stays first.
 
 Prove that `T` and `M` are idempotent and that `T(w).encode` equals the base serialization of `w.tx`.
 Prove that `M(b).transactions = b.transactions`.
@@ -71,7 +73,7 @@ Keep the complete entries, including output positions, creation heights and coin
 A revision with private state must show that its updates preserve this interpretation.
 
 Use the same predecessor, height, time, header view and baseline deployment data on both sides.
-Fix the baseline verifier and derive the baseline flags from that context.
+Fix the baseline verifier and derive the baseline Script flags from that context.
 The revision must identify the corresponding context and prove any relation it needs between the two sets of flags.
 
 ## 4. Inputs and the signature digest
@@ -79,6 +81,8 @@ The revision must identify the corresponding context and prove any relation it n
 ### 4.1 Lookup before the spend
 
 Let `s` be the state after the first `j` transactions, immediately before the transaction at zero-based position `j`.
+When `P` is not the identity, assume that `s` satisfies the revision's invariant on private state.
+The revision must establish that invariant at block entry and preserve it after each successful transaction.
 Let `inputs(w)` denote `w.tx.inputs.val`.
 For every ordinary spend and every index `i < inputs(w).length`, the target `input_projects` is
 
@@ -88,11 +92,12 @@ P(s).coin inputs(T(w))[i].prevout = revisedCoin(s, inputs(w)[i].prevout)
 ```
 
 Here `revisedCoin` returns the optional baseline coin observed by the revised input check.
-Prove the second equation for the actual lookup of the revision, including absence.
+The framework proves the first equation.
+Each revision must prove the second equation for its actual lookup under the stated invariant, including absence.
 For a successful lookup of coin `c`, both sides give the same outpoint, signed amount `c.out.amount` and bytes of `c.out.scriptPubKey`.
 The height and coinbase flag agree too.
 
-Lift this result to [lookupInputs](../../DogeLib/Block/Connect.lean).
+The framework lifts this pointwise agreement to [lookupInputs](../../DogeLib/Block/Connect.lean).
 On success the list has exactly one coin per input in input order.
 On a missing coin the lookup fails and supplies no partial list.
 A separate validity check must still reject duplicate spends.
@@ -155,9 +160,10 @@ An unsupported case gives no success.
 
 ### 5.2 Validity through the projection
 
-Let `B` be [validateBlock](../../DogeLib/Block/Validate.lean) on mainnet with both proof of work and Merkle root checks enabled.
+Let `f = (fCheckPOW, fCheckMerkleRoot)` select the proof of work and Merkle root checks.
+Let `B(f, c, P(s), b)` denote [validateBlock](../../DogeLib/Block/Validate.lean) on mainnet with those flags.
 Use baseline contexts `c` with `segwitActive` and `csvActive` false.
-Let `R` be the revision's validator with the corresponding checks enabled.
+Let `R` be the revision's validator with the same flag pair.
 Write its success as a successor state and the ordered list of baseline coin changes.
 
 All four obligations below use the same domain of decoded blocks, states and contexts.
@@ -166,11 +172,11 @@ The ancestor data, median time and deployment states must describe that prefix.
 At genesis use the genesis block, empty view and initial state.
 The revision must state any invariant on private state and show that each successful step preserves it.
 
-For every input in that domain and either activation value, require
+For every input in that domain, every flag pair and either activation value, require
 
 ```text
-R(active, c, s, b) = ok(t, changes)
-  ⇒ B(c, P(s), M(b)) = ok({ coins := P(t), changes := changes })
+R(active, f, c, s, b) = ok(t, changes)
+  ⇒ B(f, c, P(s), M(b)) = ok({ coins := P(t), changes := changes })
 ```
 
 The proof must derive success of the header, transaction and contextual checks before it uses section 5.1.
@@ -184,10 +190,21 @@ It needs a separate predicate because `SoftFork` takes a single baseline check f
 
 | Obligation | Target |
 | --- | --- |
-| Inactive equality | For every input, `R(false, c, s, b)` equals the declared embedding of `B(c, P(s), b)`, including each error and unsupported case. Prove that inactive success implies `M(b) = b`. |
-| Restriction | For either activation value, prove the implication above on `M(b)`, including the successor and ordered changes. |
-| Strictness | Exhibit success of `B(c, P(s), b)` and rejection by `R(true, c, s, b)`. A predicate on the error must identify the proposed rule as the cause. |
-| Use | Exhibit success of `R(true, c, s, b)` and prove that the rule ran on an ordinary spend with witness data. |
+| Inactive equality | For every input and flag pair, require `R(false, f, c, s, b) = embed(s, f, c, b, B(f, c, P(s), b))` on the original block. |
+| Restriction | For every flag pair and either activation value, prove the implication above on `M(b)`, including the successor and ordered changes. |
+| Strictness | Exhibit success of `B(f, c, P(s), b)` and rejection by `R(true, f, c, s, b)`. A predicate on the error must identify the proposed rule as the cause. |
+| Use | Exhibit success of `R(true, f, c, s, b)` and prove that the rule ran on an ordinary spend with witness data. |
+
+The embedding preserves each baseline error and each unsupported result under the declared error maps.
+On baseline success `ok(r)`, it returns `ok(t, r.changes)` with `P(t) = r.coins`.
+The revision must specify its inactive transition on private state independently of the validator.
+The embedding applies that transition to the private state of `s` to obtain the private state of `t`.
+Prove that inactive success implies `M(b) = b`, since the baseline checks the contextual body even at genesis.
+
+The two universal claims include `f = (true, true)`.
+For the kernel proofs of strictness and use, take `f = (false, true)`, as in the witness pattern of records 0017 and 0018.
+These witnesses establish their claims only for that pair.
+Decision 1 of record 0019 keeps the compiled evidence with both flags true separate.
 
 An unsupported result cannot serve as either witness.
 Strictness on one original block cannot exclude active acceptance of another block with the same projection.
@@ -204,7 +221,9 @@ A path theorem also needs corresponding initial states, context derivation from 
 ### Stage 1. Messages and lookup
 
 1. Define the maps in the proposal library and prove the field, order, encoding and idempotence targets of section 3.
-2. Prove `input_projects` and the ordered lookup result, including absence.
+2. Prove preservation of each outpoint in the framework.
+   Lift pointwise lookup agreement to ordered `lookupInputs` results, including absence.
+   Each revision proves pointwise agreement for its own `revisedCoin` under its state invariant to complete `input_projects`.
 3. Check a spend of an earlier output in the same block and a missing output.
 
 ### Stage 2. The digest interface and connection
@@ -216,13 +235,18 @@ A path theorem also needs corresponding initial states, context derivation from 
 
 ### Stage 3. Block validity
 
-1. Prove the conditional implication of section 5.2 and inactive equality for the proposed interface.
-2. In a separate test package, discharge the hypotheses for a test rule and supply both witnesses.
+1. Prove inactive equality and conditional restriction for every flag pair, as section 5.2 specifies.
+2. In a separate test package, discharge the hypotheses for a test rule.
+   Prove strictness and use in the kernel with `fCheckPOW` false and `fCheckMerkleRoot` true.
    Follow record 0019, stage 6, for the package boundary.
-3. Check an original block that gives `unexpected-witness` under the baseline, its accepted projection and the active result.
-   Compare the complete coin changes and check inactive errors on the original input.
+3. Run compiled checks for strictness and use with both flags true.
+   For strictness, check baseline acceptance and active rejection by the rule.
+   For use, check `unexpected-witness` on the original block under the baseline and the inactive revision.
+   Check active acceptance of the original block and baseline acceptance of its projection.
+   Compare the successor coin sets and the complete ordered changes.
 
-For each stage, build with warnings as errors and run the declaration, import boundary and conformance checks for the affected libraries.
+At each stage, build the affected libraries with warnings as errors.
+Run their declaration, import boundary and conformance checks.
 Record the hypotheses and evidence separately for the framework and for each revision.
 
 ## 7. Excluded
@@ -249,5 +273,9 @@ Even exact coin changes say nothing about which data a digest commits to.
 A revision must state and prove that property separately.
 
 A conditional implication can hold for a validator that accepts nothing.
-The use witness must exercise the revised path with all required checks on.
+The kernel witness alone leaves open whether the rule can run and pass with proof of work enabled.
 A proof on supplied contexts also leaves open whether a chain can reach those contexts.
+
+This record changes no pin, fixture format, baseline definition or agreed theorem statement.
+It asks for no exception to the trust policy.
+Adoption establishes no target theorem and does not authorize the merge of a later implementation.

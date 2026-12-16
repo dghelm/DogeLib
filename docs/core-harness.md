@@ -681,6 +681,42 @@ The fault of each result field of the two operations is a mode of the comparator
 
 ### The patched harness
 
+A downstream comparison can supply a patch of the pinned `src/validation.cpp` (design record 0019, stage 6).
+Review the patch before use.
+The build checks its SHA-256 against the supplied digest, but the program runs the code of the patch.
+
+```bash
+scripts/build_core_harness.sh --external-patch change.patch "$expected_sha256" example \
+  <dogecoin-git-clone> build/core-harness
+build/core-harness/core-oracle-example --version
+```
+
+Supply the SHA-256 as 64 lowercase hexadecimal digits.
+Use a label that starts with a lowercase ASCII letter or digit.
+The other characters can also include underscores and hyphens.
+The build reserves `trap`, `coverage`, `branch-bound`, `auxpow-coinbase-branch-bound` and labels that start with `planted-`.
+Use the option without `--revision` or `--branch-bound-patch`.
+
+The build runs `git apply` on a copy under `patch-<label>/src` in the build directory.
+Use a unified diff with paths `a/src/validation.cpp` and `b/src/validation.cpp`.
+A different digest, another file or a hunk that does not apply stops the build.
+The program `core-oracle-<label>` reports the label as `patched` in `--version`.
+Use it only for the comparison of the proposal.
+
+The patched program accepts `activation_height` on `block.validate`, an integer from 0 to 2,147,483,646.
+The unpatched harness and `dogelib-oracle` refuse the argument.
+The harness sets `harnessPatch.height` to the argument or leaves it at −1 for no activation.
+A guard clears the state after each request, including a request that fails.
+In `ConnectBlock`, run the added test only when `harnessPatch.height >= 0 && pindex->nHeight >= harnessPatch.height`.
+
+The block record gives the reject reason of the validation state in `reject_reason`.
+Before a rejection in `ConnectBlock`, the patch can set `harnessPatch.index` and `harnessPatch.total` independently.
+The record includes each nonnegative value as `index` or `total`.
+The harness resets both signed 64-bit values to −1 before each call.
+The [self-test](../scripts/test_external_patch.py) gives an example that reports transaction index 0 and the transaction count.
+
+#### The branch bound
+
 `scripts/build_core_harness.sh --branch-bound-patch` builds `core-oracle-branch-bound` beside `core-oracle` (design record 0018, section 10.5).
 It is the harness with one patched file of Core, and it is not Core.
 No gate of the baseline uses it, and no comparison may count it as Core: its `--version` output has `"patched": "auxpow-coinbase-branch-bound"`.
@@ -692,18 +728,10 @@ From the activation height, the test rejects a header whose AuxPoW has a `vMerkl
 Only the patch has that reason.
 The patch is a file of this repository. It is not a proposal for Dogecoin Core, and it is never pushed to a repository of Dogecoin Core.
 
-The build copies the pinned `src/validation.cpp` to `build/core-harness/branch-bound`, applies the patch to the copy, and compiles the two harness units with that directory first on the include path.
-The copy and the objects stay in that directory, and the exported tree of Core does not change.
-Without the option the build removes the program and the directory.
-
-The patched program takes one more argument of `block.validate`:
-
-| Argument | Value |
-| --- | --- |
-| `coinbase_branch_bound_height` | The activation height of the added test, from 0 to 2,147,483,646. Without the argument the patched code runs no test. |
-
-The height holds for one request: a guard resets it when the request ends, also by an error.
-Every other program of the harness refuses the argument as an unknown argument.
+This option uses the same patch build with the directory `branch-bound` and the program name `core-oracle-branch-bound`.
+A build without either patch option removes that directory and program.
+The program also accepts `coinbase_branch_bound_height` as an alias for `activation_height`.
+It refuses a request with both arguments.
 
 `scripts/compare_branch_bound.py --patched` compares the program with `dogelib-proposal-oracle` on four blocks ([the mined AuxPoW blocks](comparison-evidence.md#the-mined-auxpow-blocks)).
 The patch and the revision have the test at two places.

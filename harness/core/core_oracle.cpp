@@ -427,6 +427,12 @@ void pushVerdict(UniValue& ok, bool valid, const CValidationState& state, const 
     if (valid == state.IsInvalid(score)) throw UnmappedCoreError{function + " returned a verdict that disagrees with its state"};
     ok.pushKV("valid", valid);
     ok.pushKV("reject_reason", valid ? UniValue() : UniValue(state.GetRejectReason()));
+#ifdef CORE_PATCH_LABEL
+    if (!valid && function == "ConnectBlock") {
+        if (harnessPatch.index >= 0) ok.pushKV("index", harnessPatch.index);
+        if (harnessPatch.total >= 0) ok.pushKV("total", harnessPatch.total);
+    }
+#endif
     ok.pushKV("dos", valid ? UniValue() : UniValue(score));
     ok.pushKV("reject_code", valid ? UniValue() : UniValue(static_cast<int>(state.GetRejectCode())));
 }
@@ -1539,11 +1545,8 @@ int main(int argc, char** argv)
         // planted fault, so no replay may count this build as Core.
         v.pushKV("planted", "set-fault");
 #endif
-#ifdef CORE_BRANCH_BOUND_PATCH
-        // scripts/build_core_harness.sh --branch-bound-patch: Core's validation.cpp
-        // has the patch of design record 0018, section 10.5, so no comparison may
-        // count this build as Core.
-        v.pushKV("patched", "auxpow-coinbase-branch-bound");
+#ifdef CORE_PATCH_LABEL
+        v.pushKV("patched", CORE_PATCH_LABEL);
 #endif
 #ifdef CORE_PLANTED_BRANCH_FAULT
         // A build with -DCORE_PLANTED_BRANCH_FAULT: merkle.root_from_branch has a

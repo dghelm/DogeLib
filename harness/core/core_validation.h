@@ -26,12 +26,14 @@ void harnessSetAdjustedTime(int64_t adjusted);
 // Restore Core's initial mock time and time offset, which are both 0.
 void harnessResetAdjustedTime();
 
-#ifdef CORE_BRANCH_BOUND_PATCH
-// Only in core-oracle-branch-bound (scripts/build_core_harness.sh
-// --branch-bound-patch), whose validation.cpp has the patch of
-// harness/core/patches/auxpow-coinbase-branch-bound.patch. Set the activation
-// height of the added test of ContextualCheckBlockHeader, or -1 for no test.
-void harnessSetCoinbaseBranchBoundHeight(int height);
+#ifdef CORE_PATCH_LABEL
+// The harness owns this state. A patch can report either detail on rejection.
+struct HarnessPatch {
+    int height = -1;
+    int64_t index = -1;
+    int64_t total = -1;
+};
+extern HarnessPatch harnessPatch;
 #endif
 
 #endif

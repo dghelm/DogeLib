@@ -4,7 +4,7 @@
 # Core's server library, and harness/core/core_validation.cpp includes Core's
 # src/validation.cpp and src/timedata.cpp as text.
 #
-# Usage: scripts/build_core_harness.sh [--trap-overflow [--planted-set-fault]] [--coverage] [--branch-bound-patch] [--revision COMMIT] <core-git-repo> <build-dir>
+# Usage: scripts/build_core_harness.sh [--trap-overflow [--planted-set-fault]] [--coverage] [--branch-bound-patch | --external-patch FILE SHA256 LABEL] [--revision COMMIT] <core-git-repo> <build-dir>
 #
 # --trap-overflow also builds <build-dir>/core-oracle-trap, the harness of the
 # Core pass (design record 0011, section 3.2). It compiles Core's
@@ -33,12 +33,15 @@
 # The other units, the libraries and core-oracle are the same as without the
 # option. No verdict comes from this build.
 #
+# --external-patch FILE SHA256 LABEL builds core-oracle-LABEL from a copy
+# of validation.cpp. See docs/core-harness.md for the patch interface.
+#
 # --branch-bound-patch also builds <build-dir>/core-oracle-branch-bound, a
 # second implementation of the proposed revision AuxPowCoinbaseBranchBound
 # (design record 0018, section 10.5). It copies the pinned src/validation.cpp
 # to <build-dir>/branch-bound, applies
 # harness/core/patches/auxpow-coinbase-branch-bound.patch to the copy, and
-# compiles the two harness units with -DCORE_BRANCH_BOUND_PATCH and that
+# compiles the two harness units with -DCORE_PATCH_LABEL and that
 # directory first on the include path. The copy, the objects and every other
 # file of this step stay in <build-dir>/branch-bound. The exported tree of
 # Core does not change. The program takes the argument
@@ -75,13 +78,21 @@ revision=
 trap=
 coverage=
 branch_bound=
+external=
 planted=
-usage="usage: $0 [--trap-overflow [--planted-set-fault]] [--coverage] [--branch-bound-patch] [--revision COMMIT] <core-git-repo> <build-dir>"
+usage="usage: $0 [--trap-overflow [--planted-set-fault]] [--coverage] [--branch-bound-patch | --external-patch FILE SHA256 LABEL] [--revision COMMIT] <core-git-repo> <build-dir>"
 while :; do
   case "${1:-}" in
     --trap-overflow) trap=1; shift ;;
     --coverage) coverage=1; shift ;;
     --branch-bound-patch) branch_bound=1; shift ;;
+    --external-patch)
+      [ "$#" -ge 4 ] && [ -z "$external" ] || { echo "$usage" >&2; exit 2; }
+      external=1
+      patch_file=$2
+      expected=$3
+      label=$4
+      shift 4 ;;
     --planted-set-fault) planted=1; shift ;;
     *) break ;;
   esac
@@ -122,6 +133,50 @@ cc=${CC:-gcc}
 cxx=${CXX:-g++}
 tree=$build/core
 src=$tree/src
+
+if [ -n "$external" ]; then
+  if [ -n "$branch_bound$revision" ] || ! [[ $label =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+    echo "error: use one labelled patch at the pin" >&2; exit 2
+  fi
+  case "$label" in
+    trap|coverage|planted-*|branch-bound|auxpow-coinbase-branch-bound)
+      echo "error: reserved patch label" >&2; exit 2 ;;
+  esac
+  patch_dir=$build/patch-$label
+  program=$build/core-oracle-$label
+elif [ -n "$branch_bound" ]; then
+  patch_file=$here/harness/core/patches/auxpow-coinbase-branch-bound.patch
+  expected=9af2ba16191c348bdf14f622d335176b23e3d355b40b00f53bf8b7a5765be12c
+  label=auxpow-coinbase-branch-bound
+  patch_dir=$build/branch-bound
+  program=$build/core-oracle-branch-bound
+fi
+
+if [ -n "$external$branch_bound" ]; then
+  # Check and apply the same bytes before the library build. Keep Git
+  # outside the enclosing worktree so paths start at the copy's root.
+  rm -f "$program"
+  rm -rf "$patch_dir"
+  mkdir -p "$patch_dir/src"
+  cp -- "$patch_file" "$patch_dir/change.patch"
+  actual=$(sha256sum < "$patch_dir/change.patch" | cut -d' ' -f1)
+  if [ "$actual" != "$expected" ]; then
+    echo "error: patch SHA-256 mismatch" >&2; exit 1
+  fi
+  git -C "$repo" show "$PIN:src/validation.cpp" > "$patch_dir/src/validation.cpp"
+  (
+    cd "$patch_dir"
+    export GIT_CEILING_DIRECTORIES="$build"
+    paths=$(git apply --numstat change.patch | cut -f3-)
+    if [ "$paths" != src/validation.cpp ]; then
+      echo "error: patch must change only src/validation.cpp" >&2; exit 1
+    fi
+    git apply change.patch
+    test -f src/validation.cpp && test ! -L src/validation.cpp || exit 1
+  )
+  patch_flags=("-DCORE_PATCH_LABEL=\"$label\"")
+  if [ -n "$branch_bound" ]; then patch_flags+=(-DCORE_BRANCH_BOUND_PATCH); fi
+fi
 
 # Core's configure adds -std=c++11 to CXX. The harness is compiled the same way.
 core_cxxflags="-O2 -ffunction-sections -fdata-sections"
@@ -300,30 +355,22 @@ if [ -n "$coverage" ]; then
   echo "built $build/core-oracle-coverage, with counts in $covdir"
 fi
 
-if [ -n "$branch_bound" ]; then
-  # The harness with one patched file of Core. core_validation.cpp includes
-  # validation.cpp as text, and the copy with the patch comes first on the
-  # include path. Nothing outside branch-bound/ is written but the program.
-  bbdir=$build/branch-bound
-  rm -rf "$bbdir"
-  mkdir -p "$bbdir/src"
-  cp "$src/validation.cpp" "$bbdir/src/validation.cpp"
-  patch --quiet -d "$bbdir" -p1 < "$here/harness/core/patches/auxpow-coinbase-branch-bound.patch"
-  includes=(-I"$bbdir/src" -I"$src" -I"$src/config" -I"$src/univalue/include" -I"$src/secp256k1/include"
+if [ -n "$external$branch_bound" ]; then
+  includes=(-I"$patch_dir/src" -I"$src" -I"$src/config" -I"$src/univalue/include" -I"$src/secp256k1/include"
     -I"$src/leveldb/include" -isystem "$boost/include")
   set -x
-  "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H -DCORE_BRANCH_BOUND_PATCH "${includes[@]}" "${revision_flags[@]}" \
-    -c "$here/harness/core/core_oracle.cpp" -o "$bbdir/core_oracle.o"
-  "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H -DCORE_BRANCH_BOUND_PATCH "${includes[@]}" \
-    -c "$here/harness/core/core_validation.cpp" -o "$bbdir/core_validation.o"
-  "$cxx" -std=c++11 -o "$build/core-oracle-branch-bound" \
-    "$bbdir/core_oracle.o" "$bbdir/core_validation.o" \
+  "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H "${patch_flags[@]}" "${includes[@]}" "${revision_flags[@]}" \
+    -c "$here/harness/core/core_oracle.cpp" -o "$patch_dir/core_oracle.o"
+  "$cxx" -std=c++11 $core_cxxflags -DHAVE_CONFIG_H "${patch_flags[@]}" "${includes[@]}" \
+    -c "$here/harness/core/core_validation.cpp" -o "$patch_dir/core_validation.o"
+  "$cxx" -std=c++11 -o "$program" \
+    "$patch_dir/core_oracle.o" "$patch_dir/core_validation.o" \
     "${oracle_libs[@]}" \
     -L"$boost/lib" -lboost_system -lboost_filesystem -lboost_program_options -lboost_thread -lboost_chrono \
     -lssl -lcrypto -levent_pthreads -levent -pthread
   set +x
-  echo "built $build/core-oracle-branch-bound, with the patched source in $bbdir"
-else
+  echo "built $program, with the patched source in $patch_dir"
+elif [ -z "$external" ]; then
   rm -rf "$build/branch-bound" "$build/core-oracle-branch-bound"
 fi
 

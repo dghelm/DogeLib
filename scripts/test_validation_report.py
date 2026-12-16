@@ -414,6 +414,8 @@ class Reports(unittest.TestCase):
             'branch-count-self-test': 'python3 -I scripts/test_auxpow_branch_counts.py',
             'mined-auxpow-blocks': 'python3 -I scripts/mined_auxpow_block.py --check',
             'mined-auxpow-blocks-in-core': 'python3 -I scripts/compare_branch_bound.py .lake/build/bin/dogelib-oracle build/core-harness/core-oracle',
+            'external-patch-self-test': 'python3 -I scripts/test_external_patch.py <dogecoin-git-clone> '
+                                        'build/core-harness .lake/build/bin/dogelib-oracle',
             'patched-harness-and-the-revision': 'scripts/build_core_harness.sh --trap-overflow <dogecoin-git-clone> build/core-harness && '
                                                 '(cd build/core-harness && '
                                                 'sha256sum core-oracle core-oracle-trap core-signer > unpatched.sha256) && '

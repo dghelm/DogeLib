@@ -17,19 +17,7 @@ not fix a place for such a test, and the place is a choice of the record.
 
 --- a/src/validation.cpp
 +++ b/src/validation.cpp
-@@ -3063,6 +3063,11 @@
-     return commitment;
- }
- 
-+// DogeLib patch (design record 0018, section 10.5), not a part of Dogecoin Core:
-+// the activation height of the test below, or -1 for no test. The DogeLib
-+// harness sets it for one request.
-+int nAuxPowCoinbaseBranchBoundHeight = -1;
-+
- bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationState& state, const CBlockIndex* pindexPrev, int64_t nAdjustedTime)
- {
-     const int nHeight = pindexPrev == NULL ? 0 : pindexPrev->nHeight + 1;
-@@ -3115,6 +3120,15 @@
+@@ -3115,6 +3115,15 @@
              return state.Invalid(false, REJECT_OBSOLETE, strprintf("bad-version(0x%08x)", block.GetBaseVersion()),
                                   strprintf("rejected nVersion=0x%08x block", block.GetBaseVersion()));
  
@@ -38,7 +26,7 @@ not fix a place for such a test, and the place is a choice of the record.
 +    // when the activation height is at most nHeight, the comparison of
 +    // DogeLib's Activation.isActive. The length test is that of DogeLib's
 +    // Proposals.AuxPowCoinbaseBranchBound.branchTest.
-+    if (nAuxPowCoinbaseBranchBoundHeight >= 0 && nHeight >= nAuxPowCoinbaseBranchBoundHeight
++    if (harnessPatch.height >= 0 && nHeight >= harnessPatch.height
 +        && block.auxpow && block.auxpow->vMerkleBranch.size() > 30)
 +        return state.DoS(100, false, REJECT_INVALID, "bad-auxpow-coinbase-branch-length");
 +

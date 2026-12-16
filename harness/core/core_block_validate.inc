@@ -583,20 +583,27 @@ UniValue blockValidate(const UniValue& req)
                                    "snapshot_heights", "snapshot_dir", "digest_heights", "version_bits_heights",
                                    "coins_db", "coins_db_cache_mb", "coins_db_continue", "force_csv_active"};
     if (!coinsContinue) known.push_back(coinsFromFile ? "coins_file" : "coins");
+#ifdef CORE_PATCH_LABEL
+    known.push_back("activation_height");
 #ifdef CORE_BRANCH_BOUND_PATCH
     known.push_back("coinbase_branch_bound_height");
 #endif
+#endif
     checkArgs(req, "block.validate", known);
+#ifdef CORE_PATCH_LABEL
+    // The guard also clears the height if a later argument fails.
+    struct PatchGuard {
+        ~PatchGuard() { harnessPatch = HarnessPatch{}; }
+    } patchGuard;
+    const char* field = "activation_height";
 #ifdef CORE_BRANCH_BOUND_PATCH
-    // The patched build alone (design record 0018, section 10.5). The argument
-    // is the activation height of the test that the patch adds to Core's
-    // ContextualCheckBlockHeader. Without it the patched code runs no test.
-    // The guard resets the height when the request ends, also by an error.
-    struct BranchBoundGuard {
-        ~BranchBoundGuard() { harnessSetCoinbaseBranchBoundHeight(-1); }
-    } branchBoundGuard;
-    if (req.exists("coinbase_branch_bound_height"))
-        harnessSetCoinbaseBranchBoundHeight(static_cast<int>(argInt(req, "coinbase_branch_bound_height", 0, 2147483646)));
+    if (req.exists("coinbase_branch_bound_height")) {
+        if (req.exists(field)) throw RequestError{"supply only one activation height"};
+        field = "coinbase_branch_bound_height";
+    }
+#endif
+    if (req.exists(field))
+        harnessPatch.height = static_cast<int>(argInt(req, field, 0, 2147483646));
 #endif
     if ((req.exists("coins_db_cache_mb") || req.exists("coins_db_continue")) && !coinsDb)
         throw RequestError{"coins_db_cache_mb and coins_db_continue need coins_db"};
@@ -938,6 +945,10 @@ UniValue blockValidate(const UniValue& req)
                     run.unsupported = sequenceLockOutsideModel(block, store.view(), tip, oldest, height);
                     if (run.unsupported) return;
                 }
+#ifdef CORE_PATCH_LABEL
+                // A forced run and a plain run can check the same block.
+                harnessPatch.index = harnessPatch.total = -1;
+#endif
                 valid = ConnectBlock(block, state, &candidate, view, Params(), true);
                 if (valid) {
                     // The changes, read from a second cache that repeats Core's

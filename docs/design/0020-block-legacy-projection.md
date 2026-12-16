@@ -97,14 +97,14 @@ On success the list has exactly one coin per input in input order.
 On a missing coin the lookup fails and supplies no partial list.
 A separate validity check must still reject duplicate spends.
 
-For example, let a transaction create output `p` and let a later spend in the block have inputs `[q, p]`.
+For example, let a transaction create output `p` and let a later spend in the block have inputs `[p, q]`.
 Suppose that `q` was available at block entry and remains unspent.
-The second lookup must see `p` in the state after its creation.
-An initial snapshot can miss it, and a list in creation order can put the wrong amount at index zero.
+The first lookup must see `p` in the state after its creation.
+The initial snapshot lacks that output, and a list in creation order puts `q` at index zero.
 
 ### 4.2 Interface
 
-For `n = inputs(w).length`, let `spent` be the vector of outputs from the successful lookup, in order.
+Let `spent` be the vector of outputs from the successful lookup, in order.
 The revision supplies the types `Context`, `Digest` and `Error` and an operation of this shape.
 
 ```text
@@ -159,7 +159,14 @@ Let `B` be [validateBlock](../../DogeLib/Block/Validate.lean) on mainnet with bo
 Use baseline contexts `c` with `segwitActive` and `csvActive` false.
 Let `R` be the revision's validator with the corresponding checks enabled.
 Write its success as a successor state and the ordered list of baseline coin changes.
-For every admissible starting state, block and activation value, require
+
+All four obligations below use the same domain of decoded blocks, states and contexts.
+Outside genesis, the caller establishes that `hashPrevBlock` names the first entry in the supplied view and that `P(s)` is that predecessor's coin set.
+The ancestor data, median time and deployment states must describe that prefix.
+At genesis use the genesis block, empty view and initial state.
+The revision must state any invariant on private state and show that each successful step preserves it.
+
+For every input in that domain and either activation value, require
 
 ```text
 R(active, c, s, b) = ok(t, changes)
@@ -172,14 +179,18 @@ Show that the projected body has no nonempty stack and satisfies the baseline we
 The revised validator must check its own resource limits on the original block.
 A projection alone does not justify those limits.
 
-Keep the four obligations of record 0007, section 8.
-The implication above gives restriction through the projection.
-Inactive equality compares the entire embedded baseline result on the original block, including each error and unsupported case.
-Prove that an inactive success fixes the block under `M`.
+This block-level soft-fork contract adapts record 0007, section 8.
+It needs a separate predicate because `SoftFork` takes a single baseline check for all comparisons.
 
-For strictness, exhibit baseline success on a projection and active rejection on its original block.
-For use, exhibit active success on a block where the revised rule runs on an ordinary spend with witness data.
+| Obligation | Target |
+| --- | --- |
+| Inactive equality | For every input, `R(false, c, s, b)` equals the declared embedding of `B(c, P(s), b)`, including each error and unsupported case. Prove that inactive success implies `M(b) = b`. |
+| Restriction | For either activation value, prove the implication above on `M(b)`, including the successor and ordered changes. |
+| Strictness | Exhibit success of `B(c, P(s), b)` and rejection by `R(true, c, s, b)`. A predicate on the error must identify the proposed rule as the cause. |
+| Use | Exhibit success of `R(true, c, s, b)` and prove that the rule ran on an ordinary spend with witness data. |
+
 An unsupported result cannot serve as either witness.
+Strictness on one original block cannot exclude active acceptance of another block with the same projection.
 
 ### 5.3 Bundles and paths
 
